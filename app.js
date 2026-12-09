@@ -3281,7 +3281,7 @@ var PROP_DESCRIPTIONS = {
 // Restriction states: 'unrestricted' only when the MLS explicitly says
 // "No"/"None"; 'unknown' when it says nothing. Buyers are always told to
 // verify, because MLS data is entered by the listing agent and can be wrong.
-var RESTRICT_LABELS = {'unrestricted':'Unrestricted per MLS (please verify)','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions','unknown':'Not Stated in MLS (ask us)'};
+var RESTRICT_LABELS = {'unrestricted':'Unrestricted per MLS (verify with deed)','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions','unknown':'Not Stated in MLS (ask us)'};
 var RESTRICT_SHORT = {'unrestricted':'Unrestricted','restricted':'Restricted','light':'Restricted','hoa':'Restricted','unknown':'Not Stated'};
 
 // Mirrors mls_compute_restrictions() (supabase/migrations/
