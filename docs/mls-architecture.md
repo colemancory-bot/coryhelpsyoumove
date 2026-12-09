@@ -35,6 +35,40 @@ If a listing on MLS B later gets better data than the current winner on MLS A, t
 - `media-refresh` — AM/PM cycles, 18 invocations 3 min apart, cursor in `sync_cursors` table
 - `mls-grid-backfill-media` — every 2 min, downloads Canopy winner photos to R2 (losers are skipped via an `is_winner` check against `mls_listings` on each page)
 - `mls-cleanup-orphan-media` — hourly at :37, processes the 24h-grace cleanup queue
+- `mls-reconcile-daily` — 09:40 UTC daily, calls `run_mls_reconcile()`, which posts `{feed:"navica",apply:true}` and `{feed:"canopy",apply:true}` to `mls-reconcile` (see "Off-market reconciliation" below)
+
+## Off-market reconciliation
+Both syncs are incremental: they only see a status change when the feed returns a record with a newer modification timestamp. A listing that drops out of the feed without that (pulled from IDX, purged, a change that never reached our cursor) used to stay `Active` forever and keep showing publicly, a Rule 11B violation. December 2026 example: MLS 26047651 was withdrawn but still Active locally since 2026-07-08, along with ~1,300 other CSAR rows untouched since before Aug 1.
+
+- **Root cause of the Navica gap:** the 15-minute `navica-sync-properties` cron ran `sync-active` (Active/Pending/AUC filter) on the same `Navica_Property` cursor as the hourly unfiltered `sync`, so the cursor moved past off-market changes the filtered run never saw. Fixed in `20261209000002_navica_cron_unfiltered.sql` (the 15-minute job now runs the unfiltered `sync`). Never schedule `sync-active` while it shares that cursor.
+- **First dry run (2026-12-09):** Navica 1,242 of 3,013 public rows stale (771 Closed, 346 Withdrawn, 91 Expired, 23 Hold, 11 gone from the feed). Canopy 168 of 7,194 (no lookup, so all `Off Market`); a 10-row MLS Grid spot check found 6 Closed, 2 Canceled, 1 Expired, 1 gone, most changed 2026-04-10 to 04-15.
+- **Function:** `supabase/functions/mls-reconcile/index.ts` (deploy with `--no-verify-jwt`). Pure logic in `supabase/functions/_shared/reconcile.ts`, tests in `test/reconcile.test.mjs`. Migration: `supabase/migrations/20261209000001_mls_offmarket_reconcile.sql`.
+- **What it does, per feed:** loads our public rows (`standard_status` Active / Active Under Contract / Pending, `mlg_can_view = true`, winners and losers), then pulls every ListingKey the feed currently reports as active (Navica: one OData filter, 200 per page; MLS Grid: one query per status with `MlgCanView eq true`, 5000 per page, under the shared `_mls_grid_lock`). Rows missing from the feed get a new status. Rows updated in the last 2 hours are skipped (race guard for brand-new listings).
+- **Status values:** Navica rows are looked up by key first. If the feed still has the record with a real off-market status, the row gets it (`Withdrawn`, `Expired`, `Canceled`, `Closed`, ...). If the feed does not return it, or returns `Deleted`, the row gets `Off Market`, which is deliberately not a RESO value: it means "the feed stopped returning this". If the lookup says the listing is still live, the row is left alone and counted as `lookupStillActive` (the key scan missed it; worth a look). Canopy has no lookup, so its missing rows always get `Off Market`. The previous status goes in `status_before_off_market` and the run's start time in `off_market_detected_at`. `Off Market` rows whose key reappears in the active set are restored to the feed's status automatically.
+- **Guards** (checked before any write; a dry run reports them as `wouldAbort` / `abortReason`): the feed returning fewer active keys than 50% of our candidates aborts that feed (outage or auth trouble, `force` cannot override). More than 50% of candidates missing aborts unless `force: true`. Any feed fetch error aborts that feed with no writes.
+- **Time budget:** Supabase returns 504 if a function sends nothing for 150s, so the function stops its Navica lookups at ~130s (`MLS_RECONCILE_BUDGET_MS`). Keys it did not reach are reported as `lookupDeferred` and left for the next run. That is also why the cron posts one request per feed.
+- **Run log:** one row per feed per run (dry runs too) in `mls_reconcile_runs`, service role only.
+
+Dry run (no writes) with the shared secret (`MLS_RECONCILE_SECRET` on the function, same value as the Vault secret `mls_reconcile_secret`). The function also accepts `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>`, but on 2026-12-09 the legacy service-role JWT from `supabase projects api-keys` did not match the key the function sees, so use the secret:
+```bash
+curl -s -X POST "https://kzaabnnwjupjqvydiqlz.supabase.co/functions/v1/mls-reconcile" \
+  -H "x-admin-secret: $MLS_RECONCILE_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"feed":"navica","sample":50}'
+```
+Add `"apply":true` to write. For Canopy, `"spotCheck":["CAR4102746", ...]` (up to 10 ListingIds) returns each live MLS Grid record, read-only, to verify a dry run by hand. Use `"feed":"canopy"` for the MLS Grid side (each feed on its own keeps a run under the 150s limit).
+
+Undo one run (`<run ts>` is `started_at` from `mls_reconcile_runs`):
+```sql
+UPDATE mls_listings
+   SET standard_status = status_before_off_market,
+       status_before_off_market = NULL,
+       off_market_detected_at = NULL,
+       updated_at = now()
+ WHERE off_market_detected_at = '<run ts>'
+   AND standard_status NOT IN ('Active','Active Under Contract','Pending');
+```
+To pause the daily job: `SELECT cron.unschedule('mls-reconcile-daily');`
 
 ## Site-Side Reader
 - `app.js` MLS_GRID section loads only `is_winner=true` rows from Supabase, plus a small sibling projection for loser attribution (`listing_id`, `originating_system_name`, `attribution_contact`).
