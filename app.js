@@ -1274,28 +1274,126 @@ var MLS_GRID = {
       })
       .catch(function(err){ _warn('[MLS Grid] hydrateTownPhotos(' + townSlug + ') failed:', err.message || err); });
   },
-  // Paginated fetch helper — Supabase caps at 1000 rows per request
-  _fetchAll: function(table, selectCols, filters, orderCol) {
+  // Paginated fetch helper. PostgREST caps responses at 1000 rows.
+  // keyset=true: order by orderCol asc, .limit(1000), each next page adds
+  // .gt(orderCol, lastRow[orderCol]), so the server never re-scans skipped
+  // rows. Only valid when orderCol is unique and appears (unquoted) in
+  // selectCols. Otherwise (keyset falsy or no orderCol) falls back to
+  // offset pagination via .range().
+  _fetchAll: function(table, selectCols, filters, orderCol, keyset) {
     var PAGE = 1000;
     var allRows = [];
-    function fetchPage(offset) {
+    var useKeyset = !!(keyset && orderCol);
+    function fetchPage(offset, lastKey, retried) {
       var q = _sb.from(table).select(selectCols);
       // Apply filters
       if(filters) {
         filters.forEach(function(f) { q = q[f.method].apply(q, f.args); });
       }
-      // Deterministic ordering required for stable .range() pagination
-      if(orderCol) q = q.order(orderCol);
-      q = q.range(offset, offset + PAGE - 1);
+      if(useKeyset) {
+        if(lastKey !== undefined && lastKey !== null) q = q.gt(orderCol, lastKey);
+        q = q.order(orderCol, { ascending: true }).limit(PAGE);
+      } else {
+        // Deterministic ordering required for stable .range() pagination
+        if(orderCol) q = q.order(orderCol);
+        q = q.range(offset, offset + PAGE - 1);
+      }
       return q.then(function(res) {
-        if(res.error) throw new Error(res.error.message);
+        if(res.error) {
+          // A cold-cache page can hit anon's 3s statement_timeout; the
+          // canceled attempt has already pulled most of its heap pages into
+          // shared_buffers, so one retry usually returns well under 1s.
+          if(!retried && /statement timeout/i.test(res.error.message || '')) {
+            _warn('[MLS Grid] ' + table + ' page timed out, retrying once');
+            return fetchPage(offset, lastKey, true);
+          }
+          throw new Error(res.error.message);
+        }
         var rows = res.data || [];
         allRows = allRows.concat(rows);
-        if(rows.length === PAGE) return fetchPage(offset + PAGE); // more pages
+        if(rows.length === PAGE) { // more pages
+          return useKeyset
+            ? fetchPage(0, rows[rows.length - 1][orderCol])
+            : fetchPage(offset + PAGE);
+        }
         return allRows;
       });
     }
-    return fetchPage(0);
+    return fetchPage(0, null);
+  },
+  // Winner + sibling rows for init(). Prefers the listings_bulk() RPC (one
+  // SECURITY DEFINER call, no public_remarks). If the RPC isn't deployed yet
+  // (PGRST202 / 404), sets _bulkRpcMissing so later init() runs (freshness
+  // poller) skip it, and falls back to keyset-paginated REST. Any other RPC
+  // error (e.g. statement timeout) is thrown, not retried via the heavier
+  // REST path. Resolves {listings, siblings}.
+  _bulkRpcMissing: false,
+  _fetchBulk: function() {
+    function viaRest() {
+      var winners = MLS_GRID._fetchAll('mls_listings',
+        'listing_id,listing_key,address_group_key,list_price,full_address,city,property_type,property_sub_type,' +
+        'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,' +
+        'standard_status,association_fee,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
+        'list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date', [
+        { method: 'eq', args: ['mlg_can_view', true] },
+        { method: 'eq', args: ['is_winner', true] },
+        { method: 'in', args: ['standard_status', ['Active','Active Under Contract','Pending']] },
+        { method: 'neq', args: ['property_type', 'Residential Lease'] }
+      ], 'listing_key', true);
+      // Loser rows: tiny projection for mlsSources attribution only. Runs
+      // after the winners read, not beside it: its plan heap-fetches the
+      // same status-matching pages (then discards the winners), so it finds
+      // them warm instead of competing for the disk.
+      return winners.then(function(listings) {
+        return MLS_GRID._fetchAll('mls_listings',
+          'listing_key,address_group_key,listing_id,originating_system_name,attribution_contact', [
+          { method: 'eq', args: ['mlg_can_view', true] },
+          { method: 'eq', args: ['is_winner', false] }
+        ], 'listing_key', true).then(function(siblings) {
+          return { listings: listings, siblings: siblings };
+        });
+      });
+    }
+    if(MLS_GRID._bulkRpcMissing) return viaRest();
+    return _sb.rpc('listings_bulk').then(function(res) {
+      if(res.error) {
+        var e = res.error;
+        var missing = e.code === 'PGRST202' || res.status === 404 ||
+          (e.message && e.message.indexOf('Could not find the function') !== -1);
+        if(missing) {
+          MLS_GRID._bulkRpcMissing = true;
+          _warn('[MLS Grid] listings_bulk RPC not found, using REST fallback');
+          return viaRest();
+        }
+        throw new Error(e.message || 'listings_bulk failed');
+      }
+      var d = res.data || {};
+      return { listings: d.listings || [], siblings: d.siblings || [] };
+    });
+  },
+  // Per-listing public_remarks, loaded on demand by openProp (the bulk load
+  // omits remarks to keep the payload small). Caches the promise per key so
+  // repeat/double opens share one request. Never rejects; resolves '' on
+  // error or no row. Errors drop the cache entry so a later open retries.
+  _remarksCache: {},
+  loadRemarks: function(listingKey) {
+    if(!listingKey || !_sb) return Promise.resolve('');
+    if(MLS_GRID._remarksCache[listingKey]) return MLS_GRID._remarksCache[listingKey];
+    function fail(msg) {
+      _warn('[MLS Grid] loadRemarks(' + listingKey + ') failed:', msg);
+      delete MLS_GRID._remarksCache[listingKey];
+      return '';
+    }
+    var p = _sb.from('mls_listings').select('public_remarks').eq('listing_key', listingKey).limit(1)
+      .then(function(res) {
+        if(res.error) return fail(res.error.message);
+        var row = res.data && res.data[0];
+        return (row && row.public_remarks) || '';
+      }, function(err) {
+        return fail((err && err.message) || err);
+      });
+    MLS_GRID._remarksCache[listingKey] = p;
+    return p;
   },
   // Lazy entrypoint to init(). Returns the existing init promise if one is
   // in flight or already resolved; fires init() otherwise. Lets callers that
@@ -1337,36 +1435,25 @@ var MLS_GRID = {
     // featured cards. Dedicated town pages (/towns/sylva.html etc.) keep the
     // full media fetch because their filtered grid can display 100s of cards.
     //
-    // Dedup is server-side — we only load rows where is_winner=true. A
-    // parallel sibling query picks up loser rows so the mlsSources
-    // attribution block still works for properties carried by both MLSes.
+    // Dedup is server-side: winners are is_winner=true rows; siblings are
+    // the loser rows, kept so the mlsSources attribution block still works
+    // for properties carried by both MLSes. Both come from _fetchBulk()
+    // (listings_bulk RPC, REST fallback). public_remarks is not bulk-loaded;
+    // openProp fetches it per listing via loadRemarks().
     var _needsBulkMedia = (typeof _isTownPage !== 'undefined') && _isTownPage;
-    var listingsPromise = MLS_GRID._fetchAll('mls_listings',
-      'listing_id,listing_key,address_group_key,list_price,full_address,city,property_type,property_sub_type,' +
-      'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,' +
-      'standard_status,association_fee,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
-      'public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date', [
-      { method: 'eq', args: ['mlg_can_view', true] },
-      { method: 'eq', args: ['is_winner', true] },
-      { method: 'in', args: ['standard_status', ['Active','Active Under Contract','Pending']] },
-      { method: 'neq', args: ['property_type', 'Residential Lease'] }
-    ], 'listing_key');
+    var bulkPromise = MLS_GRID._fetchBulk();
+    // mls_media has several rows per listing_key, so it stays on offset
+    // pagination (keyset on listing_key would skip rows).
     var mediaPromise = _needsBulkMedia
       ? MLS_GRID._fetchAll('mls_media', 'listing_key, local_url, media_url, "order"', [
           { method: 'in', args: ['"order"', [0, 1]] }
         ], 'listing_key')
       : Promise.resolve([]);
-    // Loser rows — tiny projection for mlsSources attribution only.
-    var siblingsPromise = MLS_GRID._fetchAll('mls_listings',
-      'listing_key,address_group_key,listing_id,originating_system_name,attribution_contact', [
-      { method: 'eq', args: ['mlg_can_view', true] },
-      { method: 'eq', args: ['is_winner', false] }
-    ], 'listing_key');
 
-    return Promise.all([listingsPromise, mediaPromise, siblingsPromise]).then(function(results) {
-        var listingRows = results[0];
+    return Promise.all([bulkPromise, mediaPromise]).then(function(results) {
+        var listingRows = results[0].listings;
         var mediaRows = results[1];
-        var siblingRows = results[2];
+        var siblingRows = results[0].siblings;
 
         if(!listingRows || !listingRows.length) {
           _warn('[MLS Grid] No listings found');
@@ -3299,6 +3386,31 @@ function _restrictState(list, fee) {
 }
 function _isRestricted(state) { return state === 'hoa' || state === 'restricted' || state === 'light'; }
 
+// Fills propDesc1/propDesc2: MLS description split into two paragraphs when
+// present (>20 chars), else stock PROP_DESCRIPTIONS copy for the type.
+function _renderPropDesc(listing) {
+  var d1 = document.getElementById('propDesc1');
+  var d2 = document.getElementById('propDesc2');
+  if(!d1 || !d2) return;
+  var descs = PROP_DESCRIPTIONS[listing.type] || PROP_DESCRIPTIONS['Single Family'];
+  if(listing.description && listing.description.length > 20) {
+    // Split long API description into two paragraphs
+    var desc = listing.description;
+    var mid = Math.floor(desc.length / 2);
+    var splitPt = desc.indexOf('. ', mid);
+    if(splitPt > -1 && splitPt < desc.length - 20) {
+      d1.textContent = desc.substring(0, splitPt+1);
+      d2.textContent = desc.substring(splitPt+2);
+    } else {
+      d1.textContent = desc;
+      d2.textContent = '';
+    }
+  } else {
+    d1.textContent = descs[0];
+    d2.textContent = descs[1];
+  }
+}
+
 function openProp(listing, townName, sourceCardEl) {
   // Kick off the bulk listing fetch if it hasn't started yet — the insights
   // section in the panel reads TOWN_LISTINGS for area-median comparisons.
@@ -3555,23 +3667,23 @@ function openProp(listing, townName, sourceCardEl) {
     titleEl.innerHTML = 'A ' + listing.beds + '-Bedroom <em>' + listing.type + '</em> in ' + townName;
   }
 
-  // Descriptions — use API description if available, fallback to stock
-  var descs = PROP_DESCRIPTIONS[listing.type] || PROP_DESCRIPTIONS['Single Family'];
-  if(listing.description && listing.description.length > 20) {
-    // Split long API description into two paragraphs
-    var desc = listing.description;
-    var mid = Math.floor(desc.length / 2);
-    var splitPt = desc.indexOf('. ', mid);
-    if(splitPt > -1 && splitPt < desc.length - 20) {
-      document.getElementById('propDesc1').textContent = desc.substring(0, splitPt+1);
-      document.getElementById('propDesc2').textContent = desc.substring(splitPt+2);
-    } else {
-      document.getElementById('propDesc1').textContent = desc;
-      document.getElementById('propDesc2').textContent = '';
-    }
+  // Descriptions: MLS remarks if present, else stock copy. Bulk-loaded
+  // listings carry no remarks, so fetch them per listing and re-render if
+  // this listing is still the one open when they arrive.
+  // While remarks are in flight the paragraphs stay empty rather than
+  // flashing the stock copy; stock copy is shown only if none come back.
+  if(MLS_GRID.enabled && listing.listingKey && !(listing.description && listing.description.length > 20)) {
+    var _pd1 = document.getElementById('propDesc1'), _pd2 = document.getElementById('propDesc2');
+    if(_pd1) _pd1.textContent = '';
+    if(_pd2) _pd2.textContent = '';
+    MLS_GRID.loadRemarks(listing.listingKey).then(function(text) {
+      var cur = window._currentListing;
+      if(!cur || cur.listingKey !== listing.listingKey) return;
+      if(text && text.length > 20) listing.description = text;
+      _renderPropDesc(listing);
+    });
   } else {
-    document.getElementById('propDesc1').textContent = descs[0];
-    document.getElementById('propDesc2').textContent = descs[1];
+    _renderPropDesc(listing);
   }
 
   // Features grid
