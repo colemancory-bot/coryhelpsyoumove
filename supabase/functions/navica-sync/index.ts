@@ -15,6 +15,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
+import { deriveRestrictions } from "../_shared/restrictions.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const NAVICA_DATASET_ID = Deno.env.get("NAVICA_DATASET_ID") || "nav27";
@@ -345,7 +346,7 @@ async function syncProperties(
 
         // Zoning
         zoning: record.Zoning || "",
-        restrictions: record.Restrictions || [],
+        restrictions: deriveRestrictions(record),
 
         // BBO: Lock box (Navica sends arrays for some of these)
         lock_box_type: toText(record.LockBoxType),
@@ -1012,7 +1013,7 @@ Deno.serve(async (req) => {
             electric: record.Electric || [],
             internet_whole_listing: record.InternetWholeListing || [],
             zoning: record.Zoning || "",
-            restrictions: record.Restrictions || [],
+            restrictions: deriveRestrictions(record),
             lock_box_type: toText(record.LockBoxType),
             lock_box_serial_number: toText(record.LockBoxSerialNumber),
             lock_box_location: toText(record.LockBoxLocation),

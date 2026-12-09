@@ -8,6 +8,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
+import { deriveRestrictions } from "../_shared/restrictions.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const MLS_GRID_API = "https://api.mlsgrid.com/v2";
@@ -572,7 +573,7 @@ async function syncProperties(
         electric: record.Electric || [],
         internet_whole_listing: record.InternetWholeListing || [],
         zoning: record.Zoning || "",
-        restrictions: record.Restrictions || [],
+        restrictions: deriveRestrictions(record),
         photos_change_timestamp: record.PhotosChangeTimestamp || null,
         raw_data: record,
         updated_at: new Date().toISOString(),
@@ -1198,7 +1199,7 @@ Deno.serve(async (req) => {
         electric: record.Electric || [],
         internet_whole_listing: record.InternetWholeListing || [],
         zoning: record.Zoning || "",
-        restrictions: record.Restrictions || [],
+        restrictions: deriveRestrictions(record),
         photos_change_timestamp: record.PhotosChangeTimestamp || null,
         raw_data: record,
         updated_at: new Date().toISOString(),
@@ -2030,7 +2031,7 @@ Deno.serve(async (req) => {
             electric: record.Electric || [],
             internet_whole_listing: record.InternetWholeListing || [],
             zoning: record.Zoning || "",
-            restrictions: record.Restrictions || [],
+            restrictions: deriveRestrictions(record),
             photos_change_timestamp: record.PhotosChangeTimestamp || null,
             raw_data: record,
             updated_at: new Date().toISOString(),
