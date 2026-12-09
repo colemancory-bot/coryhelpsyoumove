@@ -726,7 +726,7 @@ var SIMPLYRETS = {
     var mappedType = typeMap[pType] || pType || 'Single Family';
     var lotRaw = (sr.property && sr.property.lotSize) ? sr.property.lotSize : '';
     var lotAc = lotRaw ? (parseFloat(lotRaw) > 500 ? (parseFloat(lotRaw)/43560).toFixed(2)+' ac' : lotRaw+' ac') : '';
-    var restrict = 'unrestricted';
+    var restrict = 'unknown';
     if(sr.association && sr.association.fee && sr.association.fee > 0) restrict = 'hoa';
     var statusRaw = (sr.mls && sr.mls.statusText) ? sr.mls.statusText : 'Active';
     var status = statusRaw;
@@ -817,7 +817,7 @@ var SIMPLYRETS = {
           price:l.price, address:l.address, city:l.city, type:l.type,
           beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
           photo:l.photo, photos:l.photos, status:l.status||'Active',
-          restrictions:l.restrictions||'unrestricted', _src:'featured',
+          restrictions:l.restrictions||'unknown', _src:'featured',
           lat:null, lng:null, mlsId:l.mlsId
         });
       });
@@ -830,7 +830,7 @@ var SIMPLYRETS = {
               price:l.price, address:l.address, city:td.display, type:l.type,
               beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
               photo:l.photo||null, photos:l.photos||[], status:l.status||'Active',
-              restrictions:l.restrictions||'unrestricted', _src:'simplyrets',
+              restrictions:l.restrictions||'unknown', _src:'simplyrets',
               lat:l.lat||null, lng:l.lng||null, mlsId:l.mlsId
             });
           }
@@ -861,7 +861,7 @@ var SIMPLYRETS = {
           var hpStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
           var imgInner = l.photo ? '<img src="'+l.photo+'" alt="'+l.address+'" loading="lazy">' : '<div style="width:100%;aspect-ratio:16/10;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.7rem;letter-spacing:0.08em;text-transform:uppercase">Photos Coming Soon</div>';
           c.innerHTML='<div class="f-card-img">'+imgInner+'<div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+hpStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div></div>';
-          c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||''},l.city,this)}catch(err){console.error(err)}};
+          c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||''},l.city,this)}catch(err){console.error(err)}};
           grid.appendChild(c);
         });
       }
@@ -991,17 +991,13 @@ var MLS_GRID = {
     var pType = typeMap[row.property_type] || row.property_sub_type || row.property_type || 'Single Family';
     var lotAc = row.lot_size_acres ? parseFloat(row.lot_size_acres).toFixed(2)+' ac' :
                 row.lot_size_square_feet ? (parseFloat(row.lot_size_square_feet)/43560).toFixed(2)+' ac' : '';
-    var restrict = 'unrestricted';
-    var _rawRestrictions = row.restrictions || [];
-    var _meaningfulRestrictions = _rawRestrictions.filter(function(r) {
+    // Three states: 'hoa' (restricted), 'unrestricted' (MLS explicitly says
+    // none) or 'unknown' (no data). Never default to unrestricted.
+    var restrict = _restrictState(row.restrictions, row.association_fee);
+    var _meaningfulRestrictions = (row.restrictions || []).filter(function(r) {
         var v = (r || '').trim().toLowerCase();
-        return v && v !== 'no' && v !== 'none' && v !== 'no restrictions';
+        return v && !_RESTRICT_NONE[v] && !_RESTRICT_NEUTRAL[v];
     });
-    if(_meaningfulRestrictions.length > 0) {
-        restrict = 'hoa';
-    } else if(row.association_fee && parseFloat(row.association_fee) > 0) {
-        restrict = 'hoa';
-    }
     var status = row.standard_status || 'Active';
     if(status.toLowerCase().indexOf('pending')>-1 || status.toLowerCase().indexOf('contract')>-1) status = 'Under Contract';
     if(status.toLowerCase().indexOf('closed')>-1) status = 'Sold';
@@ -1712,7 +1708,7 @@ function renderFeatured(){
     var isDemo = l.mlsId && l.mlsId.toString().indexOf('DEMO') === 0;
     var rfStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
     c.innerHTML='<div class="f-card-img"><img src="'+l.photo+'" alt="'+l.address+'" loading="lazy"><div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+(isDemo?'<div class="f-card-demo-badge">DEMO</div>':'')+rfStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div>'+brokerHtml+'</div>';
-    c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city)}catch(err){console.error(err)}};
+    c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city)}catch(err){console.error(err)}};
     grid.appendChild(c);
   });
   document.querySelectorAll('.f-card.reveal').forEach(function(el){obs.observe(el)});
@@ -3040,7 +3036,7 @@ function townSearch(townId){
     if(bedsVal && l.beds<parseInt(bedsVal))return false;
     if(bathsVal && l.baths<parseInt(bathsVal))return false;
     if(restrictVal==='unrestricted' && l.restrictions!=='unrestricted')return false;
-    if(restrictVal==='restricted' && l.restrictions==='unrestricted')return false;
+    if(restrictVal==='restricted' && !_isRestricted(l.restrictions))return false;
     return true;
   });
   renderTownResults(townId,results,data.display);
@@ -3102,7 +3098,7 @@ function openPropFromCard(idx){
   var l=window._FLIST[idx];
   if(!l){console.error('Listing not found at index',idx);return}
   openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,
-    restrictions:l.restrictions||'unrestricted',status:l.status||'Active',
+    restrictions:l.restrictions||'unknown',status:l.status||'Active',
     photo:l.photo||null,photos:l.photos||[],description:l.description||'',
     mlsId:l.mlsId||null,yearBuilt:l.yearBuilt||null,daysOnMarket:l.daysOnMarket||0,
     listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city);
@@ -3191,7 +3187,7 @@ function _wireFeaturedCards(containerEl, townSlug){
       var beds=0,baths=0,sqft=0,lot='';
       if(type==='Land'){lot=feats[0]?feats[0].textContent:'';}
       else{beds=feats[0]?parseInt(feats[0].textContent):0;baths=feats[1]?parseInt(feats[1].textContent):0;sqft=feats[2]?parseInt(feats[2].textContent.replace(/,/g,'')):0;}
-      card.onclick=function(e){if(e.target.closest('.card-fav-heart'))return;try{openProp({price:price,address:addr,type:type,beds:beds,baths:baths,sqft:sqft,lot:lot,restrictions:'unrestricted',status:'Active'},city)}catch(err){console.error(err)}};
+      card.onclick=function(e){if(e.target.closest('.card-fav-heart'))return;try{openProp({price:price,address:addr,type:type,beds:beds,baths:baths,sqft:sqft,lot:lot,restrictions:'unknown',status:'Active'},city)}catch(err){console.error(err)}};
     }
   });
 }
@@ -3278,11 +3274,30 @@ var PROP_DESCRIPTIONS = {
   ],
   'Land': [
     'This exceptional mountain acreage offers a rare combination of privacy, views, and accessibility. The gently rolling topography provides multiple ideal building sites with long-range mountain views. A seasonal creek runs along the western boundary, and mature hardwoods offer both beauty and potential timber value.',
-    'Access is via a well-maintained gravel road, and power is available at the property line. The parcel has been soil-tested and approved for a conventional septic system, removing one of the biggest unknowns in mountain land purchases. Unrestricted — bring your vision and build your dream.'
+    'Access is via a well-maintained gravel road, and power is available at the property line. The parcel has been soil-tested and approved for a conventional septic system, removing one of the biggest unknowns in mountain land purchases. Bring your vision and build your dream.'
   ]
 };
 
-var RESTRICT_LABELS = {'unrestricted':'Unrestricted — No HOA','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions'};
+// Restriction states: 'unrestricted' only when the MLS explicitly says
+// "No"/"None"; 'unknown' when it says nothing. Buyers are always told to
+// verify, because MLS data is entered by the listing agent and can be wrong.
+var RESTRICT_LABELS = {'unrestricted':'Unrestricted per MLS (please verify)','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions','unknown':'Not Stated in MLS (ask us)'};
+var RESTRICT_SHORT = {'unrestricted':'Unrestricted','restricted':'Restricted','light':'Restricted','hoa':'Restricted','unknown':'Not Stated'};
+
+// Mirrors mls_compute_restrictions() (supabase/migrations/
+// 20261208000001_restrictions_from_raw_fields.sql) and
+// computeRestrictionStatus() in supabase/functions/_shared/restrictions.ts.
+// Keep the three value sets identical.
+var _RESTRICT_NONE = {'no':1,'none':1,'no restrictions':1,'unrestricted':1};
+var _RESTRICT_NEUTRAL = {'no representation':1,'unknown':1,'n/a':1,'na':1,'not applicable':1,'short term rental allowed':1,'short term rentals allowed':1};
+function _restrictState(list, fee) {
+  if (fee && parseFloat(fee) > 0) return 'hoa';
+  var vals = (Array.isArray(list) ? list : []).map(function(r){ return (r == null ? '' : String(r)).trim().toLowerCase(); }).filter(function(v){ return v; });
+  if (vals.some(function(v){ return !_RESTRICT_NONE[v] && !_RESTRICT_NEUTRAL[v]; })) return 'hoa';
+  if (vals.some(function(v){ return _RESTRICT_NONE[v]; })) return 'unrestricted';
+  return 'unknown';
+}
+function _isRestricted(state) { return state === 'hoa' || state === 'restricted' || state === 'light'; }
 
 function openProp(listing, townName, sourceCardEl) {
   // Kick off the bulk listing fetch if it hasn't started yet — the insights
@@ -3517,7 +3532,7 @@ function openProp(listing, townName, sourceCardEl) {
   if (listing.type === 'Land') {
     statsEl.innerHTML =
       '<div class="prop-stat"><div class="prop-stat-val">' + listing.lot + '</div><div class="prop-stat-label">Total Acreage</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + (RESTRICT_LABELS[listing.restrictions]||'—').split('—')[0].trim() + '</div><div class="prop-stat-label">Restrictions</div></div>' +
+      '<div class="prop-stat"><div class="prop-stat-val">' + (RESTRICT_SHORT[listing.restrictions]||'Not Stated') + '</div><div class="prop-stat-label">Restrictions (verify)</div></div>' +
       '<div class="prop-stat"><div class="prop-stat-val">' + (parseFloat(listing.lot) > 0 ? '$' + Math.round(listing.price/parseFloat(listing.lot)).toLocaleString() : '—') + '</div><div class="prop-stat-label">Price Per Acre</div></div>' +
       '<div class="prop-stat"><div class="prop-stat-val">' + (listing.daysOnMarket || listing.days || '—') + '</div><div class="prop-stat-label">Days on Market</div></div>';
   } else {
@@ -3535,7 +3550,7 @@ function openProp(listing, townName, sourceCardEl) {
   // Title
   var titleEl = document.getElementById('propTitle');
   if (listing.type === 'Land') {
-    titleEl.innerHTML = listing.lot + ' of <em>Unrestricted Mountain Land</em>';
+    titleEl.innerHTML = listing.lot + ' of <em>' + (listing.restrictions === 'unrestricted' ? 'Unrestricted ' : '') + 'Mountain Land</em>';
   } else {
     titleEl.innerHTML = 'A ' + listing.beds + '-Bedroom <em>' + listing.type + '</em> in ' + townName;
   }
@@ -3570,12 +3585,12 @@ function openProp(listing, townName, sourceCardEl) {
     feats.push({icon:'<path d="M2 4v16h20V4H2zm0 8h20"/><path d="M6 8v0"/>',val:listing.beds+' Beds / '+listing.baths+' Baths',label:'Bedrooms & Bathrooms'});
     feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Lot Size'});
     if(listing.yearBuilt){feats.push({icon:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',val:listing.yearBuilt.toString(),label:'Year Built'});}
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||'Contact Agent',label:'Restrictions'});
+    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
     var _dom = listing.daysOnMarket||listing.days||'—';
     feats.push({icon:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',val:_dom+(_dom===1?' day':' days'),label:'Days on Market'});
   } else {
     feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Total Acreage'});
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||'Unrestricted',label:'Restrictions'});
+    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
     feats.push({icon:'<path d="M12 22s-8-4.5-8-11.8A8 8 0 0112 2a8 8 0 018 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/>',val:townName+', NC',label:'Location'});
     feats.push({icon:'<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',val:'Available at Road',label:'Power'});
     feats.push({icon:'<path d="M12 2v20M2 12h20"/>',val:'Approved',label:'Septic / Perc Test'});
@@ -3586,7 +3601,10 @@ function openProp(listing, townName, sourceCardEl) {
   // Highlights
   var hlEl = document.getElementById('propHighlights');
   var hls = listing.type === 'Land' ? [
-    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',title:'Unrestricted',desc:'Build your dream — no HOA'},
+    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',
+     // Not behind the account gate, so it reveals no more than the title does.
+     title:(listing.restrictions === 'unrestricted' ? 'Unrestricted per MLS' : 'Check Restrictions'),
+     desc:(listing.restrictions === 'unrestricted' ? 'Confirm with the deed before you buy' : 'Review the deed and any covenants before you buy')},
     {icon:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/>',title:'Mountain Views',desc:'Long-range layered ridgelines'},
     {icon:'<path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/>',title:'Creek / Water',desc:'Seasonal creek on property'}
   ] : [
@@ -4563,7 +4581,7 @@ var ALL_LISTINGS = [];
     ALL_LISTINGS.push({
       price:l.price, address:l.address, city:l.city, type:l.type,
       beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
-      photo:l.photo, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unrestricted',
+      photo:l.photo, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unknown',
       listAgent:l.listAgent||'', listOffice:l.listOffice||'', listOfficePhone:l.listOfficePhone||'',
       attributionContact:l.attributionContact||'',
       mlsId:l.mlsId||'', description:l.description||'', daysOnMarket:l.daysOnMarket||l.days||0,
@@ -4581,7 +4599,7 @@ var ALL_LISTINGS = [];
         ALL_LISTINGS.push({
           price:l.price, address:l.address, city:td.display, type:l.type,
           beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
-          photo:l.photo||null, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unrestricted',
+          photo:l.photo||null, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unknown',
           listAgent:l.listAgent||'', listOffice:l.listOffice||'', listOfficePhone:l.listOfficePhone||'',
           attributionContact:l.attributionContact||'',
           mlsId:l.mlsId||'', description:l.description||'', daysOnMarket:l.daysOnMarket||0,
@@ -5846,7 +5864,7 @@ function _srBindCardDelegation(){
     var lid = card.getAttribute('data-lid');
     var listing = _srCardLookup[lid];
     if(!listing) return;
-    try { openProp({price:listing.price,address:listing.address,type:listing.type,beds:listing.beds,baths:listing.baths,sqft:listing.sqft,sqftRange:listing.sqftRange||'',lot:listing.lot,restrictions:listing.restrictions||'unrestricted',status:listing.status||'Active',photo:listing.photo||null,photos:listing.photos||[],description:listing.description||'',listAgent:listing.listAgent||'',listOffice:listing.listOffice||'',listOfficePhone:listing.listOfficePhone||'',attributionContact:listing.attributionContact||'',mlsId:listing.mlsId||'',daysOnMarket:listing.daysOnMarket||0,listingKey:listing.listingKey||'',originatingSystem:listing.originatingSystem||'',mlsSources:listing.mlsSources||[]}, listing.city, card); } catch(err){console.error(err)}
+    try { openProp({price:listing.price,address:listing.address,type:listing.type,beds:listing.beds,baths:listing.baths,sqft:listing.sqft,sqftRange:listing.sqftRange||'',lot:listing.lot,restrictions:listing.restrictions||'unknown',status:listing.status||'Active',photo:listing.photo||null,photos:listing.photos||[],description:listing.description||'',listAgent:listing.listAgent||'',listOffice:listing.listOffice||'',listOfficePhone:listing.listOfficePhone||'',attributionContact:listing.attributionContact||'',mlsId:listing.mlsId||'',daysOnMarket:listing.daysOnMarket||0,listingKey:listing.listingKey||'',originatingSystem:listing.originatingSystem||'',mlsSources:listing.mlsSources||[]}, listing.city, card); } catch(err){console.error(err)}
   });
 
   container.addEventListener('mouseenter', function(e){
@@ -5924,13 +5942,13 @@ var _srCurrentResults = [];
 function srOpenFromMap(idx){
   var l = _srCurrentResults[idx];
   if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
 }
 function srOpenFromMapById(lid){
   var l = _srAllFilteredResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
   if(!l) l = _srCurrentResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
   if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
 }
 
 // ═══ Card Image Swipe — carousel slide with peek (touch to browse photos) ═══
@@ -9725,7 +9743,7 @@ function _checkPropDeepLink(){
         }
       }
       if(match){
-        setTimeout(function(){ openProp({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unrestricted',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
+        setTimeout(function(){ openProp({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unknown',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
       }
     }
   } catch(e){ _warn('[DeepLink] Error:', e); }
@@ -9790,7 +9808,7 @@ async function loadViewingHistoryUI() {
           openProp({
             price:d.price||0, address:d.address, type:d.type||'Single Family',
             beds:d.beds||0, baths:d.baths||0, sqft:d.sqft||0, lot:d.lot||'',
-            restrictions:d.restrictions||'unrestricted', status:d.status||'Active',
+            restrictions:d.restrictions||'unknown', status:d.status||'Active',
             photo:d.photo||null, photos:d.photos||[], description:d.description||'',
             mlsId:d.mlsId||'', listingKey:d.listingKey||'',
             listAgent:d.listAgent||'', listOffice:d.listOffice||'', listOfficePhone:d.listOfficePhone||'',
