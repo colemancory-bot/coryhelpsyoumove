@@ -870,7 +870,7 @@ Deno.serve(async (req) => {
     const opts = {
       apply: body?.apply === true,
       force: body?.force === true,
-      sample: Math.min(Math.max(Number.isFinite(Number(body?.sample)) ? Number(body.sample) : 25, 0), 500),
+      sample: Math.min(Math.max(Number.isFinite(Number(body?.sample)) ? Number(body.sample) : 25, 0), 5000),
       // Canopy only: up to 10 ListingIds to look up in MLS Grid (read-only).
       spotCheck: Array.isArray(body?.spotCheck)
         ? body.spotCheck.filter((x: unknown) => typeof x === "string" && x).slice(0, 10)
