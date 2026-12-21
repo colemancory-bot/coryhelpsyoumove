@@ -2,12 +2,16 @@
 // Handles initial import and incremental sync for all 4 resource types:
 // Property, Member, Office, OpenHouse
 //
-// Deploy: supabase functions deploy mls-sync
+// Deploy: supabase functions deploy mls-sync --no-verify-jwt
 // Invoke: POST /functions/v1/mls-sync { "action": "sync" | "initial-import", "resource": "Property", "limit": 500 }
-// Schedule: Set up a cron via pg_cron or external scheduler every 15 minutes
+// Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
+//         else 401. See ../_shared/cron-auth.ts.
+// Schedule: pg_cron (mls-grid-* jobs)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
+import { deriveRestrictions } from "../_shared/restrictions.ts";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const MLS_GRID_API = "https://api.mlsgrid.com/v2";
@@ -20,6 +24,13 @@ const R2_PUBLIC_URL = Deno.env.get("R2_PUBLIC_URL") || "";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// See ../_shared/cron-auth.ts for why.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
+});
 
 // MLS Grid rate limits — official guidance from Best Practices Guide §9:
 // "DO NOT send more than 2 requests per second." Both warning emails we got
@@ -57,6 +68,36 @@ async function mustWaitMlsGrid(): Promise<void> {
     await new Promise((r) => setTimeout(r, MLS_GRID_MIN_GAP_MS - elapsed));
   }
   _lastMlsGridCallAt = Date.now();
+}
+
+// Lot size normalization.
+//
+// Canopy reports lot size three different ways depending on the listing:
+// LotSizeAcres, LotSizeArea paired with LotSizeUnits, or LotSizeSquareFeet.
+// The primary sync paths already collapse all three into lot_size_acres, which
+// is why no row in the table has square footage without acreage. The
+// mini-backfill path for closed listings did not, so a Canopy comp reporting
+// LotSizeArea + LotSizeUnits landed with a NULL lot_size_acres. Closed comps
+// feed the CMA engine, where lot size is a primary driver on land valuations.
+//
+// These two helpers exist so every write path shares one definition and cannot
+// drift apart again.
+function normalizeLotAcres(record: Record<string, unknown>): number | null {
+  const acres = record.LotSizeAcres as number | undefined;
+  if (acres) return acres;
+  const area = record.LotSizeArea as number | undefined;
+  if (record.LotSizeUnits === "Acres" && area) return area;
+  const sqft = record.LotSizeSquareFeet as number | undefined;
+  if (sqft) return sqft / 43560;
+  return null;
+}
+
+function normalizeLotSquareFeet(record: Record<string, unknown>): number | null {
+  const sqft = record.LotSizeSquareFeet as number | undefined;
+  if (sqft) return sqft;
+  const area = record.LotSizeArea as number | undefined;
+  if (record.LotSizeUnits === "Acres" && area) return area * 43560;
+  return null;
 }
 
 // Max records per OData page
@@ -492,8 +533,8 @@ async function syncProperties(
         living_area: record.LivingArea || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
         living_area_range: record.LivingAreaRange || "",
         living_area_units: record.LivingAreaUnits || "Square Feet",
-        lot_size_acres: record.LotSizeAcres || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea : null) || (record.LotSizeSquareFeet ? record.LotSizeSquareFeet / 43560 : null),
-        lot_size_square_feet: record.LotSizeSquareFeet || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea * 43560 : null),
+        lot_size_acres: normalizeLotAcres(record),
+        lot_size_square_feet: normalizeLotSquareFeet(record),
         year_built: record.YearBuilt || null,
         stories: record.Stories || null,
         garage_spaces: record.GarageSpaces || 0,
@@ -542,7 +583,7 @@ async function syncProperties(
         electric: record.Electric || [],
         internet_whole_listing: record.InternetWholeListing || [],
         zoning: record.Zoning || "",
-        restrictions: record.Restrictions || [],
+        restrictions: deriveRestrictions(record),
         photos_change_timestamp: record.PhotosChangeTimestamp || null,
         raw_data: record,
         updated_at: new Date().toISOString(),
@@ -954,6 +995,9 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "POST only" }), { status: 405 });
   }
 
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
+
   if (!MLS_GRID_TOKEN || !ORIGINATING_SYSTEM_NAME) {
     return new Response(
       JSON.stringify({ error: "Missing MLS_GRID_TOKEN or MLS_GRID_ORIGINATING_SYSTEM env vars" }),
@@ -1118,8 +1162,8 @@ Deno.serve(async (req) => {
         living_area: record.LivingArea || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
         living_area_range: record.LivingAreaRange || "",
         living_area_units: record.LivingAreaUnits || "Square Feet",
-        lot_size_acres: record.LotSizeAcres || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea : null) || (record.LotSizeSquareFeet ? record.LotSizeSquareFeet / 43560 : null),
-        lot_size_square_feet: record.LotSizeSquareFeet || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea * 43560 : null),
+        lot_size_acres: normalizeLotAcres(record),
+        lot_size_square_feet: normalizeLotSquareFeet(record),
         year_built: record.YearBuilt || null,
         stories: record.Stories || null,
         garage_spaces: record.GarageSpaces || 0,
@@ -1168,7 +1212,7 @@ Deno.serve(async (req) => {
         electric: record.Electric || [],
         internet_whole_listing: record.InternetWholeListing || [],
         zoning: record.Zoning || "",
-        restrictions: record.Restrictions || [],
+        restrictions: deriveRestrictions(record),
         photos_change_timestamp: record.PhotosChangeTimestamp || null,
         raw_data: record,
         updated_at: new Date().toISOString(),
@@ -1186,7 +1230,7 @@ Deno.serve(async (req) => {
           longitude: longitude,
           publicRemarks: record.PublicRemarks || "",
           yearBuilt: record.YearBuilt || null,
-          lotSizeAcres: record.LotSizeAcres || null,
+          lotSizeAcres: normalizeLotAcres(record),
         }),
       };
 
@@ -1327,8 +1371,8 @@ Deno.serve(async (req) => {
             bathrooms_total_integer: record.BathroomsTotalInteger || 0,
             bathrooms_half: record.BathroomsHalf || 0,
             living_area: record.LivingArea || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
-            lot_size_acres: record.LotSizeAcres || null,
-            lot_size_square_feet: record.LotSizeSquareFeet || null,
+            lot_size_acres: normalizeLotAcres(record),
+            lot_size_square_feet: normalizeLotSquareFeet(record),
             year_built: record.YearBuilt || null,
             stories: record.Stories || null,
             garage_spaces: record.GarageSpaces || 0,
@@ -1950,8 +1994,8 @@ Deno.serve(async (req) => {
             living_area: record.LivingArea || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
             living_area_range: record.LivingAreaRange || "",
             living_area_units: record.LivingAreaUnits || "Square Feet",
-            lot_size_acres: record.LotSizeAcres || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea : null) || (record.LotSizeSquareFeet ? record.LotSizeSquareFeet / 43560 : null),
-            lot_size_square_feet: record.LotSizeSquareFeet || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea * 43560 : null),
+            lot_size_acres: normalizeLotAcres(record),
+            lot_size_square_feet: normalizeLotSquareFeet(record),
             year_built: record.YearBuilt || null,
             stories: record.Stories || null,
             garage_spaces: record.GarageSpaces || 0,
@@ -2000,7 +2044,7 @@ Deno.serve(async (req) => {
             electric: record.Electric || [],
             internet_whole_listing: record.InternetWholeListing || [],
             zoning: record.Zoning || "",
-            restrictions: record.Restrictions || [],
+            restrictions: deriveRestrictions(record),
             photos_change_timestamp: record.PhotosChangeTimestamp || null,
             raw_data: record,
             updated_at: new Date().toISOString(),

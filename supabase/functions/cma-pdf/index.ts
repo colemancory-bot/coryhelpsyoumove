@@ -6,8 +6,15 @@
 // Invoke: POST /functions/v1/cma-pdf
 //   { "action": "generate-html", "report_id": "..." }
 //   { "action": "generate-html", "report_data": { subject, comps, valuation, ai_summary } }
+// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin')
+//         or Bearer <service role key>, else 401/403. See ../_shared/admin-auth.ts.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  createAdminAuthGuard,
+  roleFromProfiles,
+  userIdFromSupabase,
+} from "../_shared/admin-auth.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -17,6 +24,19 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+// Only a signed-in admin (or the service-role key) may call this function.
+// It reads any saved CMA report by id through the service-role client, so
+// without this check the public anon key could render client reports.
+const authClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+const requireAdmin = createAdminAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  getUserId: userIdFromSupabase(authClient),
+  getRole: roleFromProfiles(authClient),
+  headers: corsHeaders,
+});
 
 // Agent info (could be moved to config)
 const AGENT = {
@@ -847,6 +867,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
 
   try {
     const body = await req.json();

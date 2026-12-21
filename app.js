@@ -466,6 +466,7 @@ if(_isTownPage){
       '<div class="sr-filter-chip" id="srfPrice"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg><select id="srfPriceSelect" onchange="srApplyFilters()"><option value="">Any Price</option><option value="0-200000">Under $200K</option><option value="200000-400000">$200K – $400K</option><option value="400000-700000">$400K – $700K</option><option value="700000-1000000">$700K – $1M</option><option value="1000000-99999999">$1M+</option></select></div>' +
       '<div class="sr-filter-chip" id="srfBeds"><select id="srfBedsSelect" onchange="srApplyFilters()"><option value="">Any Beds</option><option value="2">2+ Beds</option><option value="3">3+ Beds</option><option value="4">4+ Beds</option><option value="5">5+ Beds</option></select></div>' +
       '<div class="sr-filter-chip" id="srfBaths"><select id="srfBathsSelect" onchange="srApplyFilters()"><option value="">Any Baths</option><option value="1">1+ Bath</option><option value="2">2+ Baths</option><option value="3">3+ Baths</option><option value="4">4+ Baths</option></select></div>' +
+      '<div class="sr-filter-chip" id="srfLot"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 3v18"/></svg><select id="srfLotSelect" onchange="srApplyFilters()"><option value="">Any Lot Size</option><option value="0-0.5">Under 1/2 Acre</option><option value="0.5-1">1/2 to 1 Acre</option><option value="1-3">1 to 3 Acres</option><option value="3-5">3 to 5 Acres</option><option value="5-10">5 to 10 Acres</option><option value="10-25">10 to 25 Acres</option><option value="25-">25+ Acres</option></select></div>' +
       '<div class="sr-filter-chip sr-restrict-gated" id="srfRestrict" onclick="if(!_acctLoggedIn){event.preventDefault();event.stopPropagation();openAcctModal();}"><select id="srfRestrictSelect" onchange="srApplyFilters()" class="sr-restrict-select" disabled><option value="">Any Restrictions</option><option value="unrestricted">Unrestricted</option><option value="restricted">Restrictions</option></select><div class="restrict-lock-overlay" id="srRestrictOverlay"><span>Create account to filter</span></div></div>' +
       '<button class="sr-filter-clear" id="srfClear" onclick="srClearFilters()">Clear All</button>' +
     '</div>' +
@@ -725,7 +726,7 @@ var SIMPLYRETS = {
     var mappedType = typeMap[pType] || pType || 'Single Family';
     var lotRaw = (sr.property && sr.property.lotSize) ? sr.property.lotSize : '';
     var lotAc = lotRaw ? (parseFloat(lotRaw) > 500 ? (parseFloat(lotRaw)/43560).toFixed(2)+' ac' : lotRaw+' ac') : '';
-    var restrict = 'unrestricted';
+    var restrict = 'unknown';
     if(sr.association && sr.association.fee && sr.association.fee > 0) restrict = 'hoa';
     var statusRaw = (sr.mls && sr.mls.statusText) ? sr.mls.statusText : 'Active';
     var status = statusRaw;
@@ -816,7 +817,7 @@ var SIMPLYRETS = {
           price:l.price, address:l.address, city:l.city, type:l.type,
           beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
           photo:l.photo, photos:l.photos, status:l.status||'Active',
-          restrictions:l.restrictions||'unrestricted', _src:'featured',
+          restrictions:l.restrictions||'unknown', _src:'featured',
           lat:null, lng:null, mlsId:l.mlsId
         });
       });
@@ -829,7 +830,7 @@ var SIMPLYRETS = {
               price:l.price, address:l.address, city:td.display, type:l.type,
               beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
               photo:l.photo||null, photos:l.photos||[], status:l.status||'Active',
-              restrictions:l.restrictions||'unrestricted', _src:'simplyrets',
+              restrictions:l.restrictions||'unknown', _src:'simplyrets',
               lat:l.lat||null, lng:l.lng||null, mlsId:l.mlsId
             });
           }
@@ -860,7 +861,7 @@ var SIMPLYRETS = {
           var hpStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
           var imgInner = l.photo ? '<img src="'+l.photo+'" alt="'+l.address+'" loading="lazy">' : '<div style="width:100%;aspect-ratio:16/10;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.7rem;letter-spacing:0.08em;text-transform:uppercase">Photos Coming Soon</div>';
           c.innerHTML='<div class="f-card-img">'+imgInner+'<div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+hpStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div></div>';
-          c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||''},l.city,this)}catch(err){console.error(err)}};
+          c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||''},l.city,this)}catch(err){console.error(err)}};
           grid.appendChild(c);
         });
       }
@@ -990,17 +991,14 @@ var MLS_GRID = {
     var pType = typeMap[row.property_type] || row.property_sub_type || row.property_type || 'Single Family';
     var lotAc = row.lot_size_acres ? parseFloat(row.lot_size_acres).toFixed(2)+' ac' :
                 row.lot_size_square_feet ? (parseFloat(row.lot_size_square_feet)/43560).toFixed(2)+' ac' : '';
-    var restrict = 'unrestricted';
-    var _rawRestrictions = row.restrictions || [];
-    var _meaningfulRestrictions = _rawRestrictions.filter(function(r) {
+    var csar = MLS_GRID._mlsLabel(row.originating_system_name) === 'CSAR';
+    // Three states: 'hoa' (restricted), 'unrestricted' (MLS explicitly says
+    // none) or 'unknown' (no data). Never default to unrestricted.
+    var restrict = _restrictState(row.restrictions, row.association_fee);
+    var _meaningfulRestrictions = (row.restrictions || []).filter(function(r) {
         var v = (r || '').trim().toLowerCase();
-        return v && v !== 'no' && v !== 'none' && v !== 'no restrictions';
+        return v && !_RESTRICT_NONE[v] && !_RESTRICT_NEUTRAL[v];
     });
-    if(_meaningfulRestrictions.length > 0) {
-        restrict = 'hoa';
-    } else if(row.association_fee && parseFloat(row.association_fee) > 0) {
-        restrict = 'hoa';
-    }
     var status = row.standard_status || 'Active';
     if(status.toLowerCase().indexOf('pending')>-1 || status.toLowerCase().indexOf('contract')>-1) status = 'Under Contract';
     if(status.toLowerCase().indexOf('closed')>-1) status = 'Sold';
@@ -1025,8 +1023,11 @@ var MLS_GRID = {
       lat: row.latitude && parseFloat(row.latitude) > 34.8 && parseFloat(row.latitude) < 36.0 ? parseFloat(row.latitude) : null,
       lng: row.longitude && parseFloat(row.longitude) > -84.5 && parseFloat(row.longitude) < -82.5 ? parseFloat(row.longitude) : null,
       yearBuilt: row.year_built,
-      listDate: row.list_date || null,
-      daysOnMarket: row.list_date ? Math.max(0, Math.floor((Date.now() - new Date(row.list_date+'T00:00:00').getTime()) / 86400000)) : (row.days_on_market || 0),
+      // CSAR's list_date came from ListingContractDate, which CSAR's IDX feed
+      // leaves out, so a CSAR listing never shows or counts from it. It uses
+      // the MLS's own days on market (an IDX field) instead.
+      listDate: csar ? null : (row.list_date || null),
+      daysOnMarket: csar ? MLS_GRID._csarDaysOnMarket(row) : row.list_date ? Math.max(0, Math.floor((Date.now() - new Date(row.list_date+'T00:00:00').getTime()) / 86400000)) : (row.days_on_market || 0),
       description: row.public_remarks || '',
       listAgent: row.list_agent_full_name || '',
       listOffice: row.list_office_name || '',
@@ -1036,6 +1037,15 @@ var MLS_GRID = {
       addressGroupKey: row.address_group_key || '',
       _src: 'mlsgrid'
     };
+  },
+  // CSAR's DaysOnMarket is the count as of the record's last MLS update and
+  // does not change between updates (median 117 days stale on 2026-12-21),
+  // so add the whole days since that update.
+  _csarDaysOnMarket: function(row) {
+    var dom = parseInt(row.days_on_market, 10) || 0;
+    var updated = row.modification_timestamp ? new Date(row.modification_timestamp).getTime() : NaN;
+    if(isFinite(updated)) dom += Math.max(0, Math.floor((Date.now() - updated) / 86400000));
+    return dom;
   },
   // Readable MLS source label from originating_system_name
   _mlsLabel: function(sys) {
@@ -1711,7 +1721,7 @@ function renderFeatured(){
     var isDemo = l.mlsId && l.mlsId.toString().indexOf('DEMO') === 0;
     var rfStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
     c.innerHTML='<div class="f-card-img"><img src="'+l.photo+'" alt="'+l.address+'" loading="lazy"><div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+(isDemo?'<div class="f-card-demo-badge">DEMO</div>':'')+rfStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div>'+brokerHtml+'</div>';
-    c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city)}catch(err){console.error(err)}};
+    c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city)}catch(err){console.error(err)}};
     grid.appendChild(c);
   });
   document.querySelectorAll('.f-card.reveal').forEach(function(el){obs.observe(el)});
@@ -2606,6 +2616,7 @@ function heroSearch(){
     price: document.getElementById('hsPrice').value || '',
     beds: document.getElementById('hsBeds').value || '',
     baths: document.getElementById('hsBaths').value || '',
+    lot: ((document.getElementById('hsLot')||{}).value) || '',
     restrictions: document.getElementById('hsRestrict').value || '',
     query: ((document.getElementById('hsTextQuery')||{}).value||'').trim()
   };
@@ -2756,24 +2767,43 @@ document.querySelectorAll('.area-card').forEach(function(card){
 });
 
 
-// ═══ PRICE RANGE SLIDER ═══
+// ═══ RANGE SLIDERS (price + lot size) ═══
+// One engine, two scales. Ids prefixed 'lot-' get the acreage scale and write
+// to #hsLot; everything else keeps the original linear price scale.
 var PS_MAX=2000000,PS_STEP=25000;
 function fmtP(v){if(v<=0)return'$0';if(v>=PS_MAX)return'$2M+';if(v>=1000000)return'$'+(v/1000000).toFixed(v%1000000?1:0)+'M';return'$'+(v/1000)+'K'}
+// Acreage is non-linear on purpose: most searches live under 5 acres, so the
+// track gives quarter-acre resolution at the low end and coarser steps above.
+// Four equal visual segments (0-1, 1-5, 5-15, 15-25) so the ticks line up.
+var LOT_MAX=25;
+var LOT_STOPS=[0,0.25,0.5,0.75,1,2,3,4,5,7.5,10,12.5,15,17.5,20,22.5,25];
+function fmtA(v){var n=Math.round(v*100)/100;return(n%1===0?n.toFixed(0):''+n)}
 
 function initSlider(id){
   var wrap=document.getElementById('ps-'+id);
   if(!wrap||wrap._init)return;wrap._init=true;
+  var isLot=id.indexOf('lot-')===0;
   var track=document.getElementById('pst-'+id);
   var fill=document.getElementById('psf-'+id);
   var tA=document.getElementById('psa-'+id);
   var tB=document.getElementById('psb-'+id);
   var disp=document.getElementById('psd-'+id);
-  var hidden=document.getElementById((id==='hero'||id==='hero-m')?'hsPrice':'tps-price-'+id);
+  var hidden=document.getElementById(isLot?'hsLot':((id==='hero'||id==='hero-m')?'hsPrice':'tps-price-'+id));
   if(!track||!tA||!tB)return;
   var vals=[0,0],moved=[false,false];
 
-  function pctOf(v){return(v/PS_MAX)*100}
-  function valAt(pct){return Math.round((pct*PS_MAX)/PS_STEP)*PS_STEP}
+  function pctOf(v){
+    if(isLot){
+      var i=LOT_STOPS.indexOf(v);
+      if(i<0){i=0;for(var k=1;k<LOT_STOPS.length;k++){if(Math.abs(LOT_STOPS[k]-v)<Math.abs(LOT_STOPS[i]-v))i=k}}
+      return(i/(LOT_STOPS.length-1))*100;
+    }
+    return(v/PS_MAX)*100;
+  }
+  function valAt(pct){
+    if(isLot)return LOT_STOPS[Math.round(pct*(LOT_STOPS.length-1))];
+    return Math.round((pct*PS_MAX)/PS_STEP)*PS_STEP;
+  }
 
   function render(){
     var a=vals[0],b=vals[1],lo=Math.min(a,b),hi=Math.max(a,b);
@@ -2787,6 +2817,15 @@ function initSlider(id){
     var anyMoved=moved[0]||moved[1];
     if(!anyMoved){disp.textContent='';if(hidden)hidden.value='';return}
     if(lo===0&&hi===0){disp.textContent='';if(hidden)hidden.value='';return}
+    if(isLot){
+      // Hidden value matches the legacy select format: "min-max" in acres,
+      // open-ended max as "min-" (e.g. "25-"), which srApplyFilters already parses.
+      if(lo===0&&hi>=LOT_MAX){disp.textContent='';if(hidden)hidden.value=''}
+      else if(lo===0&&hi>0){disp.textContent='Up to '+fmtA(hi)+' ac';if(hidden)hidden.value='0-'+hi}
+      else if(hi>=LOT_MAX||lo===hi){disp.textContent=fmtA(lo)+'+ ac';if(hidden)hidden.value=lo+'-'}
+      else{disp.textContent=fmtA(lo)+' — '+fmtA(hi)+' ac';if(hidden)hidden.value=lo+'-'+hi}
+      return;
+    }
     if(lo===0&&hi>0){disp.textContent='Up to '+fmtP(hi);if(hidden)hidden.value='0-'+hi}
     else if(lo>0&&lo===hi){disp.textContent=fmtP(lo)+'+';if(hidden)hidden.value=lo+'-'+PS_MAX}
     else if(lo>0){disp.textContent=fmtP(lo)+' — '+fmtP(hi);if(hidden)hidden.value=lo+'-'+hi}
@@ -2850,7 +2889,7 @@ function initSlider(id){
   render();
 }
 
-setTimeout(function(){initSlider('hero')},100);
+setTimeout(function(){initSlider('hero');initSlider('lot-hero')},100);
 
 
 // ═══ HERO PRICE POPOVER ═══
@@ -2864,16 +2903,17 @@ function hpMobileTap(){
 }
 // Pin popover open during any mousedown inside it (prevents close during slider drag)
 (function(){
-  var pop=document.getElementById('hpPop');
-  if(!pop)return;
-  pop.addEventListener('mousedown',function(){pop.classList.add('pinned')},true);
-  pop.addEventListener('touchstart',function(){pop.classList.add('pinned')},true);
-  document.addEventListener('mouseup',function(){
-    setTimeout(function(){if(pop)pop.classList.remove('pinned')},400);
+  ['hpPop','hlPop'].forEach(function(pid){
+    var pop=document.getElementById(pid);
+    if(!pop)return;
+    pop.addEventListener('mousedown',function(){pop.classList.add('pinned')},true);
+    pop.addEventListener('touchstart',function(){pop.classList.add('pinned')},true);
   });
-  document.addEventListener('touchend',function(){
-    setTimeout(function(){if(pop)pop.classList.remove('pinned')},400);
-  });
+  function unpinAll(){
+    setTimeout(function(){document.querySelectorAll('.hp-pop.pinned').forEach(function(p){p.classList.remove('pinned')})},400);
+  }
+  document.addEventListener('mouseup',unpinAll);
+  document.addEventListener('touchend',unpinAll);
 })();
 function hpCloseSheet(){
   document.getElementById('hpOverlay').classList.remove('open');
@@ -2913,29 +2953,72 @@ function hpPreset(lo,hi){
   var mDisp=document.getElementById('psd-hero-m');if(mDisp)mDisp.textContent=label;
 }
 
-// Override hero slider render to update trigger text
+// ═══ HERO LOT SIZE POPOVER ═══
+// Mirrors the price popover: hover popover on desktop, bottom sheet on mobile.
+var hlMobileInit=false;
+function hlMobileTap(){
+  if(window.innerWidth<=768){
+    document.getElementById('hlOverlay').classList.add('open');
+    document.getElementById('hlSheet').classList.add('open');
+    if(!hlMobileInit){initSlider('lot-hero-m');hlMobileInit=true;}
+  }
+}
+function hlCloseSheet(){
+  document.getElementById('hlOverlay').classList.remove('open');
+  document.getElementById('hlSheet').classList.remove('open');
+  var mDisp=document.getElementById('psd-lot-hero-m');
+  if(mDisp&&mDisp.textContent){
+    document.getElementById('hlTriggerText').textContent=mDisp.textContent;
+    document.getElementById('hlTriggerText').className='hp-val';
+  }
+}
+function hlPreset(el){
+  var val=el.dataset.val||'';
+  var hidden=document.getElementById('hsLot');
+  document.querySelectorAll('#hlPop .hp-preset,#hlSheet .hp-preset').forEach(function(b){b.classList.remove('active')});
+  if(!val){
+    // Reset
+    if(hidden)hidden.value='';
+    document.getElementById('hlTriggerText').textContent='Any Lot Size';
+    document.getElementById('hlTriggerText').className='hp-placeholder';
+    var w=document.getElementById('ps-lot-hero');if(w&&w._reset)w._reset();
+    var wm=document.getElementById('ps-lot-hero-m');if(wm&&wm._reset)wm._reset();
+    return;
+  }
+  if(hidden)hidden.value=val;
+  var label=el.textContent;
+  document.getElementById('hlTriggerText').textContent=label;
+  document.getElementById('hlTriggerText').className='hp-val';
+  el.classList.add('active');
+  var dDisp=document.getElementById('psd-lot-hero');if(dDisp)dDisp.textContent=label;
+  var mDispL=document.getElementById('psd-lot-hero-m');if(mDispL)mDispL.textContent=label;
+}
+
+// Override hero slider render to update trigger text (price + lot fields)
 var _origInitSlider=initSlider;
+var _psSyncMap={
+  'hero':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any Price'},
+  'hero-m':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any Price'},
+  'lot-hero':{trig:'hlTriggerText',hidden:'hsLot',ph:'Any Lot Size'},
+  'lot-hero-m':{trig:'hlTriggerText',hidden:'hsLot',ph:'Any Lot Size'}
+};
 initSlider=function(id){
   _origInitSlider(id);
-  if(id==='hero'||id==='hero-m'){
-    // Patch the slider to sync trigger text on drag
-    var wrap=document.getElementById('ps-'+id);
-    if(!wrap)return;
-    var track=document.getElementById('pst-'+id);
-    if(!track)return;
-    var origMouseDown=null;
+  var m=_psSyncMap[id];
+  if(m){
     // Use MutationObserver on display element to sync
     var disp=document.getElementById('psd-'+id);
     if(disp){
       var obs=new MutationObserver(function(){
         var txt=disp.textContent;
-        var trigTxt=document.getElementById('hpTriggerText');
-        var hidden=document.getElementById('hsPrice');
+        var trigTxt=document.getElementById(m.trig);
+        var hidden=document.getElementById(m.hidden);
+        if(!trigTxt)return;
         if(txt){
           trigTxt.textContent=txt;
           trigTxt.className='hp-val';
         }else{
-          trigTxt.textContent='Any Price';
+          trigTxt.textContent=m.ph;
           trigTxt.className='hp-placeholder';
           if(hidden)hidden.value='';
         }
@@ -2966,7 +3049,7 @@ function townSearch(townId){
     if(bedsVal && l.beds<parseInt(bedsVal))return false;
     if(bathsVal && l.baths<parseInt(bathsVal))return false;
     if(restrictVal==='unrestricted' && l.restrictions!=='unrestricted')return false;
-    if(restrictVal==='restricted' && l.restrictions==='unrestricted')return false;
+    if(restrictVal==='restricted' && !_isRestricted(l.restrictions))return false;
     return true;
   });
   renderTownResults(townId,results,data.display);
@@ -3028,7 +3111,7 @@ function openPropFromCard(idx){
   var l=window._FLIST[idx];
   if(!l){console.error('Listing not found at index',idx);return}
   openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,
-    restrictions:l.restrictions||'unrestricted',status:l.status||'Active',
+    restrictions:l.restrictions||'unknown',status:l.status||'Active',
     photo:l.photo||null,photos:l.photos||[],description:l.description||'',
     mlsId:l.mlsId||null,yearBuilt:l.yearBuilt||null,daysOnMarket:l.daysOnMarket||0,
     listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city);
@@ -3117,7 +3200,7 @@ function _wireFeaturedCards(containerEl, townSlug){
       var beds=0,baths=0,sqft=0,lot='';
       if(type==='Land'){lot=feats[0]?feats[0].textContent:'';}
       else{beds=feats[0]?parseInt(feats[0].textContent):0;baths=feats[1]?parseInt(feats[1].textContent):0;sqft=feats[2]?parseInt(feats[2].textContent.replace(/,/g,'')):0;}
-      card.onclick=function(e){if(e.target.closest('.card-fav-heart'))return;try{openProp({price:price,address:addr,type:type,beds:beds,baths:baths,sqft:sqft,lot:lot,restrictions:'unrestricted',status:'Active'},city)}catch(err){console.error(err)}};
+      card.onclick=function(e){if(e.target.closest('.card-fav-heart'))return;try{openProp({price:price,address:addr,type:type,beds:beds,baths:baths,sqft:sqft,lot:lot,restrictions:'unknown',status:'Active'},city)}catch(err){console.error(err)}};
     }
   });
 }
@@ -3204,11 +3287,30 @@ var PROP_DESCRIPTIONS = {
   ],
   'Land': [
     'This exceptional mountain acreage offers a rare combination of privacy, views, and accessibility. The gently rolling topography provides multiple ideal building sites with long-range mountain views. A seasonal creek runs along the western boundary, and mature hardwoods offer both beauty and potential timber value.',
-    'Access is via a well-maintained gravel road, and power is available at the property line. The parcel has been soil-tested and approved for a conventional septic system, removing one of the biggest unknowns in mountain land purchases. Unrestricted — bring your vision and build your dream.'
+    'Access is via a well-maintained gravel road, and power is available at the property line. The parcel has been soil-tested and approved for a conventional septic system, removing one of the biggest unknowns in mountain land purchases. Bring your vision and build your dream.'
   ]
 };
 
-var RESTRICT_LABELS = {'unrestricted':'Unrestricted — No HOA','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions'};
+// Restriction states: 'unrestricted' only when the MLS explicitly says
+// "No"/"None"; 'unknown' when it says nothing. Buyers are always told to
+// verify, because MLS data is entered by the listing agent and can be wrong.
+var RESTRICT_LABELS = {'unrestricted':'Unrestricted per MLS (verify with deed)','restricted':'Has Restrictions','light':'Has Restrictions','hoa':'Has Restrictions','unknown':'Not Stated in MLS (ask us)'};
+var RESTRICT_SHORT = {'unrestricted':'Unrestricted','restricted':'Restricted','light':'Restricted','hoa':'Restricted','unknown':'Not Stated'};
+
+// Mirrors mls_compute_restrictions() (supabase/migrations/
+// 20261208000001_restrictions_from_raw_fields.sql) and
+// computeRestrictionStatus() in supabase/functions/_shared/restrictions.ts.
+// Keep the three value sets identical.
+var _RESTRICT_NONE = {'no':1,'none':1,'no restrictions':1,'unrestricted':1};
+var _RESTRICT_NEUTRAL = {'no representation':1,'unknown':1,'n/a':1,'na':1,'not applicable':1,'short term rental allowed':1,'short term rentals allowed':1};
+function _restrictState(list, fee) {
+  if (fee && parseFloat(fee) > 0) return 'hoa';
+  var vals = (Array.isArray(list) ? list : []).map(function(r){ return (r == null ? '' : String(r)).trim().toLowerCase(); }).filter(function(v){ return v; });
+  if (vals.some(function(v){ return !_RESTRICT_NONE[v] && !_RESTRICT_NEUTRAL[v]; })) return 'hoa';
+  if (vals.some(function(v){ return _RESTRICT_NONE[v]; })) return 'unrestricted';
+  return 'unknown';
+}
+function _isRestricted(state) { return state === 'hoa' || state === 'restricted' || state === 'light'; }
 
 function openProp(listing, townName, sourceCardEl) {
   // Kick off the bulk listing fetch if it hasn't started yet — the insights
@@ -3443,7 +3545,7 @@ function openProp(listing, townName, sourceCardEl) {
   if (listing.type === 'Land') {
     statsEl.innerHTML =
       '<div class="prop-stat"><div class="prop-stat-val">' + listing.lot + '</div><div class="prop-stat-label">Total Acreage</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + (RESTRICT_LABELS[listing.restrictions]||'—').split('—')[0].trim() + '</div><div class="prop-stat-label">Restrictions</div></div>' +
+      '<div class="prop-stat"><div class="prop-stat-val">' + (RESTRICT_SHORT[listing.restrictions]||'Not Stated') + '</div><div class="prop-stat-label">Restrictions (verify)</div></div>' +
       '<div class="prop-stat"><div class="prop-stat-val">' + (parseFloat(listing.lot) > 0 ? '$' + Math.round(listing.price/parseFloat(listing.lot)).toLocaleString() : '—') + '</div><div class="prop-stat-label">Price Per Acre</div></div>' +
       '<div class="prop-stat"><div class="prop-stat-val">' + (listing.daysOnMarket || listing.days || '—') + '</div><div class="prop-stat-label">Days on Market</div></div>';
   } else {
@@ -3461,7 +3563,7 @@ function openProp(listing, townName, sourceCardEl) {
   // Title
   var titleEl = document.getElementById('propTitle');
   if (listing.type === 'Land') {
-    titleEl.innerHTML = listing.lot + ' of <em>Unrestricted Mountain Land</em>';
+    titleEl.innerHTML = listing.lot + ' of <em>' + (listing.restrictions === 'unrestricted' ? 'Unrestricted ' : '') + 'Mountain Land</em>';
   } else {
     titleEl.innerHTML = 'A ' + listing.beds + '-Bedroom <em>' + listing.type + '</em> in ' + townName;
   }
@@ -3496,12 +3598,12 @@ function openProp(listing, townName, sourceCardEl) {
     feats.push({icon:'<path d="M2 4v16h20V4H2zm0 8h20"/><path d="M6 8v0"/>',val:listing.beds+' Beds / '+listing.baths+' Baths',label:'Bedrooms & Bathrooms'});
     feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Lot Size'});
     if(listing.yearBuilt){feats.push({icon:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',val:listing.yearBuilt.toString(),label:'Year Built'});}
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||'Contact Agent',label:'Restrictions'});
+    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
     var _dom = listing.daysOnMarket||listing.days||'—';
     feats.push({icon:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',val:_dom+(_dom===1?' day':' days'),label:'Days on Market'});
   } else {
     feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Total Acreage'});
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||'Unrestricted',label:'Restrictions'});
+    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
     feats.push({icon:'<path d="M12 22s-8-4.5-8-11.8A8 8 0 0112 2a8 8 0 018 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/>',val:townName+', NC',label:'Location'});
     feats.push({icon:'<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',val:'Available at Road',label:'Power'});
     feats.push({icon:'<path d="M12 2v20M2 12h20"/>',val:'Approved',label:'Septic / Perc Test'});
@@ -3512,7 +3614,10 @@ function openProp(listing, townName, sourceCardEl) {
   // Highlights
   var hlEl = document.getElementById('propHighlights');
   var hls = listing.type === 'Land' ? [
-    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',title:'Unrestricted',desc:'Build your dream — no HOA'},
+    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',
+     // Not behind the account gate, so it reveals no more than the title does.
+     title:(listing.restrictions === 'unrestricted' ? 'Unrestricted per MLS' : 'Check Restrictions'),
+     desc:(listing.restrictions === 'unrestricted' ? 'Confirm with the deed before you buy' : 'Review the deed and any covenants before you buy')},
     {icon:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/>',title:'Mountain Views',desc:'Long-range layered ridgelines'},
     {icon:'<path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/>',title:'Creek / Water',desc:'Seasonal creek on property'}
   ] : [
@@ -3624,9 +3729,10 @@ function openProp(listing, townName, sourceCardEl) {
     _activateOverlay();
   }
 
-  // Fetch full MLS data for admin — reads raw_data from Navica API
+  // Fetch full MLS data for admin (private BBO columns + raw_data). Reads the
+  // admin-only view; the base table only grants public columns to clients.
   if(_isAdmin && listing.listingKey && _sb) {
-    _sb.from('mls_listings')
+    _sb.from('mls_listings_admin')
       .select('*')
       .eq('listing_key', listing.listingKey)
       .maybeSingle()
@@ -4489,7 +4595,7 @@ var ALL_LISTINGS = [];
     ALL_LISTINGS.push({
       price:l.price, address:l.address, city:l.city, type:l.type,
       beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
-      photo:l.photo, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unrestricted',
+      photo:l.photo, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unknown',
       listAgent:l.listAgent||'', listOffice:l.listOffice||'', listOfficePhone:l.listOfficePhone||'',
       attributionContact:l.attributionContact||'',
       mlsId:l.mlsId||'', description:l.description||'', daysOnMarket:l.daysOnMarket||l.days||0,
@@ -4507,7 +4613,7 @@ var ALL_LISTINGS = [];
         ALL_LISTINGS.push({
           price:l.price, address:l.address, city:td.display, type:l.type,
           beds:l.beds, baths:l.baths, sqft:l.sqft, sqftRange:l.sqftRange||'', lot:l.lot,
-          photo:l.photo||null, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unrestricted',
+          photo:l.photo||null, photos:l.photos||[], status:l.status||'Active', restrictions:l.restrictions||'unknown',
           listAgent:l.listAgent||'', listOffice:l.listOffice||'', listOfficePhone:l.listOfficePhone||'',
           attributionContact:l.attributionContact||'',
           mlsId:l.mlsId||'', description:l.description||'', daysOnMarket:l.daysOnMarket||0,
@@ -4693,6 +4799,7 @@ function openSearchResults(filters){
   var priceSel = document.getElementById('srfPriceSelect');
   var bedsSel = document.getElementById('srfBedsSelect');
   var bathsSel = document.getElementById('srfBathsSelect');
+  var lotSel = document.getElementById('srfLotSelect');
   var restrictSel = document.getElementById('srfRestrictSelect');
 
   // Set location multi-select
@@ -4732,6 +4839,31 @@ function openSearchResults(filters){
 
   bedsSel.value = filters.beds || '';
   bathsSel.value = filters.baths || '';
+
+  // Lot: slider values may not match a dropdown option — add a custom one (same shim as price)
+  if(lotSel) {
+    var lotVal = filters.lot || '';
+    var existingLot = lotSel.querySelector('option[data-custom]');
+    if(existingLot) existingLot.remove();
+    if(lotVal) {
+      lotSel.value = lotVal;
+      if(lotSel.value !== lotVal) {
+        var lp = lotVal.split('-');
+        var llo = parseFloat(lp[0]), lhi = parseFloat(lp[1]);
+        var fmtAc = function(v){ var n = Math.round(v*100)/100; return (n%1===0?n.toFixed(0):''+n); };
+        var lotLabel = isNaN(lhi) ? fmtAc(llo) + '+ ac'
+          : (llo === 0 ? 'Up to ' + fmtAc(lhi) + ' ac' : fmtAc(llo) + ' – ' + fmtAc(lhi) + ' ac');
+        var lopt = document.createElement('option');
+        lopt.value = lotVal;
+        lopt.textContent = lotLabel;
+        lopt.setAttribute('data-custom', '1');
+        lotSel.appendChild(lopt);
+        lotSel.value = lotVal;
+      }
+    } else {
+      lotSel.value = '';
+    }
+  }
   restrictSel.value = filters.restrictions || '';
 
   // Set text query in search overlay
@@ -5269,6 +5401,7 @@ function srApplyFilters(){
   var price = document.getElementById('srfPriceSelect').value;
   var beds = document.getElementById('srfBedsSelect').value;
   var baths = document.getElementById('srfBathsSelect').value;
+  var lot = (document.getElementById('srfLotSelect')||{}).value || '';
   var restrict = document.getElementById('srfRestrictSelect').value;
   var textQuery = ((document.getElementById('srfTextQuery')||{}).value||'').trim().toLowerCase();
   var sortEl = document.getElementById('srSort');
@@ -5308,7 +5441,7 @@ function srApplyFilters(){
   }
 
   // Collection mode: show only curated properties when filters are all defaults
-  if(_srCollectionMode && !type && !price && !beds && !baths && !restrict && !textQuery && selectedAreas.length === 0){
+  if(_srCollectionMode && !type && !price && !beds && !baths && !lot && !restrict && !textQuery && selectedAreas.length === 0){
     var collectionResults = [];
     _srCollectionIds.forEach(function(id){
       var match = _findListingById(id);
@@ -5361,6 +5494,7 @@ function srApplyFilters(){
   if(price) params.set('price',price);
   if(beds) params.set('beds',beds);
   if(baths) params.set('baths',baths);
+  if(lot) params.set('lot',lot);
   if(restrict) params.set('restrictions',restrict);
   var hashStr = '#search' + (params.toString() ? '?' + params.toString() : '');
   history.replaceState({page:'search'},'',hashStr);
@@ -5389,6 +5523,15 @@ function srApplyFilters(){
     rpcMinPrice = parseInt(_pp[0], 10);
     rpcMaxPrice = parseInt(_pp[1], 10);
   }
+  // Lot size band, e.g. '1-3' → 1 to 3 acres, '25-' → 25 acres and up.
+  // An empty half means unbounded on that side, so parseFloat('') → NaN → null.
+  var rpcMinAcres = null, rpcMaxAcres = null;
+  if(lot) {
+    var _lp = lot.split('-');
+    var _lo = parseFloat(_lp[0]), _hi = parseFloat(_lp[1]);
+    if(!isNaN(_lo) && _lo > 0) rpcMinAcres = _lo;
+    if(!isNaN(_hi)) rpcMaxAcres = _hi;
+  }
   // 'daysOnMarket-asc' → {key:'daysOnMarket', dir:'asc'}; 'relevance' → relevance
   var rpcSortKey = 'daysOnMarket', rpcSortDir = 'asc';
   if(sort === 'relevance') {
@@ -5409,7 +5552,9 @@ function srApplyFilters(){
     p_text_query:    textQuery || null,
     p_sort_key:      rpcSortKey,
     p_sort_dir:      rpcSortDir,
-    p_limit:         1000
+    p_limit:         1000,
+    p_min_acres:     rpcMinAcres,
+    p_max_acres:     rpcMaxAcres
   };
 
   // Sequence guard — fast typing in the text input fires srApplyFilters per
@@ -5610,7 +5755,7 @@ function srRenderCards(results){
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'apikey': SUPABASE_KEY },
           body: JSON.stringify({ action: 'backfill-media', limit: Math.min(newKeys.length, 10) })
-        }).catch(function(){});
+        }).catch(function(err){ _warn('[Media] backfill trigger failed:', err); });
       }
     }
   })();
@@ -5733,7 +5878,7 @@ function _srBindCardDelegation(){
     var lid = card.getAttribute('data-lid');
     var listing = _srCardLookup[lid];
     if(!listing) return;
-    try { openProp({price:listing.price,address:listing.address,type:listing.type,beds:listing.beds,baths:listing.baths,sqft:listing.sqft,sqftRange:listing.sqftRange||'',lot:listing.lot,restrictions:listing.restrictions||'unrestricted',status:listing.status||'Active',photo:listing.photo||null,photos:listing.photos||[],description:listing.description||'',listAgent:listing.listAgent||'',listOffice:listing.listOffice||'',listOfficePhone:listing.listOfficePhone||'',attributionContact:listing.attributionContact||'',mlsId:listing.mlsId||'',daysOnMarket:listing.daysOnMarket||0,listingKey:listing.listingKey||'',originatingSystem:listing.originatingSystem||'',mlsSources:listing.mlsSources||[]}, listing.city, card); } catch(err){console.error(err)}
+    try { openProp({price:listing.price,address:listing.address,type:listing.type,beds:listing.beds,baths:listing.baths,sqft:listing.sqft,sqftRange:listing.sqftRange||'',lot:listing.lot,restrictions:listing.restrictions||'unknown',status:listing.status||'Active',photo:listing.photo||null,photos:listing.photos||[],description:listing.description||'',listAgent:listing.listAgent||'',listOffice:listing.listOffice||'',listOfficePhone:listing.listOfficePhone||'',attributionContact:listing.attributionContact||'',mlsId:listing.mlsId||'',daysOnMarket:listing.daysOnMarket||0,listingKey:listing.listingKey||'',originatingSystem:listing.originatingSystem||'',mlsSources:listing.mlsSources||[]}, listing.city, card); } catch(err){console.error(err)}
   });
 
   container.addEventListener('mouseenter', function(e){
@@ -5811,13 +5956,13 @@ var _srCurrentResults = [];
 function srOpenFromMap(idx){
   var l = _srCurrentResults[idx];
   if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
 }
 function srOpenFromMapById(lid){
   var l = _srAllFilteredResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
   if(!l) l = _srCurrentResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
   if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unrestricted',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
 }
 
 // ═══ Card Image Swipe — carousel slide with peek (touch to browse photos) ═══
@@ -6226,6 +6371,8 @@ function srClearFilters(){
   document.getElementById('srfPriceSelect').value = '';
   document.getElementById('srfBedsSelect').value = '';
   document.getElementById('srfBathsSelect').value = '';
+  var lotSel = document.getElementById('srfLotSelect');
+  if(lotSel) lotSel.value = '';
   document.getElementById('srfRestrictSelect').value = '';
   var srText = document.getElementById('srfTextQuery');
   if(srText) srText.value = '';
@@ -6402,6 +6549,7 @@ function srdUpdateBar() {
   if (document.getElementById('srfPriceSelect').value) n++;
   if (document.getElementById('srfBedsSelect').value) n++;
   if (document.getElementById('srfBathsSelect').value) n++;
+  if ((document.getElementById('srfLotSelect')||{}).value) n++;
   if (document.getElementById('srfRestrictSelect').value) n++;
   var badge = document.getElementById('srdBadge');
   if (badge) { badge.textContent = n; badge.classList.toggle('visible', n > 0); }
@@ -6414,6 +6562,8 @@ function srdUpdateBar() {
     var pv = document.getElementById('srfPriceSelect');
     parts.push(pv.options[pv.selectedIndex].textContent);
   }
+  var lv = document.getElementById('srfLotSelect');
+  if (lv && lv.value) parts.push(lv.options[lv.selectedIndex].textContent);
   var summary = document.getElementById('srdBarSummary');
   if (summary) summary.textContent = parts.join(' \u00b7 ');
 }
@@ -6446,9 +6596,10 @@ async function saveCurrentSearch() {
   var price = document.getElementById('srfPriceSelect') ? document.getElementById('srfPriceSelect').value : '';
   var beds = document.getElementById('srfBedsSelect') ? document.getElementById('srfBedsSelect').value : '';
   var baths = document.getElementById('srfBathsSelect') ? document.getElementById('srfBathsSelect').value : '';
+  var lot = document.getElementById('srfLotSelect') ? document.getElementById('srfLotSelect').value : '';
   var restrict = document.getElementById('srfRestrictSelect') ? document.getElementById('srfRestrictSelect').value : '';
   var textQuery = document.getElementById('srfTextQuery') ? document.getElementById('srfTextQuery').value : '';
-  var filters = {locations: locations, type: type, price: price, beds: beds, baths: baths, restrictions: restrict, textQuery: textQuery};
+  var filters = {locations: locations, type: type, price: price, beds: beds, baths: baths, lot: lot, restrictions: restrict, textQuery: textQuery};
   // Build name
   var parts = [];
   if(locations.length && locations.length <= 3) parts.push(locations.join(', '));
@@ -6462,6 +6613,10 @@ async function saveCurrentSearch() {
   }
   if(beds) parts.push(beds + '+ beds');
   if(baths) parts.push(baths + '+ baths');
+  if(lot) {
+    var ls = document.getElementById('srfLotSelect');
+    if(ls) parts.push(ls.options[ls.selectedIndex].textContent);
+  }
   if(textQuery) parts.push('"' + textQuery + '"');
   var searchName = parts.join(', ') || 'Custom Search';
   var btn = document.getElementById('srSaveSearchBtn');
@@ -6759,7 +6914,7 @@ async function initSupabaseAuth() {
             }
             // Open pending property if user was gated (skip during smart signup flow)
             if(!_smartSignupInProgress) _openPendingProp();
-          }).catch(function(){});
+          }).catch(function(err){ _warn('[OAuth] profile handling failed:', err); });
           // Close mobile menu if open (user just logged in via hamburger)
           closeMobile();
         }
@@ -7535,7 +7690,7 @@ async function completeAcctSetup() {
   var email = (document.getElementById('acctCompleteEmail').textContent || '').trim();
   try {
     if(_sb && _currentUser) {
-      await _sb.from('profiles').insert({ id: _currentUser.id, first_name: first, last_name: last, email: email, phone: phone });
+      await _sb.from('profiles').upsert({ id: _currentUser.id, first_name: first, last_name: last, email: email, phone: phone }, { onConflict: 'id' });
       var leadData = { first_name: first, last_name: last, email: email, phone: phone, source: 'smart_signup', message: 'Account created via smart login flow' };
       if(!_chatLeadPushed && typeof convHistory !== 'undefined' && convHistory && convHistory.length > 0){
         var transcript = buildChatTranscript();
@@ -7589,7 +7744,7 @@ async function saveOAuthPhone() {
       // Re-push to FUB with phone
       _pushToFUB({ first_name: cached.firstName || '', last_name: cached.lastName || '', email: cached.email || '', phone: phone, source: 'oauth_phone_added', message: 'Added phone number after OAuth signup' });
       // Update lead record
-      _sb.from('leads').update({ phone: phone }).eq('email', cached.email || '').then(function(){}).catch(function(){});
+      _sb.from('leads').update({ phone: phone }).eq('email', cached.email || '').then(function(){}).catch(function(err){ _warn('[Lead] insert failed:', err); });
     }
   } catch(e) { _warn('[OAuthPhone] Save error:', e); }
   btn.textContent = 'Save'; btn.disabled = false;
@@ -7635,7 +7790,7 @@ async function mobileCompleteSignup() {
   var email = (document.getElementById('mobileCompleteEmail').textContent || '').trim();
   try {
     if(_sb && _currentUser) {
-      await _sb.from('profiles').insert({ id: _currentUser.id, first_name: first, last_name: last, email: email, phone: phone });
+      await _sb.from('profiles').upsert({ id: _currentUser.id, first_name: first, last_name: last, email: email, phone: phone }, { onConflict: 'id' });
       var leadData = { first_name: first, last_name: last, email: email, phone: phone, source: 'smart_signup_mobile', message: 'Account created via smart login flow (mobile)' };
       if(!_chatLeadPushed && typeof convHistory !== 'undefined' && convHistory && convHistory.length > 0){
         var transcript = buildChatTranscript();
@@ -7643,7 +7798,7 @@ async function mobileCompleteSignup() {
       }
       _sb.from('leads').insert(leadData)
         .then(function(){ _chatLeadPushed = true; _pushToFUB(leadData); })
-        .catch(function(){});
+        .catch(function(err){ _warn('[Lead] insert failed:', err); });
     }
     _acctLoggedIn = true;
     _smartSignupInProgress = false;
@@ -7759,10 +7914,10 @@ async function _handleOAuthProfile(session){
     var avatar=meta.avatar_url||meta.picture||'';
     var provider=meta.iss||session.user.app_metadata.provider||'oauth';
     // Create profile
-    await _sb.from('profiles').insert({id:session.user.id,first_name:first,last_name:last,email:email,phone:''});
+    await _sb.from('profiles').upsert({id:session.user.id,first_name:first,last_name:last,email:email,phone:''},{onConflict:'id'});
     // Create lead + push to Follow-Up Boss
     var leadData={first_name:first,last_name:last,email:email,phone:'',source:'oauth_'+provider,message:'Signed in via '+provider};
-    _sb.from('leads').insert(leadData).then(function(){_pushToFUB(leadData)}).catch(function(){});
+    _sb.from('leads').insert(leadData).then(function(){_pushToFUB(leadData)}).catch(function(err){ _warn('[Lead] insert failed:', err); });
     // Cache profile locally
     try{localStorage.setItem('cc_profile',JSON.stringify({firstName:first,lastName:last,email:email,phone:'',avatar:avatar}))}catch(e){}
     // Flag new OAuth user for phone prompt
@@ -8342,8 +8497,8 @@ function findSuggestionsFromPatterns(patterns, excludeAddress) {
     else if(l.price >= patterns.priceMin * 0.8 && l.price <= patterns.priceMax * 1.2) score += 1;
     if(l.restrictions === patterns.topRestriction) score += 1;
     // Recency weighting — newer listings score higher
-    if(l.listDate) {
-      var age = (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+    var age = _listingAgeDays(l, now);
+    if(age !== null) {
       if(age < 7) score += 2;
       else if(age < 30) score += 1;
     }
@@ -8351,6 +8506,15 @@ function findSuggestionsFromPatterns(patterns, excludeAddress) {
   });
   scored.sort(function(a,b){return b.score-a.score});
   return scored.slice(0,6).map(function(s){return s.listing});
+}
+
+// Days since a listing came on the market, or null when unknown. CSAR
+// listings carry no listDate (see MLS_GRID.mapListing), so theirs comes from
+// the MLS's days on market.
+function _listingAgeDays(l, now) {
+  if(l.listDate) return (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+  if(MLS_GRID._mlsLabel(l.originatingSystem) === 'CSAR' && typeof l.daysOnMarket === 'number') return l.daysOnMarket;
+  return null;
 }
 
 // Fallback: find suggestions based on current property (for non-logged-in users)
@@ -8369,8 +8533,8 @@ function findSuggestionsFromCurrent(currentListing) {
     if(currentListing.price > 0 && l.price >= currentListing.price*0.7 && l.price <= currentListing.price*1.5) score += 3;
     else if(currentListing.price > 0 && l.price >= currentListing.price*0.5 && l.price <= currentListing.price*1.8) score += 1;
     // Recency
-    if(l.listDate) {
-      var age = (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+    var age = _listingAgeDays(l, now);
+    if(age !== null) {
       if(age < 7) score += 2;
       else if(age < 30) score += 1;
     }
@@ -8872,8 +9036,10 @@ async function loadPropertyHistory(listing) {
     } catch(err) { _warn('[PropHistory] Tax error:', err); }
   }
 
-  // Fallback: use single tax year/amount from listing
-  if(!hasTaxData && listing.taxYear && listing.taxAmount) {
+  // Fallback: use single tax year/amount from listing. Canopy marks TaxYear
+  // "VOW Display Only" in its IDX field list (MLS Grid mapping, checked
+  // 2026-12-21), so a Canopy listing never shows it.
+  if(!hasTaxData && listing.taxYear && listing.taxAmount && MLS_GRID._mlsLabel(listing.originatingSystem) !== 'Canopy MLS') {
     hasTaxData = true;
     taxBody.innerHTML = '<tr><td>' + listing.taxYear + '</td>' +
       '<td class="prop-history-price">$' + Math.round(listing.taxAmount).toLocaleString() + '</td>' +
@@ -9425,6 +9591,28 @@ if(MLS_GRID.enabled) {
 }
 
 // Find a listing by mlsId, listingKey, address slug, or address|city fallback
+// Bounded retry for ?listing= deep links. Gives the full data set a few seconds
+// to arrive, then clears the loading overlay and says so, rather than spinning
+// forever on a listing the visitor is never going to be allowed to see.
+var _deepLinkAttempts = 0;
+var DEEP_LINK_MAX_ATTEMPTS = 5;
+function _deepLinkRetry(listingId, delay) {
+  _deepLinkAttempts++;
+  if (_deepLinkAttempts < DEEP_LINK_MAX_ATTEMPTS) {
+    // Allow the direct fetch to run again on the next pass.
+    window._deepLinkDirectFetched = false;
+    setTimeout(function(){ _checkPropDeepLink(); }, delay || 2000);
+    return;
+  }
+  var loadEl = document.getElementById('deepLinkLoading');
+  if (loadEl) loadEl.remove();
+  _warn('[DeepLink] Gave up resolving listing:', listingId);
+  if (typeof showToast === 'function') {
+    showToast('That property is no longer available. Showing current listings instead.', 'error');
+  }
+  try { history.replaceState(null, '', window.location.pathname); } catch(e) {}
+}
+
 function _findListingById(id) {
   if(!id) return null;
   for(var i = 0; i < ALL_LISTINGS.length; i++){
@@ -9486,16 +9674,35 @@ function _checkPropDeepLink(){
           loadDiv.innerHTML = '<div style="width:40px;height:40px;border:3px solid var(--gold);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite"></div><div style="color:var(--cream);font-family:Outfit,sans-serif;font-size:0.9rem">Loading property details...</div><style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
           document.body.appendChild(loadDiv);
         }
-        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,latitude,longitude').eq('mlg_can_view', true).limit(1);
-        if (listingId.match(/^[A-Z]{2,4}\d+$/i)) {
+        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,list_date,latitude,longitude').eq('mlg_can_view', true).limit(1);
+        // An MLS id is any run of letters and digits with no separators; an
+        // address slug always contains dashes. The old test was
+        // /^[A-Z]{2,4}\d+$/i, which matched Canopy's CAR3170114 but NOT the
+        // 2,711 CSAR ids, every one of which is pure digits (26048301), nor the
+        // 44 Canopy ids shaped like CARNCM576730. Those all fell through to the
+        // slug branch, produced no filter at all, and the unfiltered query then
+        // returned an arbitrary listing, so the link opened the wrong house.
+        var isMlsId = /^[A-Za-z0-9]+$/.test(listingId);
+        var haveFilter = false;
+        if (isMlsId) {
           q = q.eq('listing_id', listingId);
+          haveFilter = true;
         } else {
           // Address slug: convert dashes back to search pattern
           var words = listingId.replace(/-nc$/, '').split('-').filter(function(w){ return w.length > 1; });
           if (words.length >= 2) {
             q = q.ilike('full_address', '%' + words.slice(0, -1).join('%') + '%');
             q = q.ilike('city', '%' + words[words.length - 1] + '%');
+            haveFilter = true;
           }
+        }
+        // Never run this query unfiltered. Opening a random property is worse
+        // than showing nothing, because it looks like it worked.
+        if (!haveFilter) {
+          var loadElBad = document.getElementById('deepLinkLoading');
+          if (loadElBad) loadElBad.remove();
+          _warn('[DeepLink] Unrecognised listing reference:', listingId);
+          return;
         }
         q.then(function(res) {
           if (res.data && res.data.length > 0 && !window._deepLinkHandled) {
@@ -9516,15 +9723,19 @@ function _checkPropDeepLink(){
               openProp(mapped, mapped.city || '');
             });
           } else {
-            // Not found, keep retrying in case full data loads
-            setTimeout(function(){ _checkPropDeepLink(); }, 2000);
+            // Not found. Retry a bounded number of times in case the full data
+            // set is still loading, then give up. This used to retry forever,
+            // which left the full-screen "Loading property details..." spinner
+            // up permanently for any link to a listing anon cannot see, e.g. one
+            // that has since sold or expired.
+            _deepLinkRetry(listingId);
           }
         }).catch(function() {
-          setTimeout(function(){ _checkPropDeepLink(); }, 2000);
+          _deepLinkRetry(listingId);
         });
       } else {
         // Supabase not ready, retry
-        setTimeout(function(){ _checkPropDeepLink(); }, 1000);
+        _deepLinkRetry(listingId, 1000);
       }
       return;
     }
@@ -9557,7 +9768,7 @@ function _checkPropDeepLink(){
         }
       }
       if(match){
-        setTimeout(function(){ openProp({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unrestricted',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
+        setTimeout(function(){ openProp({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unknown',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
       }
     }
   } catch(e){ _warn('[DeepLink] Error:', e); }
@@ -9622,7 +9833,7 @@ async function loadViewingHistoryUI() {
           openProp({
             price:d.price||0, address:d.address, type:d.type||'Single Family',
             beds:d.beds||0, baths:d.baths||0, sqft:d.sqft||0, lot:d.lot||'',
-            restrictions:d.restrictions||'unrestricted', status:d.status||'Active',
+            restrictions:d.restrictions||'unknown', status:d.status||'Active',
             photo:d.photo||null, photos:d.photos||[], description:d.description||'',
             mlsId:d.mlsId||'', listingKey:d.listingKey||'',
             listAgent:d.listAgent||'', listOffice:d.listOffice||'', listOfficePhone:d.listOfficePhone||'',
