@@ -4,9 +4,11 @@
 //
 // Deploy: supabase functions deploy navica-sync --no-verify-jwt
 // Invoke: POST /functions/v1/navica-sync { "action": "sync" | "initial-import", "resource": "Property" }
+//         POST { "action": "backfill-media", "limit": 40, "maxPhotos": 2 } copies CSAR photos to R2
+//         (no Navica API calls; see backfillMedia below).
 // Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
 //         else 401. See ../_shared/cron-auth.ts.
-// Schedule: pg_cron (navica-sync-* jobs)
+// Schedule: pg_cron (navica-sync-* and navica-backfill-media-* jobs)
 //
 // Env vars required:
 //   NAVICA_SERVER_TOKEN  — Server Token from Navica API Access page
@@ -20,6 +22,17 @@ import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts
 import { deriveRestrictions } from "../_shared/restrictions.ts";
 import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 import { navicaListDate, navicaLivingArea } from "../_shared/navica-idx.ts";
+import {
+  buildPhotoObjectKey,
+  carryOverLocalUrls,
+  isSafeListingId,
+  MAX_PHOTO_BYTES,
+  type MediaRow,
+  parseBackfillOptions,
+  resolveImageType,
+  runPool,
+  selectBackfillCandidates,
+} from "./helpers.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const NAVICA_DATASET_ID = Deno.env.get("NAVICA_DATASET_ID") || "nav27";
@@ -58,9 +71,14 @@ const PAGE_SIZE = 200;
 const DEFAULT_MAX_RECORDS = 500;
 
 // ── R2 Worker Proxy ──────────────────────────────────────────
-function r2Available(): boolean {
-  return !!(R2_WORKER_URL && R2_WORKER_SECRET);
+// All three are needed: without R2_PUBLIC_URL a stored local_url would not be
+// a URL the site can show.
+function r2Configured(): boolean {
+  return !!(R2_WORKER_URL && R2_WORKER_SECRET && R2_PUBLIC_URL);
 }
+
+const PHOTO_FETCH_TIMEOUT_MS = 20_000;
+const R2_PUT_TIMEOUT_MS = 20_000;
 
 // ── Helpers ────────────────────────────────────────────────────
 function sleep(ms: number) {
@@ -97,36 +115,172 @@ async function navicaFetch(url: string): Promise<any> {
   return resp.json();
 }
 
-// Download image and upload to Cloudflare R2 via Worker proxy
-async function uploadMediaToR2(
+// Copy one CSAR photo (a public Navica CDN URL, no auth) to R2 through the
+// Worker proxy. Returns the public R2 URL, or "" on any failure. The body is
+// buffered so the PUT carries a Content-Length and the bytes can be checked
+// before upload. Only backfillMedia calls this, never the sync loop.
+async function copyPhotoToR2(
   mediaUrl: string,
   listingId: string,
-  order: number
+  mediaKey: string,
+  order: unknown,
 ): Promise<string> {
-  if (!r2Available()) return "";
+  if (!r2Configured()) return "";
   try {
-    const resp = await fetch(mediaUrl);
-    if (!resp.ok) return "";
-    const contentType = resp.headers.get("content-type") || "image/jpeg";
-    const ext = contentType.includes("png") ? "png" : "jpg";
-    const key = `listings/${listingId}/${order}.${ext}`;
-    const uploadResp = await fetch(`${R2_WORKER_URL}/${key}`, {
+    const resp = await fetch(mediaUrl, { signal: AbortSignal.timeout(PHOTO_FETCH_TIMEOUT_MS) });
+    if (!resp.ok) {
+      await resp.body?.cancel();
+      console.warn(`[CSAR media] ${listingId}/${mediaKey}: download ${resp.status}`);
+      return "";
+    }
+    const declared = Number(resp.headers.get("content-length") || 0);
+    if (declared > MAX_PHOTO_BYTES) {
+      await resp.body?.cancel();
+      console.warn(`[CSAR media] ${listingId}/${mediaKey}: ${declared} bytes, over the cap`);
+      return "";
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_PHOTO_BYTES) {
+      console.warn(`[CSAR media] ${listingId}/${mediaKey}: bad size ${bytes.length}`);
+      return "";
+    }
+    const type = resolveImageType(resp.headers.get("content-type"), bytes.subarray(0, 16));
+    if (!type) {
+      console.warn(`[CSAR media] ${listingId}/${mediaKey}: not an image (${resp.headers.get("content-type")})`);
+      return "";
+    }
+    const key = buildPhotoObjectKey(listingId, mediaKey, order, type.ext);
+    if (!key) return "";
+    const put = await fetch(`${R2_WORKER_URL.replace(/\/+$/, "")}/${key}`, {
       method: "PUT",
       headers: {
         "Authorization": `Bearer ${R2_WORKER_SECRET}`,
-        "Content-Type": contentType,
+        "Content-Type": type.contentType,
       },
-      body: resp.body,
+      body: bytes,
+      signal: AbortSignal.timeout(R2_PUT_TIMEOUT_MS),
     });
-    if (uploadResp.ok) {
-      return R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/${key}` : key;
+    await put.body?.cancel();
+    if (!put.ok) {
+      console.warn(`[R2] Upload failed for ${key}: ${put.status}`);
+      return "";
     }
-    console.warn(`[R2] Upload failed for ${key}: ${uploadResp.status}`);
-    return "";
+    return `${R2_PUBLIC_URL.replace(/\/+$/, "")}/${key}`;
   } catch (err) {
-    console.warn("[R2] Upload error:", err);
+    console.warn(`[CSAR media] ${listingId}/${mediaKey}: ${String(err)}`);
     return "";
   }
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+  });
+}
+
+// ── CSAR photo copy (action "backfill-media") ─────────────────
+// The sync loop stores mls_media rows with local_url='' and never downloads
+// (no synchronous external calls in the per-record loop). This copies the
+// missing photos of public CSAR winners to R2, newest listings first:
+//   1. queue: public.csar_media_backfill_queue(p_limit, p_priority)
+//   2. per listing: read its mls_media rows, pick the candidates
+//      (priority = only the first maxPhotos rows by order; fill = all)
+//   3. per photo: download media_url, upload to R2, then set local_url only
+//      if the row is still the one we read (a sync may have replaced it).
+// Photos run through a pool of `concurrency`; no new photo starts after
+// budgetMs. Counters only, no COUNT queries (the database is IO-bound).
+async function backfillMedia(supabase: any, body: unknown): Promise<Response> {
+  const t0 = Date.now();
+  const opts = parseBackfillOptions(body);
+  const out = {
+    ok: true, action: "backfill-media", source: "CSAR", mode: opts.mode,
+    listings: 0, uploaded: 0, failed: 0, skipped: 0, deferred: 0, ms: 0,
+  };
+  const finish = (status = 200, extra: Record<string, unknown> = {}) => {
+    out.ms = Date.now() - t0;
+    return jsonResponse({ ...out, ...extra }, status);
+  };
+  if (!r2Configured()) {
+    out.ok = false;
+    return finish(500, { error: "R2_WORKER_URL, R2_WORKER_SECRET and R2_PUBLIC_URL are required" });
+  }
+  const overBudget = () => Date.now() - t0 > opts.budgetMs;
+
+  const { data: queue, error: queueErr } = await supabase.rpc("csar_media_backfill_queue", {
+    p_limit: opts.limit,
+    p_priority: opts.maxPhotos,
+  });
+  if (queueErr) {
+    out.ok = false;
+    return finish(500, { error: `queue: ${queueErr.message}` });
+  }
+  const listings = ((queue || []) as Array<{ listing_key?: string; listing_id?: string }>)
+    .filter((l) => l && typeof l.listing_key === "string" && l.listing_key);
+  out.listings = listings.length;
+
+  type Job = { listingKey: string; listingId: string; row: MediaRow };
+  const perListing: Job[][] = listings.map(() => []);
+
+  await runPool(listings, opts.concurrency, async (l, i) => {
+    const listingKey = l.listing_key as string;
+    const listingId = l.listing_id;
+    if (!isSafeListingId(listingId)) {
+      console.warn(`[CSAR media] ${listingKey}: unusable listing_id ${JSON.stringify(listingId)}`);
+      return;
+    }
+    const { data: rows, error } = await supabase
+      .from("mls_media")
+      .select("media_key, media_url, local_url, order, modification_timestamp")
+      .eq("listing_key", listingKey)
+      .order("order", { ascending: true });
+    if (error) {
+      console.warn(`[CSAR media] ${listingKey}: media read failed: ${error.message}`);
+      return;
+    }
+    const sel = selectBackfillCandidates((rows || []) as MediaRow[], opts.maxPhotos);
+    out.skipped += sel.skipped.length;
+    out.deferred += sel.deferred;
+    perListing[i] = sel.candidates.map((row) => ({ listingKey, listingId, row }));
+  }, overBudget);
+
+  const jobs = perListing.flat();
+  const { notStarted } = await runPool(jobs, opts.concurrency, async (job) => {
+    const mediaKey = job.row.media_key as string;
+    const mediaUrl = job.row.media_url as string;
+    const localUrl = await copyPhotoToR2(mediaUrl, job.listingId, mediaKey, job.row.order);
+    if (!localUrl) {
+      out.failed++;
+      return;
+    }
+    let q = supabase
+      .from("mls_media")
+      .update({ local_url: localUrl })
+      .eq("listing_key", job.listingKey)
+      .eq("media_key", mediaKey)
+      .eq("media_url", mediaUrl);
+    q = job.row.local_url === null ? q.is("local_url", null) : q.eq("local_url", "");
+    const { data: updated, error } = await q.select("media_key");
+    if (error) {
+      out.failed++;
+      console.warn(`[CSAR media] ${job.listingKey}/${mediaKey}: local_url update failed: ${error.message}`);
+      return;
+    }
+    // No row matched: the sync replaced this row meanwhile. The next run
+    // picks up the new row; the object is overwritten in place.
+    if (!updated || updated.length === 0) {
+      out.skipped++;
+      return;
+    }
+    out.uploaded++;
+  }, overBudget);
+  out.deferred += notStarted;
+
+  console.log(
+    `[CSAR media] ${opts.mode}: ${out.listings} listings, ${out.uploaded} uploaded, ${out.failed} failed, ` +
+    `${out.skipped} skipped, ${out.deferred} deferred in ${Date.now() - t0}ms`,
+  );
+  return finish();
 }
 
 // Determine if listing is IDX-approved (public display) from FeedTypes.
@@ -547,6 +701,21 @@ async function syncProperties(
       // Media comes expanded from the Property query ($expand=Media)
       const media = record.Media || [];
       if (media.length > 0) {
+        // Keep R2 copies across the delete + re-insert: read the rows that
+        // have one first (a DB read only), then carry local_url over to each
+        // new row with the same media_key and media_url. No download or R2
+        // call here: the sync loop must not wait on external I/O (it once
+        // pushed records to ~3.8s each and stalled the cursor). Photos
+        // without a copy are left local_url='' for the backfill-media cron.
+        const { data: oldMedia, error: oldMediaErr } = await supabase
+          .from("mls_media")
+          .select("media_key, media_url, local_url, modification_timestamp")
+          .eq("listing_key", listingKey)
+          .neq("local_url", "");
+        if (oldMediaErr) {
+          console.warn(`[NavicaSync] ${listingKey}: existing media read failed, copies not carried over: ${oldMediaErr.message}`);
+        }
+
         // Delete existing media for this listing, re-insert fresh
         await supabase
           .from("mls_media")
@@ -556,28 +725,28 @@ async function syncProperties(
         const mediaRows = [];
         for (let i = 0; i < media.length; i++) {
           const m = media[i];
-          const mediaUrl = m.MediaURL || "";
-          // R2 upload removed from the sync hot path — it was adding ~1-2s per photo
-          // and pushing per-record sync time to ~3.8s, which timed out the edge function
-          // before the cursor could advance. The backfill-media cron handles R2 migration
-          // asynchronously for all listings that still have an empty local_url.
-          const localUrl = "";
           mediaRows.push({
             listing_key: listingKey,
             media_key: m.MediaKey || `${listingKey}-${i}`,
-            media_url: mediaUrl,
-            local_url: localUrl,
+            media_url: m.MediaURL || "",
+            local_url: "",
             media_type: m.MimeType || "image/jpeg",
             media_category: m.MediaCategory || "Photo",
             short_description: m.ShortDescription || "",
             order: m.Order || i,
             image_width: m.ImageWidth || null,
             image_height: m.ImageHeight || null,
-            modification_timestamp: m.ModificationTimestamp || modTs,
+            // The photo's own timestamp for the carry-over check; the
+            // listing's is filled in below for storage only.
+            modification_timestamp: m.ModificationTimestamp || null,
           });
         }
-        if (mediaRows.length > 0) {
-          await supabase.from("mls_media").insert(mediaRows);
+        const rows = carryOverLocalUrls(mediaRows, oldMediaErr ? [] : oldMedia);
+        for (const r of rows) {
+          if (!r.modification_timestamp) r.modification_timestamp = modTs || null;
+        }
+        if (rows.length > 0) {
+          await supabase.from("mls_media").insert(rows);
         }
       }
 
@@ -831,7 +1000,14 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
-    const action = body.action || "sync"; // "sync" | "initial-import" | "sync-active"
+    const action = body.action || "sync"; // "sync" | "initial-import" | "sync-active" | "backfill-closed" | "backfill-media"
+
+    // CSAR photo copy. Must return here: an action not handled below falls
+    // through to a full sync.
+    if (action === "backfill-media") {
+      return await backfillMedia(supabase, body);
+    }
+
     const resource = body.resource || "all"; // "all" | "Property" | etc.
     const maxRecords = body.limit || DEFAULT_MAX_RECORDS; // max records per invocation
     const isInitial = action === "initial-import";
