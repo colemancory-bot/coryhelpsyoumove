@@ -384,13 +384,11 @@ async function syncProperties(
       // media count so the mls_listings trigger can pick exactly one winner
       // per physical address. Backfill-media and client app.js both read
       // `is_winner` to avoid wasting R2 storage on loser rows.
+      // The key is built from the row as stored (address already masked
+      // under Rule 7): it is publicly readable, and the SQL copy in the
+      // migrations re-seeds from these same columns.
       const mediaCountForScore = Array.isArray(record.Media) ? record.Media.length : 0;
-      listing.address_group_key = computeAddressGroupKey(
-        record.StreetNumber || "",
-        record.StreetName || "",
-        record.StreetSuffix || "",
-        record.City || "",
-      );
+      listing.address_group_key = computeAddressGroupKey(listing);
       listing.media_count = mediaCountForScore;
       listing.quality_score = computeQualityScore({
         mediaCount: mediaCountForScore,
