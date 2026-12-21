@@ -1,6 +1,9 @@
-// Caller check for the admin-only CMA edge functions (cma-engine, cma-pdf,
-// cma-extract-features). Node strips the TypeScript types, so the shared
-// helper is imported directly.
+// Caller check for the admin-only CMA edge functions: guard behaviour, the
+// Supabase adapters, and the wiring of cma-engine and cma-extract-features.
+// Keep this file byte-identical on main and feat/cma-accuracy-phase0-1 so the
+// two lines merge cleanly; main-only checks (cma-pdf, crm.js, admin.html, the
+// cron migration) live in test/cma-auth-wiring.test.mjs on main.
+// Node strips the TypeScript types, so the shared helper is imported directly.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -73,7 +76,7 @@ async function quietly(fn) {
 
 // ── (a)-(d): rejected or allowed without any lookup ──
 
-test("anon key (what crm.js used to send) gets 401 with zero lookups", async () => {
+test("the public anon key gets 401 with zero lookups", async () => {
   const { requireAdmin, calls } = guard();
   for (const token of [ANON_KEY, jwt({ iss: "supabase", role: "anon", exp: T0 / 1000 + 60 })]) {
     const res = await requireAdmin(req({ Authorization: `Bearer ${token}`, apikey: token }));
@@ -410,7 +413,7 @@ test("admin-auth.ts imports nothing but ./cron-auth.ts", () => {
 
 // ── Wiring: each CMA function checks the caller before reading the body ──
 
-const GATED = ["cma-engine", "cma-pdf", "cma-extract-features"];
+const GATED = ["cma-engine", "cma-extract-features"];
 
 for (const fn of GATED) {
   test(`${fn} runs requireAdmin before it reads the request body`, () => {
@@ -436,63 +439,8 @@ test("only cma-extract-features accepts the cron secret", () => {
   const extract = read("supabase/functions/cma-extract-features/index.ts");
   assert.match(extract, /cronGuard:\s*createCronAuthGuard\(/);
   assert.match(extract, /loadSecret:\s*\(\)\s*=>\s*loadCronSecretFromVault\(/);
-  for (const fn of ["cma-engine", "cma-pdf"]) {
+  for (const fn of ["cma-engine"]) {
     const src = read(`supabase/functions/${fn}/index.ts`);
     assert.doesNotMatch(src, /cronGuard|createCronAuthGuard/, fn);
   }
-});
-
-// ── crm.js sends the signed-in admin's token, not the anon key ──
-
-test("crm.js calls the CMA functions with the session token", () => {
-  const src = read("crm.js");
-  const calls = [...src.matchAll(/fetch\((CMA_FUNC_URL|CMA_EXTRACT_URL|CMA_PDF_URL)\s*,/g)];
-  assert.deepEqual(calls.map((m) => m[1]).sort(), ["CMA_EXTRACT_URL", "CMA_FUNC_URL", "CMA_PDF_URL"]);
-  for (const m of calls) {
-    const opts = src.slice(m.index, src.indexOf("});", m.index));
-    assert.doesNotMatch(opts, /'Bearer ' \+ SUPABASE_KEY/, `${m[1]} still sends the anon key as the bearer`);
-    assert.match(opts, /headers:\s*await cmaAuthHeaders\(\)/, `${m[1]} must use cmaAuthHeaders()`);
-  }
-  const helper = src.slice(src.indexOf("async function cmaAuthHeaders"), src.indexOf("function cmaWarnIfDenied"));
-  assert.match(helper, /_sb\.auth\.getSession\(\)/);
-  assert.match(helper, /access_token/);
-});
-
-test("admin.html loads the new crm.js", () => {
-  const html = read("admin.html");
-  assert.match(html, /<script src="crm\.js\?v=9"><\/script>/);
-  assert.doesNotMatch(html, /crm\.js\?v=(?!9")/);
-});
-
-// ── Migration: the weekly extract cron can be patched ──
-
-test("the cma-extract-features cron command matches the migration's patterns", () => {
-  const migration = read("supabase/migrations/20261221000040_cma_extract_cron_secret.sql");
-  // Job selection, as written in the migration (Postgres \M = end of word).
-  const selections = [...migration.matchAll(/command ~ '([^']+)'/g)].map((m) => m[1]);
-  assert.equal(selections.length, 2, "expected the loop and the final check");
-  assert.equal(new Set(selections).size, 1, "loop and final check must select the same jobs");
-  const selectsJob = new RegExp(selections[0].replace(/\\M/g, "\\b"));
-  // Same pattern the migration's regexp_replace uses.
-  const headersRe = /'(\(headers\\s\*:=\\s\*jsonb_build_object\\s\*\\\(\))'/.exec(migration);
-  assert.ok(headersRe, "regexp_replace pattern not found in the migration");
-  const patchable = new RegExp(headersRe[1]);
-
-  const cronSql = read("supabase/migrations/20260714000002_cma_extract_new_cron.sql");
-  const command = /\$\$([\s\S]*?)\$\$/.exec(cronSql)[1];
-  assert.match(command, selectsJob, "migration would not select the weekly job");
-  assert.doesNotMatch(command, /x-cron-secret/);
-  assert.match(command, patchable, "migration could not add the header to the weekly job");
-
-  // After the patch the job sends the secret and would not be selected again.
-  const header = "\n      'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret' LIMIT 1),";
-  // The migration writes it as an E'' string: a literal \n and doubled quotes.
-  assert.ok(migration.includes("\\n" + header.slice(1).replace(/'/g, "''")), "inserted header text changed");
-  const patched = command.replace(patchable, (m) => m + header);
-  assert.match(patched, /jsonb_build_object\(\n\s+'x-cron-secret', \(SELECT decrypted_secret/);
-  assert.match(patched, /x-cron-secret/);
-  assert.match(patched, /"action":"extract-new"/);
-
-  assert.match(migration, /DO NOT PUSH UNTIL CORY APPROVES/);
-  assert.match(migration, /20261221000020_cron_secret_for_sync_functions\.sql/);
 });
