@@ -127,13 +127,21 @@ Deno.serve(async (req: Request) => {
         if ("in" in typePre && typePre.in.length === 0) continue;
 
         // Build listing query based on saved filters. Winners only: a loser
-        // row is the same property, carried by the other MLS.
+        // row is the same property, carried by the other MLS. The service
+        // role skips RLS, so the two IDX display gates of the policy "Public
+        // can read IDX-eligible active winners" are repeated here:
+        //   COALESCE(internet_entire_listing_display_yn, TRUE) = TRUE
+        //     -> NOT (internet_entire_listing_display_yn IS FALSE)
+        //   'IDX' = ANY(COALESCE(mlg_can_use, ARRAY['IDX']))
+        //     -> mlg_can_use IS NULL OR mlg_can_use @> {IDX}
         let query = supabase
           .from("mls_listings")
           .select("listing_key, full_address, city, list_price, property_type, property_sub_type, bedrooms_total, bathrooms_total_integer, standard_status")
           .eq("standard_status", "Active")
           .eq("mlg_can_view", true)
           .eq("is_winner", true)
+          .not("internet_entire_listing_display_yn", "is", false)
+          .or("mlg_can_use.is.null,mlg_can_use.cs.{IDX}")
           .gte("created_at", since);
         if ("in" in typePre) {
           query = query.in("property_type", typePre.in);

@@ -64,21 +64,65 @@
 --   3. listing_more_facts: the same predicate, because its row gate mirrors
 --      the winners policy (its header: change it in the same migration).
 --      Body otherwise verbatim from 20261221000001.
---   4. home_featured (homepage "Latest listings"): + the lease predicate and
---      the default-browse type filter. Body otherwise verbatim from
---      20260521000010.
---   5. search_listings: + the lease predicate; the type block is replaced by
---      mls_type_filter_match(...). Body otherwise verbatim from PR #116
---      (20261209000001_search_covering_indexes, applied on production), which
---      is 20261208000001's body plus an explicit ORDER BY on the final
---      jsonb_agg. Taking #116's body keeps that ordering fix on production.
---   Signatures, LANGUAGE, STABLE, SECURITY DEFINER, search_path and grants
---   are unchanged. No index is changed: every partial index predicate
---   (property_type <> 'Residential Lease') is still implied by the queries.
+--   4. home_featured (homepage "Latest listings"): + the lease predicate, the
+--      default-browse type filter and the two IDX display gates below. Body
+--      otherwise verbatim from 20260521000010.
+--   5. search_listings: + the lease predicate and the two IDX display gates;
+--      the type block is replaced by mls_type_filter_match(...); + an
+--      optional map box (p_min_lat, p_max_lat, p_min_lng, p_max_lng). Body
+--      otherwise verbatim from PR #116 (20261209000001_search_covering_indexes,
+--      applied on production), which is 20261208000001's body plus an
+--      explicit ORDER BY on the final jsonb_agg. Taking #116's body keeps that
+--      ordering fix on production.
+--   Apart from search_listings' four new parameters: LANGUAGE, STABLE,
+--   SECURITY DEFINER, search_path and grants are unchanged.
+--
+-- IDX DISPLAY GATES (home_featured, search_listings): both are SECURITY
+-- DEFINER and so bypass RLS, but they gated only on is_winner, mlg_can_view,
+-- status and Residential Lease. The winners policy also requires
+--   COALESCE(internet_entire_listing_display_yn, TRUE) = TRUE   (Canopy Rule 8)
+--   'IDX' = ANY(COALESCE(mlg_can_use, ARRAY['IDX']::TEXT[]))     (Canopy Rule 8)
+-- so a seller who opted out of internet display, or a row not licensed for
+-- IDX, could still come back from these RPCs (3 such rows in a 12-town
+-- sample on 2026-12-21). Both now repeat those two predicates verbatim, as
+-- listing_more_facts already does. The syncs normally keep such rows at
+-- mlg_can_view = false, so this closes a gap rather than changing what most
+-- visitors see.
+--
+-- MAP BOX (search_listings): when p_min_lat, p_max_lat, p_min_lng and
+-- p_max_lng are all set, only rows with non-null coordinates inside the box
+-- (inclusive) come back. When any one is NULL the box is ignored and the
+-- function behaves as before. Seller-opted-out addresses already have NULL
+-- coordinates (the syncs mask them, Canopy Rule 7), so they never match a
+-- box. A new parameter list would make CREATE OR REPLACE add an overload,
+-- and PostgREST named-argument calls would then fail as ambiguous, so the
+-- 13-argument function is dropped first (as 20260808000003 did for the
+-- 11-argument one). Migrations run in one transaction: the site never sees
+-- a missing function. Callers that pass none of the new parameters get the
+-- old behavior.
+--
+-- INDEXES: none added or changed here. On production, PR #116's covering
+-- partial indexes (idx_mls_listings_search_by_dom / _by_city) make the
+-- filtered CTE an index-only scan. They hold latitude and longitude, so the
+-- map box needs no index of its own (about 9k entries, read in index order
+-- and filtered on the index tuple). They do NOT hold
+-- internet_entire_listing_display_yn or mlg_can_use, so with the IDX gates
+-- the planner fetches the heap row for every candidate again, which is the
+-- cold-read pattern #116 removed (anon statement_timeout is 3s; checked in
+-- PGlite: Index Only Scan becomes Index Scan). Before or with this
+-- migration, rebuild those two indexes with the same keys and INCLUDE list
+-- and two more predicate lines:
+--     AND COALESCE(internet_entire_listing_display_yn, TRUE) = TRUE
+--     AND 'IDX' = ANY(COALESCE(mlg_can_use, ARRAY['IDX']::TEXT[]))
+-- (new names, create, then drop the old ones, between cron firings). The
+-- planner then drops those quals as implied by the predicate and the scan
+-- is index-only again, map box included (checked in PGlite). Every other
+-- partial index predicate (property_type <> 'Residential Lease') is still
+-- implied by the queries.
 --
 -- NOT CHANGED, ON PURPOSE
---   * The display_yn / mlg_can_use IDX gates that the RLS policy has and
---     home_featured / search_listings lack: a pre-existing gap, out of scope.
+--   * The sqft_overrides sibling join (home_featured, search_listings) still
+--     reads any mlg_can_view sibling's living_area, as before.
 --   * mls_recalc_winner: in 7 dedup groups a Commercial Lease row is the
 --     winner over a for-sale row of the same address (6 Commercial Sale, 1
 --     Land). Those 7 for-sale listings leave the site with the lease. Fixing
@@ -102,6 +146,12 @@
 --   SELECT count(*) FROM jsonb_array_elements(home_featured(24) -> 'listings') e
 --    WHERE e ->> 'property_type' IN ('Commercial Sale', 'Commercial Lease');          -> 0
 --   SELECT listing_more_facts('<a Commercial Lease listing_key>');                    -> NULL
+--   SELECT jsonb_array_length(search_listings(p_cities := ARRAY['Sylva'], p_limit := 2000) -> 'listings')
+--     = (SELECT count(*) FROM mls_listings WHERE city = 'Sylva' AND is_winner
+--         AND mls_type_filter_match(property_type, property_sub_type, NULL));       -> true (IDX gates match RLS)
+--   SELECT jsonb_array_length(search_listings(p_min_lat := 35.30, p_max_lat := 35.45,
+--     p_min_lng := -83.30, p_max_lng := -83.10, p_limit := 2000) -> 'listings');     -> the Sylva-area box only
+--   SELECT count(*) FROM pg_proc WHERE proname = 'search_listings';                  -> 1 (no overload)
 -- And as service role, to see the split:
 --   SELECT mls_site_type(property_type, property_sub_type) t, count(*)
 --     FROM mls_listings WHERE is_winner AND mlg_can_view
@@ -270,7 +320,7 @@ COMMENT ON FUNCTION public.listing_more_facts(text) IS
 REVOKE ALL ON FUNCTION public.listing_more_facts(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.listing_more_facts(text) TO anon, authenticated;
 
--- 4. home_featured: no leases, no commercial in "Latest listings" ──────────
+-- 4. home_featured: no leases, no commercial, IDX gates ───────────────────
 
 CREATE OR REPLACE FUNCTION home_featured(limit_count int DEFAULT 6)
 RETURNS jsonb
@@ -298,6 +348,10 @@ AS $$
       AND l.standard_status IN ('Active', 'Active Under Contract', 'Pending')
       AND l.property_type <> 'Residential Lease'
       AND l.property_type <> 'Commercial Lease'
+      -- IDX display gates, verbatim from the RLS policy "Public can read
+      -- IDX-eligible active winners" (SECURITY DEFINER skips RLS).
+      AND COALESCE(l.internet_entire_listing_display_yn, TRUE) = TRUE
+      AND 'IDX' = ANY(COALESCE(l.mlg_can_use, ARRAY['IDX']::TEXT[]))
       -- Latest listings are the default browse: homes and land, no commercial.
       AND mls_type_filter_match(l.property_type, l.property_sub_type, NULL)
     ORDER BY l.days_on_market ASC NULLS LAST, l.modification_timestamp DESC
@@ -392,7 +446,9 @@ $$;
 
 GRANT EXECUTE ON FUNCTION home_featured(int) TO anon, authenticated;
 
--- 5. search_listings: no leases; the type filter uses the rule above ───────
+-- 5. search_listings: no leases, IDX gates, the type rule, a map box ──────
+
+DROP FUNCTION IF EXISTS search_listings(text[], text, numeric, numeric, int, int, text, text, text, text, int, numeric, numeric);
 
 CREATE OR REPLACE FUNCTION search_listings(
   p_cities         text[]  DEFAULT NULL,
@@ -407,7 +463,11 @@ CREATE OR REPLACE FUNCTION search_listings(
   p_sort_dir       text    DEFAULT 'asc',
   p_limit          int     DEFAULT 1000,
   p_min_acres      numeric DEFAULT NULL,
-  p_max_acres      numeric DEFAULT NULL
+  p_max_acres      numeric DEFAULT NULL,
+  p_min_lat        numeric DEFAULT NULL,
+  p_max_lat        numeric DEFAULT NULL,
+  p_min_lng        numeric DEFAULT NULL,
+  p_max_lng        numeric DEFAULT NULL
 ) RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -435,6 +495,10 @@ BEGIN
       AND l.standard_status IN ('Active', 'Active Under Contract', 'Pending')
       AND l.property_type <> 'Residential Lease'
       AND l.property_type <> 'Commercial Lease'
+      -- IDX display gates, verbatim from the RLS policy "Public can read
+      -- IDX-eligible active winners" (SECURITY DEFINER skips RLS).
+      AND COALESCE(l.internet_entire_listing_display_yn, TRUE) = TRUE
+      AND 'IDX' = ANY(COALESCE(l.mlg_can_use, ARRAY['IDX']::TEXT[]))
       AND (p_cities IS NULL OR cardinality(p_cities) = 0 OR l.city = ANY(p_cities))
       -- Type filter: NULL or '' is the default browse (homes and land, no
       -- commercial); 'Commercial' is commercial sales only. See
@@ -457,6 +521,14 @@ BEGIN
              nullif(l.lot_size_acres, 0),
              nullif(l.lot_size_square_feet, 0) / 43560.0
            ) <= p_max_acres
+      )
+      -- Map box: only when all four bounds are set; rows without
+      -- coordinates never match one.
+      AND (
+        p_min_lat IS NULL OR p_max_lat IS NULL OR p_min_lng IS NULL OR p_max_lng IS NULL
+        OR (l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+            AND l.latitude  BETWEEN p_min_lat AND p_max_lat
+            AND l.longitude BETWEEN p_min_lng AND p_max_lng)
       )
       AND (
         p_restrict IS NULL OR p_restrict = ''
@@ -596,4 +668,6 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION search_listings(text[], text, numeric, numeric, int, int, text, text, text, text, int, numeric, numeric) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION search_listings(text[], text, numeric, numeric, int, int, text, text, text, text, int, numeric, numeric, numeric, numeric, numeric, numeric) TO anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
