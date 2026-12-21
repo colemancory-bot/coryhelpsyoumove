@@ -167,21 +167,40 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
 .lv-desc.is-missing { color: var(--muted); }
 .lv-note { margin-top: 14px; font-size: var(--fs-label); line-height: 1.5; color: var(--dim); max-width: var(--measure); }
 
-/* Details: kit .kv rows */
-.lv-kv { border-top: 1px solid var(--line); }
-.lv-kv .kv { font-size: var(--fs-ui); }
-.lv-kv .prop-feat-val { color: var(--text); }
+/* Details (#propFeatures, app.js _lvDetails): labeled groups of kit .kv rows.
+   .lv-dcol > .lv-dgroup > p.lv-dhead + dl.lv-drows > .kv > dt + dd. One
+   column; once the section is 640px wide (a container query, so the aside
+   beside it counts) two: The home | The listing over Costs and rules, then
+   Features | Site and access. A group with no rows is never drawn, so no
+   empty heading or column. Each row is a label column and the value right
+   beside it, left aligned: the values of a group form one vertical line. */
+.lv-details { container: lv-details / inline-size; }
+.lv-kv { --lv-kv-label: 8.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+.lv-dcol { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.lv-kv .lv-dhead { margin: 0 0 8px; }
+.lv-drows { border-top: 1px solid var(--line); }
+.lv-kv .kv {
+  display: grid; grid-template-columns: var(--lv-kv-label) minmax(0, 1fr); align-items: baseline; column-gap: 16px;
+  padding: 11px 0; font-size: var(--fs-ui); line-height: 1.45;
+}
+.lv-kv .kv:last-child { border-bottom: 0; }
+.lv-kv .kv > dt { min-width: 0; color: var(--muted); text-wrap: pretty; }
+/* Long MLS lists (appliances, interior) wrap inside the value column. */
+.lv-kv .prop-feat-val { min-width: 0; color: var(--text); text-align: left; font-variant-numeric: tabular-nums; text-wrap: pretty; overflow-wrap: break-word; }
 .lv-kv .prop-feat-val.is-missing { color: var(--muted); }
 .lv-kv .prop-feat-val .skeleton { display: inline-block; width: 4em; height: 1em; vertical-align: middle; border-radius: 6px; }
-/* MLS lists (appliances, interior) wrap under their own right edge. */
-.lv-kv .prop-feat-val { min-width: 0; text-wrap: pretty; }
-/* "Features": a second list inside Details, opened by its own hairline. */
-.lv-kv .lv-kv-sub { margin: 28px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 /* Shown only when the MLS says yes (flood zone, special assessment,
    assumable loan): the value in weight 500. */
 .lv-kv .kv.is-flag .prop-feat-val { font-weight: 500; }
-/* Restrictions on record: the listing agent's own note, a quiet second line. */
-.lv-kv .lv-kv-note { display: block; margin-top: 4px; font-size: var(--fs-label); line-height: 1.45; color: var(--muted); }
+/* A quiet second line under a value: "Ask Cory", "Verify with deed", the HOA
+   fee per month, the listing agent's note on its restrictions. */
+.lv-kv .lv-kv-note { display: block; margin-top: 2px; font-size: var(--fs-label); line-height: 1.45; color: var(--muted); }
+@container lv-details (min-width: 400px) {
+  .lv-kv { --lv-kv-label: 10rem; }
+}
+@container lv-details (min-width: 640px) {
+  .lv-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+}
 
 /* Location */
 .lv-map {
@@ -283,6 +302,9 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
 .lv-docs-note.is-stale { color: var(--text-2); }
 
 /* ---------- Aside: price, tour, ask, agent, notes, share ---------- */
+/* The aside's height, written by app.js _lvAsideFit for the desktop sticky
+   offset (below). Not inherited, so a new value restyles the aside alone. */
+@property --lv-aside-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .lv-aside { display: flex; flex-direction: column; gap: 16px; padding: 36px 0; border-top: 1px solid var(--line); }
 .lv-card { padding: 20px; border-radius: var(--r-lg); background: var(--surface); }
 .lv-aside-price { display: none; }
@@ -304,10 +326,18 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
 .lv-card-hint { margin-top: 8px; font-size: var(--fs-caption); color: var(--dim); }
 .lv-aside .prop-notes-ta, .lv-aside #propQuestionTA { width: 100%; }
 .lv-ask-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
-.lv-share { display: flex; flex-wrap: wrap; gap: 8px; }
-.lv-share .btn { flex: 1 1 auto; }
-#adminPrintSlot:empty { display: none; }
-#adminPrintSlot .cluster { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Share: Copy link | Email | Text in three columns, Print across the row,
+   then for admins (app.js) Agent copy | Client copy and Share to Social on
+   its own row. All btn-sm, one 8px gap down and across. The columns are 1fr
+   (never narrower than a button's label), so a narrow card evens out what
+   it can and nothing overlaps. */
+.lv-share, .lv-share-admin, .admin-print-btns { display: grid; gap: 8px; }
+.lv-share { grid-template-columns: repeat(3, 1fr); }
+.lv-share .btn, .lv-share-admin .btn { gap: 6px; padding: 0 8px; }
+.lv-share .lv-share-wide { grid-column: 1 / -1; }
+.lv-share-admin { margin-top: 8px; }
+.lv-share-admin:empty, .lv-share-admin:not(:has(> :not([hidden]))) { display: none; }
+.admin-print-btns { grid-template-columns: repeat(2, 1fr); }
 
 /* ---------- Similar homes ---------- */
 .lv-similar { padding: 36px var(--gutter) 40px; border-top: 1px solid var(--line); }
@@ -418,9 +448,17 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
     display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 64px; align-items: start;
   }
   .lv-sec { scroll-margin-top: 68px; }
+  /* Sticky 24px under the jump bar (76px) when the aside fits the window.
+     Taller than that, the top goes negative: the aside scrolls with the page
+     until its last card is 24px above the window's bottom edge, then sticks,
+     so every card can be reached at any window height. --lv-aside-h is the
+     aside's height (app.js _lvAsideFit); --lv-aside-pad its bottom padding,
+     which may sit below the edge. No transition: the offset just changes. */
   .lv-aside {
-    position: sticky; top: 76px; flex-direction: column; flex-wrap: nowrap; gap: 14px;
-    padding: 36px 0; border-top: 0;
+    --lv-aside-pad: 36px;
+    position: sticky; top: min(76px, calc(100dvh - var(--lv-aside-h, 0px) + var(--lv-aside-pad) - 24px));
+    flex-direction: column; flex-wrap: nowrap; gap: 14px;
+    padding: var(--lv-aside-pad) 0; border-top: 0;
   }
   .lv-aside > * { flex: none; }
   .lv-aside-price { display: block; }
@@ -480,7 +518,7 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
 }
 @media (prefers-contrast: more) {
   .lv-bar { background: var(--bg); border-top-color: var(--line-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .lv-sec, .lv-kv .kv, .lv-kv .lv-kv-sub, .nd-card { border-color: var(--line-2); }
+  .lv-sec, .lv-kv .kv, .lv-drows, .nd-card { border-color: var(--line-2); }
   .lv-attrib, .lv-legal, .lv-note { color: var(--text-2); }
 }
 @media (forced-colors: active) {

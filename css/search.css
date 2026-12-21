@@ -136,7 +136,7 @@
 
 @media (max-width: 1099px) {
   .sr-map-panel, .sr-list-panel { position: absolute; inset: 0; width: auto; }
-  .sr-list-panel { box-shadow: none; padding-bottom: calc(96px + var(--safe-b)); }
+  .sr-list-panel { box-shadow: none; padding-bottom: calc(120px + var(--safe-b)); }
   /* The hidden panel stays laid out (the map keeps its size) but takes no input. */
   .sr-body.map-hidden .sr-map-panel, .sr-body.list-hidden .sr-list-panel { visibility: hidden; pointer-events: none; }
   /* MapLibre sets visibility: visible on its expanded attribution. */
@@ -247,21 +247,21 @@
 }
 
 /* --------------------------------------------------------------------------
-   Map chrome: draw tools, Search this area, zoom control, popup.
+   Map chrome: map tools (satellite, then the draw tools), zoom control, popup.
+   The list follows the map by itself (app.js _srFollowMap), so there is no
+   "Search this area" button.
    -------------------------------------------------------------------------- */
 .sr-map-tools { position: absolute; z-index: 2; left: 16px; top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .sr-map-tools .icon-btn { box-shadow: var(--shadow-1); color: var(--text-2); }
-.sr-map-tools .sr-draw-btn.active { background: var(--gold); color: var(--primary-text); }
-.sr-search-area-btn {
-  position: absolute; z-index: 2; left: 50%; top: 16px; transform: translateX(-50%);
-  box-shadow: var(--shadow-1); background: var(--surface);
-  opacity: 0; visibility: hidden;
-  transition: opacity var(--d-exit) var(--ease-fade), visibility 0s linear var(--d-exit);
-}
-.sr-search-area-btn.visible { opacity: 1; visibility: visible; transition: opacity var(--d-fast) var(--ease-fade), visibility 0s; }
-.sr-search-area-btn[data-pressed] { transform: translateX(-50%) scale(0.97); }
+/* Satellite is a view setting, the rest draw: a little more room after it. */
+.sr-map-tools .sr-sat-btn { margin-bottom: 4px; }
+.sr-map-tools .sr-draw-btn.active, .sr-map-tools .sr-sat-btn[aria-pressed="true"] { background: var(--gold); color: var(--primary-text); }
+/* Phones and tablets: the tools sit top right (the zoom buttons are hidden
+   there), so the bottom keeps to the map credit, the List button and the card
+   strip, stacked without overlap. */
 @media (max-width: 1099px) {
-  .sr-map-tools { top: auto; bottom: calc(176px + var(--safe-b)); left: auto; right: 16px; }
+  .sr-map-tools { top: 12px; right: 12px; left: auto; bottom: auto; }
+  .sr-map-panel .maplibregl-ctrl-bottom-right { bottom: var(--safe-b); }
 }
 
 .search-overlay .maplibregl-ctrl-top-right { top: 8px; right: 8px; }
@@ -293,7 +293,7 @@
 .sr-strip { display: none; }
 @media (max-width: 1099px) {
   .sr-body.list-hidden .sr-strip:not(:empty) {
-    position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(80px + var(--safe-b));
+    position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(104px + var(--safe-b));
     display: flex; gap: 8px; padding: 4px var(--gutter);
     overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter);
     scrollbar-width: none;
@@ -314,22 +314,31 @@
   .sr-strip .sr-zero-card { width: calc(100vw - 2 * var(--gutter)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
 }
 
-/* Floating Map / List toggle (below 1100px). */
+/* Floating Map / List toggle (below 1100px). It sits 44px up, clear of the
+   map credit (MapLibre's attribution, 10px margin plus 24px); the card strip
+   sits above it. */
 .sr-view-toggle { display: none; }
 @media (max-width: 1099px) {
   .sr-view-toggle {
-    position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(20px + var(--safe-b)); margin: 0 auto; width: max-content;
+    position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(44px + var(--safe-b)); margin: 0 auto; width: max-content;
     display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px;
     border-radius: var(--r-pill); background: var(--primary-bg); color: var(--primary-text);
     font-size: var(--fs-ui); font-weight: 500; box-shadow: var(--shadow-1); cursor: pointer;
     transition: transform var(--d-press) var(--ease-out);
   }
   .sr-view-toggle svg { width: 18px; height: 18px; }
+  /* On the map: "List · 24", the count of homes in view in a quieter ink. */
+  .sr-toggle-n { font-variant-numeric: tabular-nums; opacity: 0.7; }
+  .sr-toggle-n::before { content: "\00B7"; margin-right: 8px; }
+  .sr-toggle-n[hidden] { display: none; }
   .sr-view-toggle[data-pressed] { transform: scale(0.97); }
   .sr-view-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-  .has-tabbar .sr-view-toggle { bottom: 16px; }
-  .has-tabbar .sr-body.list-hidden .sr-strip:not(:empty) { bottom: 76px; }
-  .has-tabbar .sr-map-tools { bottom: 172px; }
+}
+/* Phones with the tab bar under the search: it already clears the home indicator. */
+@media (max-width: 767px) {
+  .has-tabbar .sr-view-toggle { bottom: 44px; }
+  .has-tabbar .sr-body.list-hidden .sr-strip:not(:empty) { bottom: 104px; }
+  .has-tabbar .sr-map-panel .maplibregl-ctrl-bottom-right { bottom: 0; }
 }
 
 /* Compare tray (search): thumbnails, count, Clear, Compare. */
@@ -503,7 +512,6 @@
 @media (prefers-reduced-motion: reduce) {
   .sr-cmp, .sr-view-toggle, .sv-pick { transition: opacity var(--d-fast) var(--ease-fade); }
   .sr-view-toggle[data-pressed], .sv-pick[data-pressed], .sr-cmp[data-pressed] { transform: none; }
-  .sr-search-area-btn[data-pressed] { transform: translateX(-50%); }
 }
 @media (prefers-contrast: more) {
   .sr-head, .sv-head { box-shadow: inset 0 -1px 0 var(--line-2); }

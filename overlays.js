@@ -198,8 +198,10 @@
         </section>
         <div class="lv-notes-body" id="lvNotesBody"></div>
 
-        <section class="lv-sec" id="lvDetails" aria-labelledby="lvDetailsT">
+        <section class="lv-sec lv-details" id="lvDetails" aria-labelledby="lvDetailsT">
           ${sec('lvDetails', 'Details')}
+          <!-- app.js _lvDetails fills it: .lv-dcol columns of .lv-dgroup
+               groups, each a heading over a <dl> of kit .kv rows. -->
           <div class="lv-kv" id="propFeatures"></div>
           <p class="lv-note">From the listing agent's MLS entry. Verify anything that matters to you.</p>
         </section>
@@ -348,15 +350,18 @@
              personal notes box (#propNotesWrap) lives in the header. -->
         <div class="lv-card prop-notes-wrap" id="partyNotesWrap" hidden></div>
 
-        <div class="lv-card">
+        <!-- Share: Copy link | Email | Text, Print on its own row, then (admins,
+             app.js) Agent copy | Client copy and Share to Social in
+             #adminPrintSlot. One 8px rhythm (css/listing.css .lv-share). -->
+        <div class="lv-card lv-share-card">
           <p class="lv-card-title">Share this home</p>
           <div class="lv-share prop-share">
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn" onclick="propShare('copy')">${ICO.copy}<span>Copy link</span></button>
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn" onclick="propShare('email')">${ICO.mail}<span>Email</span></button>
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn prop-sms-share" onclick="propShare('sms')">${ICO.text}<span>Text</span></button>
-            <button type="button" class="btn btn-secondary btn-sm prop-share-btn gated-print-btn" id="propPrintBtn" onclick="propShare('print')">${ICO.print}<span>Print</span></button>
+            <button type="button" class="btn btn-secondary btn-sm prop-share-btn gated-print-btn lv-share-wide" id="propPrintBtn" onclick="propShare('print')">${ICO.print}<span>Print</span></button>
           </div>
-          <div id="adminPrintSlot"></div>
+          <div class="lv-share-admin" id="adminPrintSlot"></div>
         </div>
       </aside>
     </div>
@@ -784,7 +789,8 @@ ${propertyPrintTemplate()}
   // #srFilters: quick chips (#srfLocation/#srfLocLabel, #srqPrice, #srqBeds,
   // #srqType), set-filter chips in #srChipsExtra, #srfClear. Hidden filter state
   // #srState: srf*Select (gated #srfRestrict/#srfRestrictSelect). #srBody: map
-  // panel (#srMap, draw tools, #srSearchAreaBtn, phone card strip #srStrip) and
+  // panel (#srMap, map tools #srDrawToolbar with the satellite toggle #srSatBtn
+  // and the draw tools, phone card strip #srStrip) and
   // list panel (#srRegion, #srCount, #srSort, #srCards). #srViewToggle, compare
   // tray #srCompareTray, quick-filter popovers (#srfLocDropdown, #srq*Menu) and
   // the filter sheet from searchDrawerTemplate().
@@ -844,7 +850,7 @@ ${propertyPrintTemplate()}
        these; srApplyFilters() reads them. Kept as real selects so every caller
        (hero, town pages, chat, saved searches) sets the same state. -->
   <div class="sr-state" id="srState" hidden>
-    <select id="srfTypeSelect" aria-label="Home type"><option value="">Any type</option><option value="Single Family">Single family</option><option value="Cabin">Cabin</option><option value="Multi-Family">Multi-family</option><option value="Land">Land</option></select>
+    <select id="srfTypeSelect" aria-label="Home type"><option value="">Any type</option><option value="Single Family">Single family</option><option value="Cabin">Cabin</option><option value="Townhome / Condo">Townhome or condo</option><option value="Multi-Family">Multi-family</option><option value="Land">Land</option><option value="Commercial">Commercial</option></select>
     <select id="srfPriceSelect" aria-label="Price"><option value="">Any price</option><option value="0-200000">Under $200K</option><option value="200000-400000">$200K to $400K</option><option value="400000-700000">$400K to $700K</option><option value="700000-1000000">$700K to $1M</option><option value="1000000-99999999">$1M and up</option></select>
     <select id="srfBedsSelect" aria-label="Bedrooms"><option value="">Any beds</option><option value="1">1+ beds</option><option value="2">2+ beds</option><option value="3">3+ beds</option><option value="4">4+ beds</option><option value="5">5+ beds</option></select>
     <select id="srfBathsSelect" aria-label="Bathrooms"><option value="">Any baths</option><option value="1">1+ baths</option><option value="2">2+ baths</option><option value="3">3+ baths</option><option value="4">4+ baths</option></select>
@@ -856,13 +862,13 @@ ${propertyPrintTemplate()}
     <div class="sr-map-panel" id="srMapPanel">
       <div class="sr-map-loading" id="srMapLoading" role="status"><span>Loading map</span></div>
       <div id="srMap" class="sr-map"></div>
-      <div class="sr-map-tools" id="srDrawToolbar" role="toolbar" aria-label="Draw a search area">
+      <div class="sr-map-tools" id="srDrawToolbar" role="toolbar" aria-label="Map tools">
+        <button type="button" class="icon-btn is-surface sr-sat-btn" id="srSatBtn" onclick="srToggleSat()" aria-pressed="false" aria-label="Satellite view" title="Satellite"><svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-45 12 12)"><rect x="9.5" y="9" width="5" height="6" rx="1.2"/><rect x="2.5" y="9.75" width="5" height="4.5" rx="0.6"/><rect x="16.5" y="9.75" width="5" height="4.5" rx="0.6"/><path d="M7.5 12h2M14.5 12h2M12 9V6.5"/></g></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawRadius" onclick="srStartRadius()" aria-label="Search a radius: tap the map for the centre" title="Radius"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.5"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawPolygon" onclick="srStartPolygon()" aria-label="Draw a shape: tap points on the map" title="Shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 6.5-3.5 10.5h-11L3 9.5z"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawFree" onclick="srStartFreedraw()" aria-label="Draw freehand on the map" title="Freehand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c1.5-3 4-5 7-4s4 4 7 3 4-3 4-3"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn sr-draw-clear" id="srDrawClear" onclick="srClearDrawing()" aria-label="Clear the drawn area" title="Clear area" style="display:none">${I.x}</button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm sr-search-area-btn" id="srSearchAreaBtn" onclick="srSearchThisArea()">${I.search}Search this area</button>
       <div class="sr-strip" id="srStrip" aria-label="Homes on the map"></div>
     </div>
     <section class="sr-list-panel" id="srListPanel" aria-labelledby="srHeading">
@@ -895,7 +901,7 @@ ${propertyPrintTemplate()}
     </section>
   </div>
 
-  <button type="button" class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()"><svg viewBox="0 0 24 24" id="srToggleIcon" aria-hidden="true">${I.map}</svg><span id="srToggleLabel">Map</span></button>
+  <button type="button" class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()"><svg viewBox="0 0 24 24" id="srToggleIcon" aria-hidden="true">${I.map}</svg><span id="srToggleLabel">Map</span><span class="sr-toggle-n" id="srToggleN" hidden></span></button>
 
   <div class="sr-tray" id="srCompareTray" hidden>
     <div class="sr-tray-thumbs" id="srTrayThumbs" aria-hidden="true"></div>
@@ -916,7 +922,7 @@ ${propertyPrintTemplate()}
     <div class="ps-pop-foot"><button type="button" class="btn btn-primary btn-sm" data-close>Done</button></div>
   </div>
   ${menu('srqBedsMenu', 'Bedrooms', [['', 'Any beds'], ['1', '1+ beds'], ['2', '2+ beds'], ['3', '3+ beds'], ['4', '4+ beds'], ['5', '5+ beds']])}
-  ${menu('srqTypeMenu', 'Home type', [['', 'Any type'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Multi-Family', 'Multi-family'], ['Land', 'Land']])}
+  ${menu('srqTypeMenu', 'Home type', [['', 'Any type'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Townhome / Condo', 'Townhome or condo'], ['Multi-Family', 'Multi-family'], ['Land', 'Land'], ['Commercial', 'Commercial']])}
 ${searchDrawerTemplate()}
 </div>
 `;
@@ -956,7 +962,7 @@ ${searchDrawerTemplate()}
         ${seg('srdBaths', 'Bathrooms', [['', 'Any'], ['1', '1+'], ['2', '2+'], ['3', '3+'], ['4', '4+']])}
       </section>
       <section class="sr-fs" aria-labelledby="srdTypeL"><h3 class="field-label" id="srdTypeL">Home type</h3>
-        ${chips('srdType', 'Home type', [['', 'Any'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Multi-Family', 'Multi-family'], ['Land', 'Land']])}
+        ${chips('srdType', 'Home type', [['', 'Any'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Townhome / Condo', 'Townhome or condo'], ['Multi-Family', 'Multi-family'], ['Land', 'Land'], ['Commercial', 'Commercial']])}
       </section>
       <section class="sr-fs" aria-labelledby="srdLotL"><label class="field"><span class="field-label" id="srdLotL">Lot size</span><select class="select" id="srdLot"><option value="">Any lot size</option><option value="0-0.5">Under 1/2 acre</option><option value="0.5-1">1/2 to 1 acre</option><option value="1-3">1 to 3 acres</option><option value="3-5">3 to 5 acres</option><option value="5-10">5 to 10 acres</option><option value="10-25">10 to 25 acres</option><option value="25-">25+ acres</option></select></label></section>
       <section class="sr-fs srd-restrict-section" id="srdRestrictSection" aria-labelledby="srdRestrictL"><h3 class="field-label" id="srdRestrictL">Restrictions</h3>
