@@ -7,15 +7,16 @@
 //   { "action": "extract-single", "listing_key": "..." }
 //   { "action": "backfill", "limit": 25 }
 //   { "action": "stats" }
-// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin'),
-//         Bearer <service role key>, or header x-cron-secret (Vault cron_secret, sent by
-//         the weekly pg_cron job), else 401/403. Deployed with verify_jwt off, so this
-//         check is the only gate. See ../_shared/admin-auth.ts and ../_shared/cron-auth.ts.
 //
 // Env vars required:
 //   ANTHROPIC_API_KEY           - Claude API key
 //   SUPABASE_URL                - Supabase project URL
 //   SUPABASE_SERVICE_ROLE_KEY   - Supabase service role key
+//
+// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin'),
+//         Bearer <service role key>, or header x-cron-secret (Vault cron_secret, sent by
+//         the weekly pg_cron job), else 401/403. Deployed with verify_jwt off, so this
+//         check is the only gate. See ../_shared/admin-auth.ts and ../_shared/cron-auth.ts.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
