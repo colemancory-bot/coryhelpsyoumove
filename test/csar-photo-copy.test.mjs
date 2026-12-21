@@ -293,7 +293,7 @@ test("queue function: CSAR public winners only, service role only", () => {
   const fn = between(MIGRATION, "CREATE OR REPLACE FUNCTION public.csar_media_backfill_queue(", "$fn$;");
   assert.match(fn, /p_limit int,\s*p_priority int DEFAULT NULL/);
   assert.match(fn, /RETURNS TABLE \(listing_key text, listing_id text\)/);
-  assert.match(fn, /LANGUAGE sql\s+STABLE\s+SECURITY INVOKER\s+SET search_path = public/);
+  assert.match(fn, /LANGUAGE sql\s+VOLATILE\s+SECURITY INVOKER\s+SET search_path = public/);
   for (const gate of [
     "l.originating_system_name = 'CSAR'",
     "l.is_winner = TRUE",
@@ -308,7 +308,7 @@ test("queue function: CSAR public winners only, service role only", () => {
   assert.match(fn, /AND \(m\.local_url = '' OR m\.local_url IS NULL\)/);
   assert.match(fn, /ORDER BY c\."order"/, "cover window by order");
   assert.match(fn, /LIMIT GREATEST\(p_priority, 1\)/);
-  assert.match(fn, /ORDER BY l\.modification_timestamp DESC/, "newest first");
+  assert.match(fn, /ORDER BY CASE WHEN p_priority >= 1 THEN 0 ELSE random\(\) END,\s+l\.modification_timestamp DESC/, "priority newest first, fill shuffled");
   assert.ok(!/SECURITY DEFINER/.test(fn));
   assert.match(MIGRATION, /REVOKE ALL ON FUNCTION public\.csar_media_backfill_queue\(int, int\) FROM PUBLIC, anon, authenticated;/);
   assert.match(MIGRATION, /GRANT EXECUTE ON FUNCTION public\.csar_media_backfill_queue\(int, int\) TO service_role;/);

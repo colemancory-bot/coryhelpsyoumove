@@ -26,7 +26,9 @@
 --   1. public.csar_media_backfill_queue(p_limit, p_priority): CSAR listings
 --      that are public winners and miss a photo copy, newest first.
 --      p_priority = n: only listings missing one of their first n photos by
---      "order" (the cover photos). NULL: any missing photo.
+--      "order" (the cover photos), newest first. NULL: any missing photo, in
+--      random order, so a few listings whose photos always fail to download
+--      cannot hold the fill pass's 15 slots forever.
 --      Service role only.
 --   2. Two pg_cron jobs that call navica-sync with x-cron-secret:
 --        navica-backfill-media-priority  4,14,24,34,44,54 * * * *
@@ -72,10 +74,9 @@ $do$;
 --   * idx_mls_listings_bulk_winners (20261221000050) has this exact
 --     predicate and INCLUDEs every column read here: index-only scan of the
 --     ~9k public winners, no heap. idx_mls_listings_winner_active also fits.
---   * idx_mls_listings_mod (originating_system_name, modification_timestamp
---     DESC) gives CSAR rows newest first, so while most listings miss photos
---     the scan can stop at p_limit. ORDER BY is plain DESC (not NULLS LAST)
---     to match it; modification_timestamp is NOT NULL, so the orders agree.
+--   * The ORDER BY is an expression, so the qualifying CSAR winners (a few
+--     thousand) are sorted rather than read in index order; that costs one
+--     index probe per listing, fine at every-10-minute cadence.
 --   * idx_mls_media_no_local_url (listing_key) WHERE local_url = '' OR
 --     local_url IS NULL backs the "any photo missing" test; the predicate is
 --     written the same way so the partial index applies. It is repeated in
@@ -90,7 +91,7 @@ CREATE OR REPLACE FUNCTION public.csar_media_backfill_queue(
 )
 RETURNS TABLE (listing_key text, listing_id text)
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY INVOKER
 SET search_path = public
 AS $fn$
@@ -125,7 +126,10 @@ AS $fn$
         WHERE cover.local_url = '' OR cover.local_url IS NULL
       )
     )
-  ORDER BY l.modification_timestamp DESC
+  -- Fill mode (p_priority NULL or < 1) is shuffled; random() is why the
+  -- function is VOLATILE. Priority mode keeps newest first.
+  ORDER BY CASE WHEN p_priority >= 1 THEN 0 ELSE random() END,
+           l.modification_timestamp DESC
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 40), 1), 500);
 $fn$;
 

@@ -182,7 +182,8 @@ function jsonResponse(payload: unknown, status = 200): Response {
 // ── CSAR photo copy (action "backfill-media") ─────────────────
 // The sync loop stores mls_media rows with local_url='' and never downloads
 // (no synchronous external calls in the per-record loop). This copies the
-// missing photos of public CSAR winners to R2, newest listings first:
+// missing photos of public CSAR winners to R2 (priority: newest listings
+// first; fill: shuffled):
 //   1. queue: public.csar_media_backfill_queue(p_limit, p_priority)
 //   2. per listing: read its mls_media rows, pick the candidates
 //      (priority = only the first maxPhotos rows by order; fill = all)
