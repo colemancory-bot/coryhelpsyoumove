@@ -12,8 +12,19 @@
 //   ANTHROPIC_API_KEY           - Claude API key
 //   SUPABASE_URL                - Supabase project URL
 //   SUPABASE_SERVICE_ROLE_KEY   - Supabase service role key
+//
+// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin'),
+//         Bearer <service role key>, or header x-cron-secret (Vault cron_secret, sent by
+//         the weekly pg_cron job), else 401/403. Deployed with verify_jwt off, so this
+//         check is the only gate. See ../_shared/admin-auth.ts and ../_shared/cron-auth.ts.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  createAdminAuthGuard,
+  roleFromProfiles,
+  userIdFromSupabase,
+} from "../_shared/admin-auth.ts";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -27,6 +38,24 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+// Only a signed-in admin, the service-role key, or pg_cron (x-cron-secret)
+// may call this function. It runs with verify_jwt off and spends Claude API
+// credits, so without this check anyone could start extraction runs.
+const authClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+const requireAdmin = createAdminAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  getUserId: userIdFromSupabase(authClient),
+  getRole: roleFromProfiles(authClient),
+  cronGuard: createCronAuthGuard({
+    serviceRoleKey: SUPABASE_SERVICE_KEY,
+    loadSecret: () => loadCronSecretFromVault(authClient),
+    headers: corsHeaders,
+  }),
+  headers: corsHeaders,
+});
 
 // USGS Elevation API
 async function getElevation(lat: number, lng: number): Promise<number | null> {
@@ -398,6 +427,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
 
   try {
     const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);

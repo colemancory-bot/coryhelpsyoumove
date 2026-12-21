@@ -10,6 +10,8 @@
 //   { "action": "save-report", "report": {...} }
 //   { "action": "get-report", "report_id": "..." }
 //   { "action": "generate-paired-sales", "county": "...", "limit": 50 }
+// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin')
+//         or Bearer <service role key>, else 401/403. See ../_shared/admin-auth.ts.
 //
 // Env vars required:
 //   ANTHROPIC_API_KEY           - Claude API key
@@ -17,6 +19,11 @@
 //   SUPABASE_SERVICE_ROLE_KEY   - Supabase service role key
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  createAdminAuthGuard,
+  roleFromProfiles,
+  userIdFromSupabase,
+} from "../_shared/admin-auth.ts";
 
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -29,6 +36,20 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+// Only a signed-in admin (or the service-role key) may call this function.
+// It works through the service-role client, so without this check the public
+// anon key could read and delete client CMA reports and spend Claude and MLS
+// API quota.
+const authClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+const requireAdmin = createAdminAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  getUserId: userIdFromSupabase(authClient),
+  getRole: roleFromProfiles(authClient),
+  headers: corsHeaders,
+});
 
 function jsonResp(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -1274,6 +1295,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
 
   try {
     const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
