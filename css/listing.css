@@ -1,0 +1,470 @@
+/* ==========================================================================
+   Listing view (#propOverlay.lv): the property page that opens over every
+   page. Markup: overlays.js propertyTemplate(). Logic: app.js openProp().
+   Phone: photo strip about a third of the screen with its controls on the
+   photo, then price, address, attribution and the fact block, a sticky jump
+   bar, the sections (Overview, Details, Location, History, Schools, Cory's
+   take, Cost last) and a bottom bar (Ask Cory, Tour with Cory).
+   Tablet (768px): mosaic of three photos, same single column.
+   Desktop (1100px): mosaic of five, title row, two columns with a sticky aside.
+   Motion: Motion.expandCard / collapseCard / zoomPhoto / indicator (motion.js).
+   Nothing here animates except the kit press and colour fades.
+   ========================================================================== */
+
+#propOverlay.lv {
+  --lv-hero-h: clamp(220px, 33svh, 320px);
+  --lv-top: 0px;            /* space above the photos (desktop back strip) */
+  --lv-edge: max(var(--gutter), calc((100% - var(--maxw)) / 2));
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+  visibility: hidden; /* laid out while closed, so the open frame only paints */
+}
+#propOverlay.lv[data-state="open"] { visibility: visible; }
+#propOverlay.lv:focus { outline: none; }
+/* The floating chat button (tablets) would sit on the bottom bar. */
+html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
+
+/* ---------- Photos ---------- */
+.lv-hero {
+  position: relative; height: var(--lv-hero-h); margin-top: var(--lv-top);
+  background: var(--map-ground);
+}
+.lv-gallery {
+  display: flex; height: 100%; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.lv-gallery::-webkit-scrollbar { display: none; }
+.lv-ph {
+  position: relative; flex: 0 0 100%; display: block; width: 100%; height: 100%; padding: 0;
+  overflow: hidden; background: var(--map-ground); cursor: zoom-in;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.lv-ph img { width: 100%; height: 100%; object-fit: cover; }
+/* Motion.expandCard / collapseCard fly the hero window and its photo with
+   translate + scale measured from the top left corner. */
+.lv-hero, .lv-ph, .lv-ph img { transform-origin: 0 0; }
+/* During the card flight the body is invisible (opacity 0): skip its style and
+   layout until the landing. Set and cleared by openProp. */
+#propOverlay.is-flying .lv-body { content-visibility: hidden; }
+/* Closed (parked): the hidden body skips style and layout too, so the frames
+   that show and hide the listing restyle only the hero. Set when a close ends
+   and in the template; cleared by openProp. */
+#propOverlay.is-parked .lv-body { content-visibility: hidden; }
+/* The landing frame renders the first screen only: parts of the body below it
+   are skipped for one frame (openProp clears .is-deferred on the next one).
+   On-screen parts render as usual, so nothing looks different. */
+#propOverlay.is-deferred :is(.lv-sec, .lv-aside, .lv-similar, .lv-legal, .prop-admin-notes) {
+  content-visibility: auto; contain-intrinsic-size: auto 600px;
+}
+.lv-ph:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+/* Bottom shade so the counter reads on bright photos. */
+.lv-hero::after {
+  content: ''; position: absolute; inset: auto 0 0 0; height: 30%; pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.32) 100%);
+}
+.lv-hero.is-empty::after { display: none; }
+.lv-nophoto {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; height: 100%; color: var(--muted); font-size: var(--fs-label);
+}
+.lv-nophoto svg { width: 32px; height: 32px; }
+#propHeroSeo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); }
+
+/* ---------- Body (fades in after the card flight) ---------- */
+/* .lv-body is NOT positioned on phones: the photo controls inside it are
+   placed against the overlay and scroll with the page. */
+.lv-body { padding-bottom: 0; }
+
+/* Controls on the photo (phone) */
+.lv-back {
+  position: absolute; z-index: var(--z-raised);
+  top: calc(var(--lv-top) + var(--safe-t) + 10px); left: 10px;
+}
+.lv-back svg, .lv-act svg { width: 20px; height: 20px; }
+.lv-back-label { display: none; }
+.lv-actions {
+  position: absolute; z-index: var(--z-raised);
+  top: calc(var(--safe-t) + 10px); right: 10px;
+  display: flex; gap: 8px;
+}
+.lv-act { color: var(--text); }
+.lv-act .lv-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.lv-act.favorited { color: var(--gold); }
+.lv-act.favorited svg { fill: currentColor; }
+.lv-act-print { display: none; }
+.prop-fav-party-dots { display: flex; align-items: center; gap: 2px; }
+.lv-count {
+  position: absolute; z-index: var(--z-raised);
+  top: calc(var(--lv-top) + var(--lv-hero-h) - 44px); right: 10px;
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: var(--r-pill); background: var(--on-photo); color: var(--text);
+  font-size: var(--fs-caption); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.lv-count::before { content: ''; position: absolute; inset: -6px; } /* 44px target */
+.lv-count:empty { display: none; }
+.lv-count svg { width: 13px; height: 13px; }
+.lv-all { display: none; }
+
+/* ---------- Header: price, address, attribution, facts ---------- */
+.lv-head {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 22px var(--gutter) 0;
+}
+.lv-status {
+  display: inline-flex; align-items: center; gap: 8px; order: 4; margin-top: 10px;
+  font-size: var(--fs-label); color: var(--text-2);
+}
+.lv-status::before { content: ''; width: 6px; height: 6px; border-radius: 3px; background: var(--gold); }
+.lv-status.is-pending::before { background: var(--muted); }
+.lv-price { order: 1; font-size: clamp(2.375rem, 11vw, 3rem); }
+.lv-title { order: 2; margin-top: 8px; font-size: 1.0625rem; font-weight: 400; line-height: 1.35; color: var(--text-2); letter-spacing: 0; }
+.lv-title span + span::before { content: ', '; }
+.lv-attrib { order: 3; margin-top: 4px; font-size: var(--fs-caption); line-height: 1.45; color: var(--dim); }
+.lv-attrib:empty { display: none; }
+.lv-demo { order: 5; margin-top: 10px; }
+.lv-admin-mls { order: 6; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.prop-admin-mls-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill);
+  background: var(--gold-tint); color: var(--gold-text); font-size: var(--fs-caption); font-weight: 500;
+}
+.prop-admin-mls-chip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+.prop-admin-mls-chip.copied { background: var(--surface-2); color: var(--text); }
+.lv-demo-banner {
+  margin: 0 var(--gutter); padding: 10px 14px; border-radius: var(--r-md);
+  background: var(--gold-tint); color: var(--gold-text); font-size: var(--fs-label); line-height: 1.45; text-align: center;
+}
+.lv-demo-banner[hidden], .lv-demo[hidden] { display: none; }
+
+.lv-facts { margin-top: 22px; padding: 0 var(--gutter); }
+.lv-facts .facts-inner { max-width: 560px; margin-inline: auto; }
+.lv-facts .fact-v .skeleton { display: inline-block; width: 3.5em; height: 1em; vertical-align: middle; border-radius: 6px; }
+.lv-facts .fact-sub:empty { display: none; }
+/* A square-footage range ("1,500 to 2,000") wraps instead of crowding its neighbours. */
+.lv-facts .facts-stats .fact-v.is-long { white-space: normal; font-size: 1.125rem; line-height: 1.2; }
+
+/* ---------- Jump bar (kit .jumpbar, sticky inside the overlay) ---------- */
+.lv-jump {
+  top: 0; margin-top: 24px; padding-inline: calc(var(--gutter) - 14px);
+  background: var(--bg);
+}
+.lv-jump .tab { font-size: var(--fs-ui); }
+
+/* ---------- Columns ---------- */
+.lv-grid { display: flex; flex-direction: column; padding: 0 var(--gutter); }
+.lv-main { min-width: 0; }
+.lv-sec { padding: 36px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 56px; }
+.lv-sec:last-child { border-bottom: 0; }
+.lv-sec-title { margin-bottom: 16px; font-size: 1.375rem; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; }
+.lv-sec-sub { margin: -8px 0 16px; font-size: var(--fs-label); line-height: 1.45; color: var(--dim); }
+.lv-lede { font-size: 1.125rem; line-height: 1.45; color: var(--text); margin-bottom: 14px; }
+.lv-desc { max-width: var(--measure); font-size: var(--fs-body); line-height: 1.65; color: var(--text-2); }
+.lv-desc + .lv-desc { margin-top: 14px; }
+.lv-desc:empty { display: none; }
+.lv-desc.is-missing { color: var(--muted); }
+.lv-note { margin-top: 14px; font-size: var(--fs-label); line-height: 1.5; color: var(--dim); max-width: var(--measure); }
+
+/* Details: kit .kv rows */
+.lv-kv { border-top: 1px solid var(--line); }
+.lv-kv .kv { font-size: var(--fs-ui); }
+.lv-kv .prop-feat-val { color: var(--text); }
+.lv-kv .prop-feat-val.is-missing { color: var(--muted); }
+.lv-kv .prop-feat-val .skeleton { display: inline-block; width: 4em; height: 1em; vertical-align: middle; border-radius: 6px; }
+/* MLS lists (appliances, interior) wrap under their own right edge. */
+.lv-kv .prop-feat-val { min-width: 0; text-wrap: pretty; }
+/* "Features": a second list inside Details, opened by its own hairline. */
+.lv-kv .lv-kv-sub { margin: 28px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+/* Shown only when the MLS says yes (flood zone, special assessment,
+   assumable loan): the value in weight 500. */
+.lv-kv .kv.is-flag .prop-feat-val { font-weight: 500; }
+/* Restrictions on record: the listing agent's own note, a quiet second line. */
+.lv-kv .lv-kv-note { display: block; margin-top: 4px; font-size: var(--fs-label); line-height: 1.45; color: var(--muted); }
+
+/* Location */
+.lv-map {
+  position: relative; height: 260px; border-radius: var(--r-lg); overflow: hidden;
+  background: var(--map-ground); isolation: isolate;
+}
+#propOverlay .lv-map .maplibregl-ctrl-attrib { background: rgba(var(--bg-rgb), 0.78); color: var(--dim); font-size: 10px; }
+#propOverlay .lv-map .maplibregl-ctrl-attrib a { color: var(--muted); }
+/* The compact "i" button is a dark glyph: flip it on the dark theme. */
+:root:not([data-theme="light"]) #propOverlay .lv-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+.lv-map-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 16px; text-align: center; font-size: var(--fs-label); color: var(--muted); }
+[data-theme="dark"] .lv-map canvas, :root:not([data-theme]) .lv-map canvas { filter: brightness(0.78) saturate(0.85) sepia(0.12); }
+.lv-sub { margin: 28px 0 12px; font-size: var(--fs-ui); font-weight: 500; color: var(--text); }
+.prop-distances { display: grid; grid-template-columns: 1fr; gap: 0; }
+.prop-distances > .lv-note { grid-column: 1 / -1; }
+.prop-distance-card { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.prop-distance-category { margin-bottom: 6px; font-size: var(--fs-caption); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.prop-distance-item { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: var(--fs-ui); color: var(--text-2); }
+.prop-distance-time { flex: none; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* History tables (kit .table) */
+.lv-hist + .lv-hist { margin-top: 8px; }
+.lv-hist .table { font-size: 0.875rem; }
+.lv-hist .table th:last-child, .lv-hist .table td:last-child { padding-right: 0; }
+.prop-history-up { color: var(--danger); }
+.prop-history-down { color: var(--ok); }
+.prop-history-source, .prop-history-event { color: var(--text-2); }
+.prop-history-empty { padding: 4px 0 8px; font-size: var(--fs-label); color: var(--muted); }
+
+/* Neighborhood and schools */
+.nd-grid { display: grid; grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--line); }
+.nd-card { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); }
+.nd-card-label { color: var(--muted); }
+.nd-card-value { text-align: right; color: var(--text); }
+.nd-card-sub { display: block; margin-top: 2px; font-size: var(--fs-caption); color: var(--dim); }
+.nd-card-sub a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
+.nd-amenities { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.nd-tag { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--r-pill); background: var(--surface); font-size: var(--fs-label); color: var(--text-2); }
+.nd-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.nd-source { margin-top: 14px; font-size: var(--fs-caption); line-height: 1.5; color: var(--dim); }
+.nd-source a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
+
+/* Cost (always last) */
+.lv-cost-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.lv-cost-amt { font-size: clamp(2.25rem, 9vw, 2.75rem); font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lv-cost-per { font-size: var(--fs-ui); color: var(--text-2); }
+.lv-cost-basis { margin-top: 6px; font-size: var(--fs-label); color: var(--dim); }
+.lv-cost-rows { margin-top: 18px; border-top: 1px solid var(--line); }
+.lv-cost-rows .kv > :last-child { color: var(--text); font-variant-numeric: tabular-nums; }
+.lv-cost-ctl { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.lv-cost-ctl-label { font-size: var(--fs-ui); color: var(--text-2); }
+.lv-cost-ctl .seg { flex: 0 1 240px; }
+.lv-cost-ctl .seg[style*="--seg-n: 2"] { flex-basis: 180px; }
+
+/* Listing data source (IDX) and admin notes */
+.lv-legal { padding: 28px 0 36px; font-size: var(--fs-caption); line-height: 1.55; color: var(--dim); max-width: var(--measure); }
+.prop-admin-notes { padding: 28px 0 36px; border-top: 1px solid var(--line); }
+.prop-admin-notes .prop-section-label { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: var(--fs-ui); font-weight: 500; }
+.admin-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--gold-tint); color: var(--gold-text); font-size: var(--fs-caption); font-weight: 500; }
+.admin-mls-copy { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.admin-mls-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--text); font-size: var(--fs-label); font-weight: 500;
+}
+.admin-mls-btn svg { fill: none; stroke: currentColor; stroke-width: 2; }
+.admin-section { border-bottom: 1px solid var(--line); }
+.admin-section-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px;
+  padding: 0; border: 0; background: none; color: var(--text); text-align: left;
+  font: inherit; font-size: var(--fs-ui); font-weight: 500; cursor: pointer;
+}
+.admin-section-header:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
+.admin-section-header svg { flex: none; fill: none; stroke: var(--muted); stroke-width: 2; transition: transform var(--d-ui) var(--ease-out); }
+.admin-section.open .admin-section-header svg { transform: rotate(180deg); }
+.admin-section-body { display: none; padding-bottom: 12px; }
+.admin-section.open .admin-section-body { display: block; animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.prop-admin-field { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; padding: 8px 0; font-size: var(--fs-label); line-height: 1.45; }
+.prop-admin-field:empty { display: none; }
+.prop-admin-field-label { color: var(--muted); }
+.prop-admin-field-value { color: var(--text); overflow-wrap: anywhere; }
+.prop-admin-field-value a { color: var(--gold-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Aside: price, tour, ask, agent, notes, share ---------- */
+.lv-aside { display: flex; flex-direction: column; gap: 16px; padding: 36px 0; border-top: 1px solid var(--line); }
+.lv-card { padding: 20px; border-radius: var(--r-lg); background: var(--surface); }
+.lv-aside-price { display: none; }
+.lv-aside-amt { font-size: 1.75rem; font-weight: 300; line-height: 1.1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.lv-aside-est { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: var(--fs-label); color: var(--text-2); }
+.lv-aside-est .btn { margin-right: -10px; }
+.lv-agent { display: flex; align-items: center; gap: 12px; }
+.lv-agent-av { flex: none; width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
+.lv-agent-name { font-size: var(--fs-ui); font-weight: 500; line-height: 1.3; }
+.lv-agent-org { font-size: var(--fs-caption); line-height: 1.35; color: var(--dim); }
+/* Phones and tablets have "Tour with Cory" in the bottom bar: one is enough. */
+.lv-aside .lv-agent-tour { display: none; margin-top: 16px; }
+.lv-agent-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.lv-agent-links .btn { padding: 0 10px; }
+.lv-agent-phone { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: var(--fs-label); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lv-agent-more { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px -14px 0; }
+.prop-pricedrop-btn svg, .prop-partyshare-btn svg { width: 16px; height: 16px; }
+.lv-card-title { margin-bottom: 10px; font-size: var(--fs-ui); font-weight: 500; }
+.lv-card-hint { margin-top: 8px; font-size: var(--fs-caption); color: var(--dim); }
+.lv-aside .prop-notes-ta, .lv-aside #propQuestionTA { width: 100%; }
+.lv-ask-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.lv-share { display: flex; flex-wrap: wrap; gap: 8px; }
+.lv-share .btn { flex: 1 1 auto; }
+#adminPrintSlot:empty { display: none; }
+#adminPrintSlot .cluster { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- Similar homes ---------- */
+.lv-similar { padding: 36px var(--gutter) 40px; border-top: 1px solid var(--line); }
+.lv-similar-grid {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 78%); gap: 4px;
+  margin: 0 calc(var(--gutter) * -1 + 10px); padding: 0 calc(var(--gutter) - 10px);
+  overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: calc(var(--gutter) - 10px);
+  overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.lv-similar-grid::-webkit-scrollbar { display: none; }
+.lv-similar-grid .lcard { scroll-snap-align: start; }
+.lv-similar-more { margin-top: 16px; }
+
+/* ---------- Bottom bar (phones and tablets) ---------- */
+.lv-bar {
+  position: sticky; bottom: 0; z-index: var(--z-sticky);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px;
+  padding: 10px var(--gutter) calc(10px + var(--safe-b));
+  background: var(--material); border-top: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+}
+.lv-bar .btn { width: 100%; }
+
+/* ---------- Tablet: mosaic of three ---------- */
+@media (min-width: 768px) {
+  #propOverlay.lv { --lv-top: 68px; --lv-hero-h: 360px; }
+  .lv-hero {
+    max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; padding: 0 var(--gutter);
+    background: none;
+  }
+  .lv-hero::after { display: none; }
+  .lv-gallery {
+    display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px;
+    overflow: visible; scroll-snap-type: none;
+  }
+  .lv-ph { border-radius: var(--r-md); }
+  .lv-ph:first-child { grid-row: 1 / span 2; border-radius: 18px 6px 6px 18px; }
+  .lv-ph:nth-child(2) { border-radius: 6px 18px 6px 6px; }
+  .lv-ph:nth-child(3) { border-radius: 6px 6px 18px 6px; }
+  .lv-ph:nth-child(n+4) { display: none; }
+  .lv-gallery[data-n="1"] { grid-template-columns: 1fr; }
+  .lv-gallery[data-n="1"] .lv-ph:first-child { border-radius: 18px; }
+  .lv-gallery[data-n="2"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+  .lv-gallery[data-n="2"] .lv-ph:first-child { grid-row: auto; border-radius: 18px 6px 6px 18px; }
+  .lv-gallery[data-n="2"] .lv-ph:nth-child(2) { border-radius: 6px 18px 18px 6px; }
+  .lv-nophoto { border-radius: 18px; background: var(--surface); }
+  .lv-back { top: 12px; left: var(--lv-edge); width: auto; padding: 0 14px 0 8px; border-radius: var(--r-pill); }
+  .lv-back-label { display: inline; margin-left: 2px; font-size: var(--fs-ui); font-weight: 500; }
+  .lv-count { display: none; }
+  .lv-all {
+    position: absolute; z-index: var(--z-raised);
+    top: calc(var(--lv-top) + var(--lv-hero-h) - 52px); right: calc(var(--lv-edge) + 12px);
+    display: inline-flex; height: 40px;
+    background: var(--on-photo); color: var(--text);
+  }
+  .lv-all[hidden] { display: none; }
+
+  .lv-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 24px;
+    max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; padding: 28px var(--gutter) 0;
+    text-align: left;
+  }
+  .lv-status { grid-column: 1; grid-row: 1; order: 0; margin: 0 0 8px; }
+  .lv-price { grid-column: 1; grid-row: 2; font-size: 2.75rem; }
+  .lv-actions { position: static; grid-column: 2; grid-row: 2; align-self: center; gap: 8px; }
+  .lv-act { width: auto; height: 40px; padding: 0 16px; gap: 8px; border-radius: var(--r-pill); background: var(--surface-2); font-size: 0.875rem; font-weight: 500; }
+  .lv-act svg { width: 17px; height: 17px; }
+  .lv-act .lv-act-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; clip-path: none; }
+  .lv-act-print { display: inline-flex; }
+  .lv-title { grid-column: 1 / -1; grid-row: 3; font-size: 1.125rem; }
+  .lv-attrib { grid-column: 1 / -1; grid-row: 4; }
+  .lv-demo { grid-column: 1 / -1; grid-row: 5; justify-self: start; }
+  .lv-admin-mls { grid-column: 1 / -1; grid-row: 6; justify-content: flex-start; }
+  .lv-demo-banner { max-width: var(--maxw); margin: 0 auto; }
+  .lv-facts { max-width: calc(var(--maxw) + var(--gutter) * 2); margin: 22px auto 0; }
+  .lv-facts .facts-inner { max-width: none; margin: 0; }
+  /* The header is left aligned from here, so the facts line up under it. */
+  .lv-facts.is-centered .fact { align-items: flex-start; text-align: left; }
+  .lv-jump { padding-inline: calc(var(--lv-edge) - 14px); }
+  .lv-grid { max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; }
+  .lv-map { height: 320px; }
+  .prop-distances { grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .nd-grid { grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .lv-similar { max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; border-top: 0; }
+  .lv-similar-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-columns: auto; margin: 0 -10px; padding: 0; overflow: visible; }
+  .lv-aside { flex-direction: row; flex-wrap: wrap; }
+  .lv-aside > * { flex: 1 1 320px; }
+}
+
+/* ---------- Desktop: mosaic of five, two columns ---------- */
+@media (min-width: 1100px) {
+  #propOverlay.lv { --lv-top: 68px; --lv-hero-h: clamp(300px, 46vh, 400px); }
+  .lv-gallery { grid-template-columns: 2fr 1fr 1fr; }
+  .lv-ph:first-child { border-radius: 18px 6px 6px 18px; }
+  .lv-ph:nth-child(2) { border-radius: 6px; }
+  .lv-ph:nth-child(3) { border-radius: 6px 18px 6px 6px; }
+  .lv-ph:nth-child(4) { display: block; border-radius: 6px; }
+  .lv-ph:nth-child(5) { display: block; border-radius: 6px 6px 18px 6px; }
+  .lv-ph:nth-child(n+6) { display: none; }
+  .lv-gallery[data-n="3"] { grid-template-columns: 2fr 1fr; }
+  .lv-gallery[data-n="3"] .lv-ph:nth-child(2) { border-radius: 6px 18px 6px 6px; }
+  .lv-gallery[data-n="3"] .lv-ph:nth-child(3) { border-radius: 6px 6px 18px 6px; }
+  .lv-gallery[data-n="4"] { grid-template-columns: 2fr 1fr 1fr; }
+  .lv-gallery[data-n="4"] .lv-ph:nth-child(4) { grid-column: 2 / span 2; border-radius: 6px 6px 18px 6px; }
+
+  .lv-price { font-size: 2.75rem; }
+  .lv-grid {
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 64px; align-items: start;
+  }
+  .lv-sec { scroll-margin-top: 68px; }
+  .lv-aside {
+    position: sticky; top: 76px; flex-direction: column; flex-wrap: nowrap; gap: 14px;
+    padding: 36px 0; border-top: 0;
+  }
+  .lv-aside > * { flex: none; }
+  .lv-aside-price { display: block; }
+  .lv-aside .lv-agent-tour { display: flex; }
+  .lv-agent-tour + .lv-agent { margin-top: 20px; }
+  .lv-bar { display: none; }
+  .lv-similar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ---------- Your notes (#propNotesWrap; look in account.css) ---------- */
+/* One element in one of two slots; app.js (_lvNotesPlace) moves it to the
+   slot that shows. Below 1100px: its own block after the Overview. From
+   1100px: .lv-top becomes one grid, the header's pieces and the facts on the
+   left, Save / Share / Print over the notes on the right, the notes top
+   aligned with the price and as wide as the aside below. The last row (1fr)
+   takes any extra notes height, so the rows on the left never spread. */
+.lv-notes-top { display: none; }
+.lv-notes-body:has(> .lv-notes:not([hidden])) { padding: 28px 0 32px; border-bottom: 1px solid var(--line); }
+.lv-notes-body > .lv-notes { max-width: 720px; }
+@media (min-width: 1100px) {
+  /* 20px on top, not the header's 28px: the action row now sits above the price. */
+  .lv-top {
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: repeat(7, auto) 1fr;
+    column-gap: 64px; align-items: start;
+    max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; padding: 20px var(--gutter) 0;
+  }
+  .lv-top > .lv-head { display: contents; }
+  .lv-top .lv-status { grid-column: 1; grid-row: 1; align-self: end; }
+  .lv-top .lv-actions { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; margin-bottom: 14px; }
+  .lv-top .lv-price { grid-column: 1; grid-row: 2; }
+  .lv-top .lv-title { grid-column: 1; grid-row: 3; }
+  .lv-top .lv-attrib { grid-column: 1; grid-row: 4; }
+  .lv-top .lv-demo { grid-column: 1; grid-row: 5; }
+  .lv-top .lv-admin-mls { grid-column: 1; grid-row: 6; }
+  .lv-top > .lv-facts { grid-column: 1; grid-row: 7; max-width: none; margin: 22px 0 0; padding: 0; }
+  .lv-notes-top { display: block; grid-column: 2; grid-row: 2 / -1; min-width: 0; }
+  .lv-notes-body { display: none; }
+}
+
+/* ---------- Hover (fine pointers only) ---------- */
+@media (hover: hover) and (pointer: fine) {
+  .lv-ph img { transition: opacity var(--d-fast) var(--ease-fade); }
+  .lv-ph:hover img { opacity: 0.92; }
+  .admin-section-header:hover { color: var(--text); }
+  .prop-admin-mls-chip:hover { background: var(--surface-2); }
+}
+
+/* ---------- Touch: every control in the listing reaches 44px ---------- */
+@media (pointer: coarse) {
+  #propOverlay .btn-sm, #propOverlay .seg-item { height: 44px; }
+}
+
+/* ---------- Preferences ---------- */
+@media (prefers-reduced-transparency: reduce) {
+  .lv-bar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .lv-count, .lv-all, .lv-back, .lv-act { background: var(--surface-2); }
+}
+@media (prefers-contrast: more) {
+  .lv-bar { background: var(--bg); border-top-color: var(--line-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .lv-sec, .lv-kv .kv, .lv-kv .lv-kv-sub, .nd-card { border-color: var(--line-2); }
+  .lv-attrib, .lv-legal, .lv-note { color: var(--text-2); }
+}
+@media (forced-colors: active) {
+  .lv-count, .lv-all, .lv-back, .lv-act { border: 1px solid ButtonText; }
+}

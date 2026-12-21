@@ -1,0 +1,456 @@
+/* ==========================================================================
+   Content pages: the 8 town pages, the 10 keyword landing pages, the about
+   page and the home value tool. Owner: builder C1.
+
+   Layout, glance first:
+     hero    eyebrow, H1, one line, one primary action, the photo, the stats
+     body    a 68ch reading column; listings, link cards and the call to
+             action widen to the page container
+   Motion: none of its own. Presses come from motion.js (data-pressed) and the
+   kit; below-the-fold link cards use the shared .reveal; the FAQ uses the kit
+   accordion (chevron rotates, answer fades); skeletons swap with Motion.swap.
+   Only transform and opacity ever move.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Page frame and type shared by every content page
+   -------------------------------------------------------------------------- */
+.page-main { min-height: 60vh; }
+
+/* Headings keep their markup exactly (SEO): the <em> part becomes the quieter
+   second tone instead of italics. */
+.page-hero h1 em, .page-body h2 em, .page-body h3 em, .hv-wrap h1 em, .hv-wrap h2 em, .about-page h1 em {
+  font-style: normal; color: var(--text-2);
+}
+
+.page-eyebrow, .page-body .section-label, .hv-wrap .section-label, .about-page .section-label {
+  display: block; font-size: var(--fs-caption); font-weight: 500; line-height: 1.2;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);
+}
+
+/* --------------------------------------------------------------------------
+   2. Hero: words first, then the photo, then the numbers
+   -------------------------------------------------------------------------- */
+.page-hero {
+  display: grid; gap: var(--s-6);
+  width: 100%; max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto;
+  padding: var(--s-6) var(--gutter) 0;
+}
+.page-hero-content { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.page-hero h1 { font-size: var(--fs-display); font-weight: 300; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance; }
+.page-sub { max-width: 40ch; font-size: clamp(1.0625rem, 1.6vw, 1.25rem); line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+.page-hero-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-2); }
+.page-hero-media {
+  position: relative; margin: 0 calc(var(--gutter) * -1); aspect-ratio: 4 / 3; overflow: hidden;
+  background: var(--map-ground);
+}
+.page-hero-media img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Stats under the photo: value over label, hairline above */
+.page-stats {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3);
+  padding-top: var(--s-5); border-top: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.page-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.page-stat-num { font-size: clamp(1.375rem, 5.5vw, 2rem); font-weight: 300; line-height: 1.1; letter-spacing: -0.02em; color: var(--text); overflow-wrap: anywhere; }
+.page-stat-label { font-size: var(--fs-caption); line-height: 1.35; color: var(--dim); }
+
+@media (min-width: 768px) {
+  .page-hero { padding-top: var(--s-10); gap: var(--s-8); }
+  .page-hero-media { margin: 0; border-radius: var(--r-xl); aspect-ratio: 16 / 9; }
+  .page-stats { gap: var(--s-6); }
+}
+/* Desktop: words and stats on the left, photo on the right */
+@media (min-width: 1100px) {
+  .page-hero {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto 1fr;
+    column-gap: var(--s-12); row-gap: var(--s-8); align-items: end; padding-top: var(--s-12);
+  }
+  .page-hero-content { grid-column: 1; grid-row: 1; }
+  .page-hero-media { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; aspect-ratio: auto; min-height: 460px; max-height: 620px; }
+  .page-stats { grid-column: 1; grid-row: 2; align-self: start; }
+  .page-hero:not(:has(.page-stats)) .page-hero-content { grid-row: 1 / span 2; align-self: center; }
+}
+
+/* --------------------------------------------------------------------------
+   3. Body: a calm reading column inside the page container
+   -------------------------------------------------------------------------- */
+.page-body {
+  width: 100%; max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto;
+  padding: var(--s-12) var(--gutter) 0;
+  font-size: var(--fs-body); line-height: 1.7; color: var(--text-2);
+}
+/* One reading column. 43rem is the kit's 68ch measure at body size, in rem so
+   the bigger headings line up with the text instead of widening with their
+   own font size (ch scales with each element's font). */
+.page-body > :where(h2, h3, p, ul, ol, blockquote, .page-listings-cta, .town-faq, .town-listings, .town-guides, .page-cta, .page-disclaimer, .page-related) {
+  max-width: 43rem; margin-inline: auto;
+}
+.page-body > h2 { margin-top: var(--s-12); margin-bottom: var(--s-3); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+.page-body > h2:first-child { margin-top: 0; }
+.page-body > h3 { margin-top: var(--s-8); margin-bottom: var(--s-2); color: var(--text); }
+.page-body > p { margin-bottom: 1.1em; text-wrap: pretty; }
+.page-body > ul, .page-body > ol { margin-bottom: 1.2em; padding-left: 1.25em; }
+.page-body > ul { list-style: disc; }
+.page-body > ol { list-style: decimal; }
+.page-body > ul > li, .page-body > ol > li { margin-bottom: 0.45em; padding-left: 0.2em; }
+.page-body li::marker { color: var(--dim); }
+.page-body strong { color: var(--text); font-weight: 500; }
+.page-body blockquote { margin-block: var(--s-8); padding-left: var(--s-5); border-left: 2px solid var(--line-2); color: var(--text); font-size: 1.125rem; line-height: 1.55; }
+.page-body :where(p, li, .accordion-body, .page-related) a {
+  color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2);
+  text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: text-decoration-color var(--d-fast) var(--ease-fade);
+}
+
+/* Section heads: small eyebrow, then the H2 */
+.section-title { margin-top: var(--s-2); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+
+/* --------------------------------------------------------------------------
+   4. Listings on a town page: featured cards, the search panel, results
+   -------------------------------------------------------------------------- */
+.tp-listings { margin-top: var(--s-16); scroll-margin-top: calc(var(--nav-h) + var(--s-4)); }
+.tp-listings > h2 { margin: 0; color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+.page-listings-sub { max-width: 60ch; margin-top: var(--s-2); font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+
+/* #tp-featured-* and #tps-grid-* hold a skeleton (.idx-loading, in the HTML)
+   and then .featured-cards from app.js; the card list is the grid. */
+.tp-listings .featured-grid { margin-top: var(--s-5); }
+.tp-listings .featured-cards {
+  display: grid; gap: var(--s-2) var(--s-4); margin: 0 -10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 272px), 1fr));
+}
+/* Featured is always 3 cards: they share the row instead of leaving a gap. */
+.tp-listings .tp-featured .featured-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr)); }
+.tp-listings .featured-grid .empty { max-width: 460px; }
+.tp-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: 12px; }
+.tp-empty-actions .btn { margin-top: 0; }
+.tp-empty .empty-text a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+
+/* Listing cards built by app.js (kit .lcard). Restriction line shown to everyone.
+   Off-screen cards skip style, layout and paint (content-visibility), so "Show
+   more" and a re-render cost only the cards in view. Paint containment clips
+   anything drawn outside the card, so the focus ring is drawn inside it. */
+.tp-listings .lcard:not(.lcard-skel) { cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 300px auto 400px; }
+.tp-listings .lcard-link:focus-visible::after { box-shadow: inset 0 0 0 2px var(--focus); }
+.tp-listings .lcard-nophoto {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
+  font-size: var(--fs-caption); color: var(--dim);
+}
+.tp-listings .lcard-heart.saved { color: var(--gold); }
+.tp-listings .lcard-heart.saved svg { fill: var(--gold); }
+/* "Show more": the next cards fade in (pointer only; keyboard gets them at once). */
+.tp-listings .lcard.is-new { animation: kit-fade-in var(--d-ui) var(--ease-fade); }
+
+/* Skeleton cards: same box as a real card, so nothing shifts when listings land */
+.tp-listings .lcard-skel { pointer-events: none; }
+.tp-listings .lcard-skel .skeleton-text { margin-top: 12px; }
+.tp-listings .lcard-skel .skeleton-line:nth-child(1) { width: 40%; height: 20px; border-radius: 10px; }
+.tp-listings .lcard-skel .skeleton-line:nth-child(2) { width: 72%; }
+.tp-listings .lcard-skel .skeleton-line:nth-child(3) { width: 55%; }
+
+/* Results line and "show more" */
+.tp-results-info {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-8); font-size: var(--fs-ui); color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.tp-results-info:empty { display: none; }
+.tp-results-count { font-weight: 500; color: var(--text); }
+.tp-more { display: flex; justify-content: center; margin-top: var(--s-6); }
+.tp-more:empty { display: none; }
+
+/* The search panel: one surface, kit fields, the primary action last */
+.tp-search {
+  margin-top: var(--s-12); padding: var(--s-6) var(--s-5); border-radius: var(--r-xl); background: var(--surface);
+}
+.tp-search-title { color: var(--text); font-size: var(--fs-h3); font-weight: 500; line-height: 1.3; letter-spacing: -0.005em; }
+.tp-search-sub { margin-top: 4px; font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+.tp-search-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-3); margin-top: var(--s-5); }
+.tp-search .select { background-color: var(--bg); }
+.tp-search-price { margin-top: var(--s-5); }
+.tp-search-price .field-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tp-search-btn { margin-top: var(--s-6); }
+@media (min-width: 768px) {
+  .tp-search { padding: var(--s-8); }
+  .tp-search-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Restrictions filter: a plain select, open to everyone. */
+.tp-search-field { position: relative; }
+
+/* --------------------------------------------------------------------------
+   5. Price range slider (engine: initSlider in app.js / shared.js).
+   Zero specificity so the home hero and the search drawer can restyle it.
+   The engine positions thumbs and fill with transforms in container units
+   (the track is a size container): no left/width writes while dragging.
+   -------------------------------------------------------------------------- */
+:where(.ps-wrap) { position: relative; min-width: 0; }
+:where(.ps-display) { min-height: 20px; font-size: var(--fs-ui); font-weight: 500; line-height: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+:where(.tp-search .ps-display:empty)::before { content: 'Any price'; font-weight: 400; color: var(--muted); }
+:where(.ps-track) {
+  position: relative; height: 44px; margin: 4px 12px 0; container-type: inline-size;
+  touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none;
+}
+:where(.ps-track)::before {
+  content: ''; position: absolute; left: -12px; right: -12px; top: 50%; height: 4px; margin-top: -2px;
+  border-radius: 2px; background: var(--line-2);
+}
+:where(.ps-fill) {
+  position: absolute; left: 0; top: 50%; width: 100%; height: 4px; margin-top: -2px;
+  background: var(--text); transform-origin: 0 50%; pointer-events: none;
+}
+:where(.ps-thumb) {
+  position: absolute; left: 0; top: 50%; z-index: var(--z-raised); width: 44px; height: 44px;
+  transform: translate(-50%, -50%); touch-action: none; cursor: grab; outline: none;
+}
+:where(.ps-thumb)::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px;
+  border-radius: 50%; background: var(--primary-bg); box-shadow: var(--shadow-1);
+}
+:where(.ps-thumb)::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  border-radius: 50%; background: var(--tint); box-shadow: inset 0 0 0 1px var(--line-2); opacity: 0;
+  transition: opacity var(--d-fast) var(--ease-fade);
+}
+:where(.ps-thumb.active) { cursor: grabbing; }
+:where(.ps-thumb.active)::after, :where(.ps-thumb:focus-visible)::after { opacity: 1; }
+/* Keyboard focus shows at once (keyboard actions never animate); the grab
+   ring on a pointer press keeps its short fade. */
+:where(.ps-thumb:focus-visible)::after { box-shadow: inset 0 0 0 2px var(--focus); transition-duration: 0s; }
+:where(.ps-thumb.idle)::before { opacity: 0.7; }
+:where(.ps-ticks) {
+  display: flex; justify-content: space-between; margin-top: 2px;
+  font-size: var(--fs-caption); line-height: 1.2; color: var(--dim); font-variant-numeric: tabular-nums;
+}
+/* Price boxes over the track, "$[Min] to $[Max]" (built by initSlider for every
+   price slider: home popover and sheet, town search, search quick popover and
+   filter sheet). Kit inputs: 52px, 16px text so iOS never zooms. The $ shows
+   once the box has a value or the caret. The summary line (.ps-display) is the
+   chip that opens the control, so it is hidden here; the town search, which
+   has no chip, keeps it in its label row. Typing never animates. */
+:where(.pr-boxes) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 0 8px; margin-bottom: 4px;
+}
+:where(.pr-box) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:where(.pr-to) { display: flex; align-items: center; height: 52px; font-size: var(--fs-ui); color: var(--muted); }
+:where(.pr-field) { position: relative; min-width: 0; }
+.pr-input { padding: 0 8px 0 25px; font-variant-numeric: tabular-nums; }
+.pr-input::placeholder { color: var(--muted); opacity: 1; }
+:where(.pr-cur) {
+  position: absolute; left: 15px; top: 0; bottom: 0; display: flex; align-items: center;
+  font-size: max(16px, 1rem); color: var(--text-2); pointer-events: none;
+}
+:where(.pr-input:placeholder-shown:not(:focus)) + .pr-cur { visibility: hidden; }
+:where(.pr-note) { margin-top: 6px; }
+:where(.pr-boxes ~ .ps-display) { display: none; }
+.tp-search-price .ps-wrap { position: static; }
+.tp-search-price .ps-display { display: block; position: absolute; top: -2px; right: 0; }
+.tp-search .pr-input { background-color: var(--bg); }
+/* A preset or Reset picked by pointer glides the thumbs; a grab drops it at once. */
+:where(.ps-ease) .ps-thumb, :where(.ps-ease) .ps-fill { transition: transform var(--d-fast) var(--ease-out); }
+/* Presets and the popover the search overlay uses (home has its own .hp-presets). */
+:where(.ps-presets) { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-4); }
+:where(.ps-presets) .chip { height: 44px; }
+:where(.ps-presets) .chip:not([aria-pressed="true"]) { background: var(--surface-2); }
+.popover.ps-pop { width: min(360px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: var(--s-4); }
+:where(.ps-pop-foot) {
+  display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line);
+}
+
+/* --------------------------------------------------------------------------
+   6. FAQ: native details as the kit accordion
+   -------------------------------------------------------------------------- */
+.town-faq { margin-top: var(--s-16); }
+.faq-list { margin-top: var(--s-5); border-top: 1px solid var(--line); }
+.faq-item > summary { font-size: 1rem; color: var(--text); }
+.faq-item > summary > span { min-width: 0; text-wrap: pretty; }
+.faq-item .accordion-body { font-size: var(--fs-ui); line-height: 1.65; }
+.faq-item .accordion-body p { margin: 0; }
+.faq-item .accordion-body p + p { margin-top: 0.8em; }
+
+/* --------------------------------------------------------------------------
+   7. Link cards: "Popular searches" and "Helpful guides"
+   -------------------------------------------------------------------------- */
+.town-listings, .town-guides { margin-top: var(--s-16); }
+.link-cards {
+  display: grid; gap: var(--s-3); margin-top: var(--s-5);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.link-card {
+  position: relative; display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  min-height: 96px; padding: var(--s-5) 52px var(--s-5) var(--s-5); border-radius: var(--r-lg);
+  background: var(--surface); color: var(--text);
+}
+.link-card-label { font-size: var(--fs-caption); font-weight: 500; line-height: 1.2; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.link-card-title { font-size: 1.0625rem; font-weight: 500; line-height: 1.3; letter-spacing: -0.005em; text-wrap: pretty; }
+.link-card-chev { position: absolute; right: 18px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--dim); }
+.link-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* --------------------------------------------------------------------------
+   8. Calls to action, disclaimers, related links
+   -------------------------------------------------------------------------- */
+.page-listings-cta, .page-cta {
+  margin-top: var(--s-16); padding: var(--s-10) var(--s-6); border-radius: var(--r-xl);
+  background: var(--surface); text-align: center;
+}
+.page-listings-cta h2 { margin: 0 0 var(--s-2); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+.page-cta h3 { margin: 0 0 var(--s-2); color: var(--text); font-size: clamp(1.375rem, 2.4vw, 1.75rem); font-weight: 400; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+.page-cta h3 em, .page-listings-cta h2 em { font-style: normal; color: var(--text-2); }
+.page-listings-text, .page-cta > p { max-width: 44ch; margin: 0 auto var(--s-6); font-size: var(--fs-ui); line-height: 1.55; color: var(--muted); }
+.page-cta-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); }
+.page-body > .page-cta:last-child, .page-body > .page-cta + .page-overlay { margin-bottom: 0; }
+
+.page-disclaimer { margin-top: var(--s-3); font-size: var(--fs-caption); line-height: 1.6; color: var(--dim); }
+.page-disclaimer.is-first { margin-top: var(--s-12); padding-top: var(--s-6); border-top: 1px solid var(--line); }
+.page-disclaimer em { font-style: normal; }
+.page-disclaimer strong { color: var(--muted); font-weight: 500; }
+.page-related { margin-top: var(--s-6); font-size: var(--fs-label); line-height: 1.8; color: var(--muted); }
+.page-related strong { color: var(--text-2); font-weight: 500; }
+
+/* Legacy hidden article overlay (cullowhee): kept in the DOM, never shown
+   unless app.js opens it. */
+.page-overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); opacity: 0; visibility: hidden;
+  transition: opacity var(--d-exit) var(--ease-out), visibility 0s linear var(--d-exit);
+}
+.page-overlay.active { opacity: 1; visibility: visible; transition: opacity var(--d-ui) var(--ease-out), visibility 0s; }
+.page-overlay-close { position: fixed; top: calc(12px + var(--safe-t)); right: 12px; z-index: var(--z-overlay-ui); display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 1.5rem; line-height: 1; }
+.page-overlay-body { padding-top: var(--s-20); padding-bottom: var(--s-16); }
+.page-overlay-title { margin-bottom: var(--s-3); color: var(--text); font-size: var(--fs-h1); font-weight: 300; line-height: 1.12; }
+.page-overlay-sub { margin-bottom: var(--s-8); padding-bottom: var(--s-5); border-bottom: 1px solid var(--line); font-size: var(--fs-ui); color: var(--muted); }
+
+/* --------------------------------------------------------------------------
+   9. About page
+   -------------------------------------------------------------------------- */
+.about-page { padding-top: var(--s-6); }
+.about-hero { display: grid; gap: var(--s-6); max-width: var(--measure); margin: 0 auto var(--s-10); }
+.about-hero h1 { margin-top: var(--s-2); color: var(--text); font-size: var(--fs-h1); font-weight: 300; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+.about-meta { margin-top: var(--s-3); font-size: var(--fs-ui); line-height: 1.6; color: var(--muted); }
+.about-meta a { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.about-photo { width: 100%; max-width: 360px; aspect-ratio: 1; border-radius: var(--r-xl); object-fit: cover; background: var(--map-ground); }
+@media (min-width: 768px) {
+  .about-page { padding-top: var(--s-12); }
+  .about-hero { max-width: 960px; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; column-gap: var(--s-12); }
+  .about-photo { grid-column: 2; grid-row: 1; }
+}
+
+/* --------------------------------------------------------------------------
+   10. Home value tool (.hv-*). hvSubmit shows #hvError, hides #hvFormWrap and
+   shows #hvThankYou with display changes; each fades in on appear.
+   -------------------------------------------------------------------------- */
+.hv-wrap { max-width: calc(760px + var(--gutter) * 2); margin: 0 auto; padding: var(--s-8) var(--gutter) 0; }
+.hv-intro { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding-top: var(--s-4); margin-bottom: var(--s-12); text-align: center; }
+.hv-intro h1 { color: var(--text); font-size: var(--fs-display); font-weight: 300; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance; }
+.hv-lead { max-width: 40rem; font-size: clamp(1.0625rem, 1.6vw, 1.1875rem); line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.hv-perks { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2) var(--s-5); margin-top: var(--s-2); }
+.hv-perks li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-ui); color: var(--muted); }
+.hv-perks svg { width: 16px; height: 16px; fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hv-cta-btn { margin-top: var(--s-4); }
+
+.hv-content { max-width: var(--measure); margin: 0 auto; font-size: var(--fs-body); line-height: 1.7; color: var(--text-2); }
+.hv-content h2 { margin: var(--s-12) 0 var(--s-3); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+.hv-content h2:first-child { margin-top: 0; }
+.hv-content p { margin-bottom: 1.1em; text-wrap: pretty; }
+.hv-content ul { margin: 0 0 1.2em; padding-left: 1.25em; list-style: disc; }
+.hv-content li { margin-bottom: 0.5em; padding-left: 0.2em; }
+.hv-content li::marker { color: var(--dim); }
+.hv-content strong { color: var(--text); font-weight: 500; }
+.hv-content a, .hv-thanks a, .hv-fineprint a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+.hv-formhead { max-width: var(--measure); margin: var(--s-16) auto var(--s-6); padding-top: var(--s-10); border-top: 1px solid var(--line); text-align: center; scroll-margin-top: calc(var(--nav-h) + var(--s-4)); }
+.hv-formhead h2 { margin-bottom: var(--s-3); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.15; letter-spacing: -0.015em; }
+.hv-formhead p { max-width: 36rem; margin: 0 auto; font-size: var(--fs-ui); line-height: 1.6; color: var(--muted); }
+
+.hv-card { margin-bottom: var(--s-4); padding: var(--s-6) var(--s-5); border-radius: var(--r-xl); background: var(--surface); }
+.hv-card-title { margin-bottom: 4px; color: var(--text); font-size: var(--fs-h3); font-weight: 500; line-height: 1.3; }
+.hv-card-sub { margin-bottom: var(--s-5); font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+.hv-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.hv-field.full { grid-column: 1 / -1; }
+.hv-field .opt { font-weight: 400; color: var(--dim); }
+.hv-card .input, .hv-card .select, .hv-card .textarea { background-color: var(--bg); }
+@media (min-width: 560px) { .hv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 768px) { .hv-card { padding: var(--s-8); } }
+
+/* Seven 1 to 5 ratings: photo anchors at each end, a native range between */
+.hv-slider { padding: var(--s-5) 0; border-bottom: 1px solid var(--line); }
+.hv-slider:first-of-type { padding-top: 0; }
+.hv-slider:last-child { padding-bottom: 0; border-bottom: 0; }
+.hv-slider-q { margin-bottom: var(--s-3); color: var(--text); font-size: 1rem; font-weight: 500; }
+.hv-scale { display: flex; align-items: center; gap: var(--s-3); }
+.hv-anchor { flex: 0 0 72px; width: 72px; }
+.hv-anchor-img { position: relative; overflow: hidden; width: 72px; aspect-ratio: 4 / 3; border-radius: var(--r-sm); background: var(--map-ground); }
+.hv-anchor-img img { width: 100%; height: 100%; object-fit: cover; }
+.hv-anchor-img span {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 4px;
+  background: rgba(var(--bg-rgb), 0.82); color: var(--text); font-size: 0.625rem; line-height: 1.2; text-align: center;
+}
+.hv-slide-mid { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); min-width: 0; }
+.hv-range {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0;
+  background: transparent; cursor: pointer; touch-action: pan-y; outline: none;
+}
+.hv-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-2); }
+.hv-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line-2); }
+.hv-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 26px; height: 26px; margin-top: -11px;
+  border: 0; border-radius: 50%; background: var(--primary-bg); box-shadow: var(--shadow-1);
+}
+.hv-range::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--primary-bg); box-shadow: var(--shadow-1); }
+.hv-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--focus); }
+.hv-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--focus); }
+.hv-val { min-height: 1.3em; font-size: var(--fs-label); font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+@media (min-width: 560px) { .hv-anchor { flex-basis: 88px; width: 88px; } .hv-anchor-img { width: 88px; } .hv-anchor-img span { font-size: 0.6875rem; } }
+
+.hv-error {
+  display: none; margin-bottom: var(--s-4); padding: 12px 14px; border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--danger); color: var(--danger); font-size: var(--fs-label); line-height: 1.45;
+  animation: kit-fade-in var(--d-fast) var(--ease-fade);
+}
+.hv-submit { margin-top: var(--s-2); }
+.hv-fineprint { margin-top: var(--s-4); font-size: var(--fs-caption); line-height: 1.6; color: var(--dim); text-align: center; }
+.hv-thanks {
+  display: none; padding: var(--s-12) var(--s-6); border-radius: var(--r-xl); background: var(--surface); text-align: center;
+  animation: kit-fade-in var(--d-ui) var(--ease-fade); scroll-margin-top: calc(var(--nav-h) + var(--s-4));
+}
+.hv-thanks h2 { margin-bottom: var(--s-3); color: var(--text); font-size: var(--fs-h2); font-weight: 400; line-height: 1.2; }
+.hv-thanks p { max-width: 32rem; margin: 0 auto var(--s-2); font-size: var(--fs-ui); line-height: 1.6; color: var(--text-2); }
+.hv-disc { margin-top: var(--s-4); font-size: var(--fs-caption); line-height: 1.6; color: var(--dim); }
+.hv-disc:first-of-type { margin-top: var(--s-10); }
+.hv-disc em { font-style: normal; }
+.hv-disc strong { color: var(--muted); font-weight: 500; }
+
+/* Menu sheet account titles: a <p> on content pages (keeps the page's heading
+   outline to its own content); same look as the h3 elsewhere. */
+.mobile-acct-title { font-size: var(--fs-h3); font-weight: 500; line-height: 1.3; letter-spacing: -0.005em; color: var(--text); }
+
+/* --------------------------------------------------------------------------
+   11. Hover (fine pointers only) and preferences
+   -------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  .link-card:hover { background: var(--surface-hover); }
+  .link-card:hover .link-card-chev { color: var(--text-2); }
+  .page-body :where(p, li, .accordion-body, .page-related) a:hover,
+  .hv-content a:hover, .hv-thanks a:hover, .hv-fineprint a:hover { text-decoration-color: currentColor; }
+  .faq-item > summary:hover { color: var(--text); }
+  .faq-item > summary:hover .accordion-chev { color: var(--text-2); }
+  :where(.ps-thumb:hover)::after { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-overlay, .page-overlay.active { transition: opacity var(--d-fast) var(--ease-fade), visibility 0s linear; }
+  .tp-listings .lcard.is-new { animation-duration: var(--d-fast); }
+  :where(.ps-ease) .ps-thumb, :where(.ps-ease) .ps-fill { transition: none; }
+}
+@media (prefers-contrast: more) {
+  .link-card, .tp-search, .page-cta, .page-listings-cta, .hv-card { box-shadow: inset 0 0 0 1px var(--line-2); }
+}
+@media (forced-colors: active) {
+  .link-card, .tp-search, .page-cta, .page-listings-cta, .hv-card, .hv-thanks { border: 1px solid CanvasText; }
+  :where(.ps-fill), :where(.ps-thumb)::before { background: Highlight; forced-color-adjust: none; }
+}
+/* Print: css/print.css hides chrome and buttons and opens FAQ answers for every
+   page; this only drops the town search controls and the hidden article overlay. */
+@media print {
+  .tp-search, .tp-results-info, .tp-more, .page-overlay { display: none !important; }
+  .page-hero-media { max-height: 320px; }
+}

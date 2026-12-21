@@ -1,0 +1,520 @@
+/* ==========================================================================
+   Print: every @media print rule on the site, and the printed sheets.
+   Spec: docs/design-kit.md section 7. Paper is always light, ink-friendly and
+   letter size: white page, light-theme ink, Jost, hairline rules, no fills,
+   no shadows; gold only as small text accents.
+
+   1. The sheets stay out of sight on screen, except while app.js measures one.
+   2. Paper tokens and page setup (print).
+   3. Any page printed from the browser: app chrome hidden, content readable.
+   4. Sheet mode: html.cc-print-prop prints #printPage alone,
+      html.cc-print-compare prints #comparePrintPage alone (app.js sets the
+      class, moves the sheet under <body>, prints, and clears it afterprint).
+   5. Sheet layout (any media, so the property sheet can be measured on screen
+      at its printed size): shared pieces, then the property sheet.
+   6. Comparison sheet (#comparePrintPage): letter landscape (print).
+   The property sheet always prints on one letter page: app.js _pFit() lays it
+   out off screen (#printPage.is-measuring) at the page's content width and
+   trims optional sections until it fits the content height. Sizes here are
+   in pt and in, never rem or vw, so the measured layout is the printed one.
+   The property sheet sits on one grid: six equal columns with 0.16in
+   gutters across the 7.5in content width (--pp-c, --pp-g). The photo, the
+   at-a-glance band, the features and the sidebar all start on its lines.
+   ========================================================================== */
+
+/* 1. Screen: the sheets stay out of sight and out of layout. */
+@media screen {
+  .print-page:not(.is-measuring), .compare-print-page { display: none !important; }
+}
+/* Measuring (app.js _pFit): laid out at the printed width (letter, 0.5in side
+   margins), invisible, fixed so it adds no scrollable overflow. The ID keeps
+   it ahead of the print rules in section 4. */
+#printPage.is-measuring {
+  display: flex !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: var(--pp-w) !important; /* 7.5in, wider when app.js scales the sheet */
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: -1 !important;
+}
+/* Content the fitter took out for this print (restored afterprint). */
+.pp-cut { display: none !important; }
+
+@media print {
+  /* ------------------------------------------------------------------------
+     2. Paper tokens: the light theme values from css/kit.css on white paper,
+     with hairlines a touch stronger so they survive a laser printer.
+     ------------------------------------------------------------------------ */
+  :root, :root[data-theme="dark"], :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #FFFFFF;
+    --bg-rgb: 255, 255, 255;
+    --surface: #FFFFFF;
+    --surface-2: #EEEAE0;
+    --surface-3: #F2EFE8;
+    --text: #1A1815;
+    --text-rgb: 26, 24, 21;
+    --text-2: #4A463F;
+    --muted: #5C5850;
+    --dim: #716D64;
+    --line: rgba(26, 24, 21, 0.16);
+    --line-2: rgba(26, 24, 21, 0.32);
+    --gold: #806D3F;
+    --gold-text: #6B5A30;
+    --gold-tint: transparent;
+    --gold-ring: rgba(128, 109, 63, 0.6);
+    --primary-bg: #1A1815;
+    --primary-text: #FFFFFF;
+    --shadow-1: none;
+    --shadow-2: none;
+    --material: #FFFFFF;
+  }
+
+  /* Content box 7.5in x 10in, 0.5in margins all round. app.js _pFit()
+     measures against these numbers (the 7.5in width of
+     #printPage.is-measuring above, _P_PAGE_H_IN in app.js): change them
+     together. The agent copy's label sits in the top margin (_pPageStyle). */
+  @page { size: letter; margin: 0.5in; }
+
+  /* Scroll locks (_lockScroll sets inline position:fixed on body) and app
+     shells must not clip the printout to one screen. */
+  html, body {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: var(--bg) !important;
+    color: var(--text);
+  }
+  body { margin: 0 !important; padding: 0 !important; }
+
+  /* ------------------------------------------------------------------------
+     3. Any page: no app chrome on paper, content fully shown.
+     ------------------------------------------------------------------------ */
+  .nav, header > .nav, .tabbar, .mobile-menu, .menu-scrim, .skip-link,
+  .toast-region, .toast, .sheet, .sheet-scrim, .scrim, .modal, .modal-scrim,
+  .popover, .menu, .mv, .grain,
+  #mobileCta, .mobile-cta-bar,
+  #chatPreview, #chatTrigger, #chatPanel, .chat-preview, .chat-trigger, .chat-panel, .chat-scrim,
+  .mobile-cta-spacer, .acct-scrim, .notif-panel,
+  #authPopup, #exitPopup, .auth-popup,
+  #propOverlay, #propLightbox, #searchOverlay, #compareOverlay, #acctModal,
+  #affordOverlay, #colOverlay, #qaOverlay, #notifPanel, #srdBar, #srdOverlay,
+  .hero-scroll, .hero-bg-fallback, .footer-social, .footer-col,
+  .maplibregl-control-container, .leaflet-control-container,
+  video, iframe, [data-print="hide"] {
+    display: none !important;
+  }
+  /* Controls do nothing on paper. */
+  button, .btn, .chip, .icon-btn, .search-pill, input, select, textarea, form {
+    display: none !important;
+  }
+
+  /* Reveals, deferred rendering and closed FAQ answers all print. */
+  .reveal, [data-reveal], .cv-auto {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .cv-auto { content-visibility: visible !important; }
+  details::details-content { content-visibility: visible !important; display: block !important; }
+
+  /* Photo heroes lose their background on paper: keep the words dark. */
+  .hero, .page-hero {
+    min-height: 0 !important;
+    height: auto !important;
+    background: none !important;
+    color: var(--text) !important;
+  }
+  .hero *, .page-hero * { text-shadow: none !important; }
+  .hero h1, .page-hero h1, .hero p, .page-hero p { color: var(--text) !important; }
+
+  img, svg, figure, table, tr, blockquote, pre, .card, .lcard, .kv, .accordion { break-inside: avoid; }
+  h1, h2, h3, h4 { break-after: avoid; }
+  p, li { orphans: 3; widows: 3; }
+  a { color: inherit; }
+  .prose a { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* ------------------------------------------------------------------------
+     4. Sheet mode: one sheet, nothing else.
+     ------------------------------------------------------------------------ */
+  html:not(.cc-print-prop) .print-page,
+  html:not(.cc-print-compare) .compare-print-page { display: none !important; }
+  html.cc-print-prop body > :not(#printPage),
+  html.cc-print-compare body > :not(#comparePrintPage) { display: none !important; }
+  /* The sheet is as tall as the fitter's limit (_P_PAGE_H_IN less
+     _P_FIT_SAFETY_IN in app.js), so the footer sits at the foot of the page
+     whatever the listing's length. */
+  html.cc-print-prop #printPage { display: flex !important; min-height: 9.9in; }
+  html.cc-print-compare #comparePrintPage { display: block !important; }
+}
+
+/* --------------------------------------------------------------------------
+   5. Sheet layout (any media). Colours come from the tokens, which section 2
+   turns to paper values in print; on screen the sheets are never visible.
+   -------------------------------------------------------------------------- */
+.print-page, .compare-print-page {
+  width: 100%;
+  font-family: var(--font);
+  font-size: 9pt;
+  line-height: 1.45;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: economy;
+  print-color-adjust: economy;
+  /* The grid: six columns, 0.16in gutters, 7.5in wide (the content box).
+     When app.js _pFit() scales a sheet down (CSS zoom), it sets --pp-w to
+     7.5in over the scale, so the sheet still fills the page width and the
+     fixed column sizes stay on the same grid as the 1fr ones. */
+  --pp-w: 7.5in;
+  --pp-g: 0.16in;
+  --pp-c: calc((var(--pp-w) - 5 * var(--pp-g)) / 6);
+  --pp-c2: calc(2 * var(--pp-c) + var(--pp-g));
+}
+/* A flex column (display comes from the measuring and print rules), so the
+   footer can sit at the foot of the page. */
+.print-page { flex-direction: column; }
+.print-page p, .compare-print-page p { text-wrap: pretty; }
+.print-page strong, .compare-print-page strong { font-weight: 500; color: var(--text); }
+
+/* Header, the sheet's only contact block and deliberately quiet: headshot,
+   name and brokerage on the left; phone, email and site on the right. The
+   three contact lines are as tall as the headshot. */
+.pp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3in;
+  padding-bottom: 0.1in;
+  border-bottom: 0.75pt solid var(--line-2);
+  break-inside: avoid;
+  break-after: avoid;
+}
+.pp-brand { display: flex; align-items: center; gap: 0.1in; min-width: 0; }
+.pp-head-photo { display: block; width: 0.42in; height: 0.42in; flex: none; border-radius: 50%; overflow: hidden; }
+.pp-head-photo:has(> img[hidden]) { display: none; }
+/* The portrait is a square studio frame: crop in on the face. */
+.pp-head-photo img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.45); transform-origin: 54% 38%; }
+.pp-brand-name { font-size: 11pt; font-weight: 500; line-height: 1.2; letter-spacing: -0.005em; }
+.pp-brand-firm { margin-top: 1pt; font-size: 7.5pt; line-height: 1.3; color: var(--text-2); }
+.pp-brand-contact { font-size: 7.5pt; line-height: 1.4; color: var(--text-2); text-align: right; }
+
+/* Section label: a small tracked eyebrow; space, not rules, separates the
+   sections. */
+.pp-label {
+  margin-bottom: 0.06in;
+  font-size: 7pt;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+  break-after: avoid;
+}
+
+.pp-source { margin-top: 0.04in; font-size: 7pt; line-height: 1.4; color: var(--dim); }
+
+/* Compliance footer: IDX and print date on the left; Equal Housing
+   Opportunity and NAP on the right. */
+.pp-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 0.3in;
+  align-items: start;
+  margin-top: 0.16in;
+  padding-top: 0.08in;
+  border-top: 0.75pt solid var(--line-2);
+  font-size: 6.5pt;
+  line-height: 1.45;
+  color: var(--muted);
+  break-inside: avoid;
+}
+.pp-foot p + p { margin-top: 0.04in; }
+.pp-foot-legal { grid-column: 1; grid-row: 1 / span 2; }
+.pp-eho { display: flex; align-items: flex-start; gap: 0.08in; grid-column: 2; grid-row: 1; }
+.pp-eho-logo { width: 0.24in; height: 0.24in; flex: none; color: var(--text); }
+.pp-nap { grid-column: 2; grid-row: 2; margin-top: 0.05in; color: var(--text-2); }
+.pp-idx, .pp-printed { color: var(--muted); }
+
+/* --------------------------------------------------------------------------
+   5a. Property sheet
+   -------------------------------------------------------------------------- */
+.pp-agent-mark {
+  margin-top: 0.08in;
+  padding: 0.04in 0.1in;
+  border: 1pt solid var(--text);
+  font-size: 7.5pt;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  text-align: center;
+  break-after: avoid;
+}
+
+/* Rhythm: 0.2in between the page's blocks (header, hero, band, body) and
+   between sections inside a column; 0.06in from a label to its content;
+   2pt from a value to its label. Rules only under the header, around the
+   band and above the footer. */
+
+/* Hero: the first photo on columns 1 and 2 (3:2, fixed size, so the layout
+   never waits on it); the title on columns 3 to 6. The listing attribution
+   sits at the foot of the title, on the photo's bottom edge. With no photo
+   the title takes the full width. */
+.pp-hero {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: var(--pp-g);
+  margin-top: 0.2in;
+  break-inside: avoid;
+}
+.pp-thumb { display: block; grid-column: 1 / 3; width: var(--pp-c2); height: calc(var(--pp-c2) * 2 / 3); object-fit: cover; border-radius: 4pt; }
+.pp-title { grid-column: 3 / -1; display: flex; flex-direction: column; min-width: 0; }
+.pp-thumb[hidden] + .pp-title { grid-column: 1 / -1; }
+.pp-eyebrow { font-size: 7pt; font-weight: 500; line-height: 1.3; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-text); }
+.pp-price { margin-top: 0.04in; font-size: 30pt; font-weight: 300; line-height: 1; letter-spacing: -0.02em; }
+/* Price history and days on market, one muted line. */
+.pp-price-note { margin-top: 0.05in; font-size: 8.5pt; line-height: 1.35; color: var(--text-2); }
+.pp-addr { margin-top: 0.1in; font-size: 15pt; font-weight: 400; line-height: 1.2; letter-spacing: -0.01em; }
+.pp-city { margin-top: 1pt; font-size: 9pt; line-height: 1.35; color: var(--text-2); }
+/* The only place the MLS number prints (IDX attribution, _pBrokerText). */
+.pp-attrib { margin-top: auto; padding-top: 0.1in; font-size: 7pt; line-height: 1.4; color: var(--dim); }
+
+/* At a glance: two rows on the six columns, between hairlines. Row 1 is the
+   big numbers; row 2 leads with Restrictions, HOA and HOA fee. */
+.pp-band {
+  margin-top: 0.2in;
+  padding: 0.12in 0;
+  border-top: 0.75pt solid var(--line-2);
+  border-bottom: 0.75pt solid var(--line-2);
+  break-inside: avoid;
+}
+.pp-band-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--pp-g); }
+.pp-band-row + .pp-band-row { margin-top: 0.13in; }
+.pp-band-row:empty { display: none; }
+.pp-cell { display: flex; flex-direction: column; min-width: 0; }
+.pp-cell-v { font-size: 11pt; font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+.pp-band-1 .pp-cell-v { font-size: 15pt; font-weight: 300; line-height: 1.15; letter-spacing: -0.01em; }
+.pp-cell-l { margin-top: 2pt; font-size: 7pt; font-weight: 500; line-height: 1.3; letter-spacing: 0.01em; color: var(--dim); }
+.pp-cell-sub { font-size: 7pt; line-height: 1.3; color: var(--muted); }
+.pp-cell.is-empty .pp-cell-v { color: var(--dim); }
+/* A word value on two columns (land's lot type): one line, then an ellipsis. */
+.pp-cell.is-wide { grid-column: span 2; }
+.pp-cell.is-wide .pp-cell-v { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+
+/* Agent copy: boxed, never mistaken for the client copy. The narrow fields
+   take two of the six columns each: the second and third start on page
+   columns 3 and 5, like the band above (the first gives up the box's
+   padding and border). The long ones take the full width. */
+.pp-agent { margin-top: 0.2in; padding: 0.08in 0.12in 0.1in; border: 1pt solid var(--text); border-radius: 4pt; break-inside: avoid; }
+.pp-agent .pp-label { font-weight: 600; color: var(--text); }
+.pp-agent-grid {
+  display: grid;
+  grid-template-columns: calc(var(--pp-c2) - 0.12in - 1pt) var(--pp-c2) minmax(0, 1fr);
+  gap: 0.07in var(--pp-g);
+  font-size: 8.5pt;
+  line-height: 1.4;
+}
+.pp-agent-f { min-width: 0; break-inside: avoid; }
+.pp-agent-f.is-wide, .pp-agent-grid > .is-wide { grid-column: 1 / -1; }
+.pp-agent-v { margin-top: 1pt; color: var(--text); white-space: pre-line; }
+.pp-agent-v.is-empty { color: var(--dim); }
+
+/* Body: the main column on columns 1 to 4 (0.3in from the sidebar), the
+   sidebar on columns 5 and 6. Both start at the top. On paper the columns
+   stretch to the taller one, so the QR block sits level with the main
+   column's last line; while measuring they keep their own height, so app.js
+   _pFit() can tell which column is too tall. */
+.pp-body {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: var(--pp-g);
+  align-items: stretch;
+  margin-top: 0.2in;
+  margin-bottom: 0.22in;
+}
+#printPage.is-measuring .pp-body { align-items: start; }
+/* Flex gaps skip hidden and cut sections, so the first one shown is always
+   flush with the top. */
+.pp-main, .pp-side { display: flex; flex-direction: column; gap: 0.2in; min-width: 0; }
+.pp-main { grid-column: 1 / 5; padding-right: calc(0.3in - var(--pp-g)); }
+.pp-side { grid-column: 5 / -1; }
+
+/* About this home: the full MLS remarks in one column, line breaks
+   collapsed by app.js (which shortens very long remarks at a word, with an
+   ellipsis, only after the lower-value content is gone). */
+.pp-desc { font-size: 9pt; line-height: 1.5; color: var(--text-2); }
+
+/* Features: label above value, two columns on the page grid (the second
+   starts on column 3, under HOA fee). A long value keeps two lines at most,
+   then an ellipsis (app.js _pFit() cuts it at a word). */
+.pp-feat { display: grid; grid-template-columns: var(--pp-c2) minmax(0, 1fr); gap: 0.09in var(--pp-g); }
+/* The same fields in one column when the fitter moves them to the sidebar. */
+.pp-feat.is-side { grid-template-columns: minmax(0, 1fr); }
+.pp-feat-f { min-width: 0; break-inside: avoid; }
+.pp-feat-l { font-size: 7pt; font-weight: 500; line-height: 1.3; letter-spacing: 0.01em; color: var(--dim); }
+.pp-feat-v { margin-top: 1pt; font-size: 8.5pt; line-height: 1.35; color: var(--text); }
+
+/* Restrictions on record (app.js, from the MLS): the plain-word list in
+   full ink, the listing agent's own note as a quiet second line, then the
+   minimum home size. Site and access uses the Features grid above. */
+.pp-restr-list { font-size: 9pt; line-height: 1.45; color: var(--text); }
+.pp-restr-note { margin-top: 1pt; font-size: 8pt; line-height: 1.4; color: var(--muted); }
+/* A note with no list above it is the section's only line: full ink, as on
+   the listing page. */
+.pp-restr-list[hidden] + .pp-restr-note { margin-top: 0; font-size: 9pt; line-height: 1.45; color: var(--text); }
+.pp-restr-min { margin-top: 0.04in; font-size: 8.5pt; line-height: 1.35; color: var(--text); }
+.pp-restr-k { margin-right: 0.04in; font-size: 7pt; font-weight: 500; letter-spacing: 0.01em; color: var(--dim); }
+/* Land leads with its restrictions, then About and Site and access
+   (app.js sets .is-land; the main column is a flex column). */
+#printPage.is-land #printRestrSec { order: -3; }
+#printPage.is-land #printOverview { order: -2; }
+#printPage.is-land #printSiteSec { order: -1; }
+
+.pp-qa-item + .pp-qa-item { margin-top: 0.08in; }
+.pp-qa-item { font-size: 8.5pt; line-height: 1.4; break-inside: avoid; }
+.pp-qa-q { font-weight: 500; }
+.pp-qa-a { margin-top: 1pt; color: var(--text-2); }
+.pp-qa-who { font-weight: 500; color: var(--text); }
+
+/* Listing facts: label left, value right (a short trip in a 2.4in column). */
+.pp-kv { font-size: 8.5pt; line-height: 1.35; }
+.pp-kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.12in; break-inside: avoid; }
+.pp-kv-row + .pp-kv-row { margin-top: 0.04in; }
+.pp-kv-row > :first-child { flex: none; color: var(--muted); }
+.pp-kv-row > :last-child { min-width: 0; text-align: right; color: var(--text); }
+/* Shown only when the MLS says yes (flood zone, special assessment,
+   assumable loan), at the top of Listing facts. */
+.pp-kv-row.is-flag > :last-child { font-weight: 500; }
+
+/* Directions (sidebar): at most four lines, cut at a word by app.js. */
+.pp-dir { font-size: 8.5pt; line-height: 1.4; color: var(--text-2); }
+
+.pp-notes { font-size: 8.5pt; line-height: 1.4; }
+.pp-note { color: var(--text-2); break-inside: avoid; }
+.pp-note + .pp-note { margin-top: 0.05in; }
+.pp-note.is-solo { white-space: pre-wrap; }
+
+/* Ruled lines for the showing: two at least, more added by app.js _pFit()
+   to fill the room left. On a short sheet the block moves under the body
+   and runs across the page (.is-wide), as far from the footer as the body. */
+.pp-lines-sec { break-inside: avoid; }
+.pp-line { height: 0.3in; border-bottom: 0.5pt solid var(--line-2); }
+#printPage > .pp-lines-sec { margin-bottom: 0.22in; }
+
+/* QR to the listing online, at the foot of the sidebar. app.js sizes the
+   SVG so the code itself is 0.95in and its 4-module quiet zone spills into
+   the space around it (nothing prints within 0.14in). The caption starts on
+   column 6. */
+.pp-qr { display: flex; align-items: center; gap: calc(var(--pp-c) + var(--pp-g) - 0.95in); margin-top: auto; break-inside: avoid; }
+.pp-qr-code { position: relative; flex: none; width: 0.95in; height: 0.95in; }
+.pp-qr-code > svg { position: absolute; display: block; }
+.pp-qr-text { min-width: 0; font-size: 7.5pt; line-height: 1.4; color: var(--text-2); }
+.pp-qr-url { margin-top: 0.04in; font-weight: 500; color: var(--text); }
+
+/* The footer follows the content. Pinned to the foot of the page, a short
+   listing (land, no remarks) left a hole mid-page; ending early reads as a
+   page that is done. */
+#printPage > .pp-foot { margin-top: 0.28in; }
+
+@media print {
+  /* ------------------------------------------------------------------------
+     6. Comparison sheet: letter landscape, table first.
+     ------------------------------------------------------------------------ */
+  /* 0.4in top and bottom: ten homes, their attribution and the footer fit
+     one page. */
+  @page cp { size: letter landscape; margin: 0.4in 0.5in; }
+  .compare-print-page { page: cp; }
+
+  .cp-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.3in; margin-top: 0.1in; break-after: avoid; }
+  .cp-title { font-size: 20pt; font-weight: 300; line-height: 1.1; letter-spacing: -0.015em; }
+  .cp-date { font-size: 8.5pt; color: var(--text-2); }
+
+  .cp-table { width: 100%; margin-top: 0.08in; border-collapse: collapse; table-layout: fixed; font-size: 9pt; line-height: 1.35; }
+  .cp-table thead { display: table-header-group; }
+  .cp-table tr { break-inside: avoid; }
+  .cp-table th, .cp-table td {
+    padding: 0.04in 0.12in 0.04in 0;
+    border-bottom: 0.5pt solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+  .cp-table thead th { padding-bottom: 0.08in; border-bottom: 0.75pt solid var(--line-2); }
+  .cp-table th.cp-crit { width: 1.35in; color: var(--muted); font-size: 8.5pt; }
+  .cp-table tbody tr:last-child > * { border-bottom: 0; }
+  .cp-home-img { display: block; width: 100%; aspect-ratio: 3 / 2; max-height: 1.2in; object-fit: cover; border-radius: 3pt; }
+  .cp-no-photo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0.5pt solid var(--line-2);
+    font-size: 7pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .cp-no-photo[hidden], .cp-home-img[hidden] { display: none !important; }
+  .cp-home-price { margin-top: 0.06in; font-size: 13pt; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; }
+  .cp-home-addr { margin-top: 1pt; font-size: 8.5pt; font-weight: 500; line-height: 1.3; }
+  .cp-home-city { font-size: 8pt; line-height: 1.3; color: var(--text-2); }
+
+  .cp-best { font-weight: 500; }
+  .cp-best-tag {
+    display: inline-block;
+    margin-left: 3pt;
+    padding: 0 4pt;
+    border: 0.75pt solid var(--gold-ring);
+    border-radius: 999px;
+    font-size: 6pt;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    vertical-align: 1pt;
+    color: var(--gold-text);
+  }
+  .cp-sub { display: block; margin-top: 1pt; font-size: 7.5pt; color: var(--muted); }
+
+  /* Many homes: smaller type so ten columns still read. */
+  .cp-cols-5 .cp-table, .cp-cols-6 .cp-table { font-size: 8pt; }
+  .cp-cols-7 .cp-table, .cp-cols-8 .cp-table, .cp-cols-9 .cp-table, .cp-cols-10 .cp-table { font-size: 7pt; }
+  .cp-cols-7 .cp-home-price, .cp-cols-8 .cp-home-price, .cp-cols-9 .cp-home-price, .cp-cols-10 .cp-home-price { font-size: 10pt; }
+  .cp-cols-7 .cp-table th.cp-crit, .cp-cols-8 .cp-table th.cp-crit, .cp-cols-9 .cp-table th.cp-crit, .cp-cols-10 .cp-table th.cp-crit { width: 1in; }
+  /* Narrow columns wrap more (offices, addresses): tighter rows keep ten
+     homes on one page. */
+  .cp-cols-7 .cp-table, .cp-cols-8 .cp-table, .cp-cols-9 .cp-table, .cp-cols-10 .cp-table { line-height: 1.3; }
+  .cp-cols-7 .cp-table tbody > tr > *, .cp-cols-8 .cp-table tbody > tr > *,
+  .cp-cols-9 .cp-table tbody > tr > *, .cp-cols-10 .cp-table tbody > tr > * { padding-top: 0.025in; padding-bottom: 0.025in; }
+
+  .cp-legend { margin-top: 0.08in; font-size: 7.5pt; line-height: 1.4; color: var(--dim); }
+  .cp-brokers { margin-top: 0.08in; font-size: 7pt; line-height: 1.4; color: var(--text-2); break-inside: avoid; }
+  /* Four homes or more: the attribution lines in two columns, so the sheet
+     stays one page (one line per home would push the footer over). */
+  .cp-cols-4 .cp-brokers, .cp-cols-5 .cp-brokers, .cp-cols-6 .cp-brokers, .cp-cols-7 .cp-brokers,
+  .cp-cols-8 .cp-brokers, .cp-cols-9 .cp-brokers, .cp-cols-10 .cp-brokers { columns: 2; column-gap: 0.3in; }
+  .cp-broker-line { break-inside: avoid; }
+  /* Landscape footer: disclaimer left, Equal Housing Opportunity and NAP right
+     (the grid itself is the shared .pp-foot in section 5). */
+  .cp-foot {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    margin-top: 0.1in;
+    padding-top: 0.07in;
+  }
+  /* The disclaimer in two columns: shorter lines read better at 7pt, and the
+     footer is half as tall. */
+  .cp-foot .cp-disclaimer { grid-column: 1; grid-row: 1 / span 2; columns: 2; column-gap: 0.3in; }
+  .cp-broker-line + .cp-broker-line { margin-top: 0.02in; }
+  .cp-disclaimer p + p { margin-top: 0.04in; }
+}

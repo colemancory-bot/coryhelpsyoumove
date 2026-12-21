@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<title>Design kit specimen | CoryHelpsYouMove</title>
+<link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('cc-theme') || localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'light') document.getElementById('themeColor').setAttribute('content', '#F8F6F1');
+    } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="../styles.css?v=111">
+<script defer src="../motion.js?v=111"></script>
+<style>
+  /* Specimen-only layout. Everything a real page uses comes from styles.css. */
+  .kd-sec { padding-block: 56px; border-top: 1px solid var(--line); }
+  .kd-sec > .container { display: flex; flex-direction: column; gap: 24px; }
+  .kd-sec h2 { font-size: var(--fs-h2); }
+  .kd-sec code { font-family: ui-monospace, Consolas, monospace; font-size: 0.85em; font-variant-ligatures: none; }
+  .kd-note { font-size: var(--fs-label); color: var(--dim); max-width: 70ch; }
+  .kd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .kd-swatches { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .kd-sw { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-caption); color: var(--muted); }
+  .kd-sw i { display: block; height: 56px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .kd-type { display: flex; flex-direction: column; gap: 14px; }
+  .kd-type > div { display: grid; grid-template-columns: 110px 1fr; align-items: baseline; gap: 16px; }
+  .kd-type small { font-size: var(--fs-caption); color: var(--dim); }
+  .kd-fields { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+  .kd-gallery { display: grid; gap: 8px; grid-template-columns: repeat(2, 1fr); }
+  .kd-gallery button { position: relative; padding: 0; border-radius: var(--r-md); overflow: hidden; aspect-ratio: 4 / 3; background: var(--map-ground); }
+  .kd-gallery button:first-child { grid-column: 1 / -1; aspect-ratio: 16 / 10; }
+  .kd-gallery img { width: 100%; height: 100%; object-fit: cover; }
+  @media (min-width: 900px) {
+    .kd-gallery { grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 200px 200px; }
+    .kd-gallery button, .kd-gallery button:first-child { aspect-ratio: auto; grid-column: auto; }
+    .kd-gallery button:first-child { grid-row: 1 / 3; }
+  }
+  .kd-gallery-more { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--r-pill); background: var(--on-photo); color: var(--text); font-size: var(--fs-label); font-weight: 500; }
+  .kd-skel-card { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+  .kd-motion-table td:first-child { white-space: nowrap; }
+
+  /* Listing view used by the card flight demo (the listing team owns the real one). */
+  .kd-listing { position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; visibility: hidden; }
+  .kd-listing[data-state="open"] { visibility: visible; }
+  .kd-hero { position: relative; height: clamp(284px, 40vw, 520px); overflow: hidden; background: var(--map-ground); }
+  .kd-hero img { width: 100%; height: 100%; object-fit: cover; }
+  .kd-hero-bar { position: absolute; top: calc(12px + var(--safe-t)); left: 12px; right: 12px; z-index: 2; display: flex; justify-content: space-between; gap: 8px; }
+  .kd-hero-bar .btn { background: var(--on-photo); }
+  .kd-listing-body { display: flex; flex-direction: column; gap: 22px; padding-top: 24px; padding-bottom: 96px; }
+  .kd-listing .jumpbar { top: 0; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+  .kd-addr { font-size: 1.125rem; font-weight: 400; line-height: 1.35; letter-spacing: 0; }
+  .kd-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .kd-actions .btn-secondary[aria-pressed="true"] { color: var(--gold-text); }
+  .kd-actions .btn-secondary[aria-pressed="true"] svg { fill: var(--gold); stroke: var(--gold); }
+  .kd-listing section { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 64px; }
+  .kd-listing section h2 { font-size: 1.375rem; font-weight: 500; }
+</style>
+</head>
+<body class="has-tabbar">
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="../index.html" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+  </a>
+  <div class="nav-center">
+    <a href="#cards" aria-current="page">Search homes</a>
+    <a href="#towns">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html">Home value</a>
+    <a href="../blog/">Blog</a>
+    <a href="../events.html">Events</a>
+    <a href="../about-cory-coleman.html">About</a>
+  </div>
+  <a href="#cards" class="search-pill nav-search" aria-label="Search homes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+  <div class="nav-right">
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="Motion.theme(toggleTheme)" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
+    <button type="button" class="nav-acct" id="navAcct" onclick="openAcctModal()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span id="navAcctLabel">Sign In</span>
+    </button>
+    <a href="tel:8285066413" class="nav-phone">(828) 506-6413</a>
+    <button type="button" class="nav-chat" id="navChat" onclick="toggleChat()">
+      <span class="nav-chat-label">Chat bot</span><span class="nav-chat-dot" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
+  </div>
+</nav>
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="#cards" onclick="closeMobile()" aria-current="page">Search homes</a>
+    <a href="#towns" onclick="closeMobile()">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home value</a>
+    <a href="../blog/" onclick="closeMobile()">Blog</a>
+    <a href="../events.html" onclick="closeMobile()">Events</a>
+    <a href="../about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <button type="button" class="btn btn-secondary" onclick="closeMobile();toggleChat()">Talk to Cory</button>
+  </div>
+  <div class="mobile-menu-divider"></div>
+  <div class="mobile-acct-section" id="mobileAcctGuest">
+    <div class="mobile-acct-badge">Account</div>
+    <div id="mobileLoginFields">
+      <h3 class="mobile-acct-title">Sign In</h3>
+      <div class="acct-oauth-btns">
+        <button type="button" class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()">Google</button>
+        <button type="button" class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()">Facebook</button>
+      </div>
+      <div class="acct-or">or sign in with email</div>
+      <div class="mobile-acct-error" id="mobileLoginError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-field"><input type="email" id="mobileLoginEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" aria-label="Email address"></div>
+      <div class="mobile-acct-field"><input type="password" id="mobileLoginPass" placeholder="Password" autocomplete="current-password" aria-label="Password"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileLogin()">Sign In</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+      <button type="button" class="mobile-acct-create" onclick="toggleMobileSignup()">Create a free account</button>
+    </div>
+  </div>
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="Motion.theme(toggleTheme)" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
+  </div>
+</div>
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
+</header>
+
+<main id="main" class="page-top">
+
+  <section class="section-sm">
+    <div class="container stack">
+      <p class="eyebrow">Design kit specimen</p>
+      <h1 class="t-display">Every piece, both themes, real motion.</h1>
+      <p class="lede">This page loads the built styles.css and motion.js, nothing else. Sample listings below are made up for the kit and are not real properties.</p>
+      <div class="kd-row">
+        <button type="button" class="btn btn-primary" onclick="Motion.theme(toggleTheme)">Switch theme</button>
+        <a class="btn btn-secondary" href="#cards">Jump to listing cards</a>
+        <a class="btn btn-ghost" href="#motion">Motion tokens</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tokens -->
+  <section class="kd-sec cv-auto" id="tokens">
+    <div class="container">
+      <h2>Colour tokens</h2>
+      <div class="kd-swatches">
+        <div class="kd-sw"><i style="background:var(--bg)"></i><code>--bg</code></div>
+        <div class="kd-sw"><i style="background:var(--surface)"></i><code>--surface</code></div>
+        <div class="kd-sw"><i style="background:var(--surface-2)"></i><code>--surface-2</code></div>
+        <div class="kd-sw"><i style="background:var(--surface-3)"></i><code>--surface-3</code></div>
+        <div class="kd-sw"><i style="background:var(--map-ground)"></i><code>--map-ground</code></div>
+        <div class="kd-sw"><i style="background:var(--text)"></i><code>--text</code></div>
+        <div class="kd-sw"><i style="background:var(--text-2)"></i><code>--text-2</code></div>
+        <div class="kd-sw"><i style="background:var(--muted)"></i><code>--muted</code></div>
+        <div class="kd-sw"><i style="background:var(--dim)"></i><code>--dim</code></div>
+        <div class="kd-sw"><i style="background:var(--gold)"></i><code>--gold</code></div>
+        <div class="kd-sw"><i style="background:var(--gold-text)"></i><code>--gold-text</code></div>
+        <div class="kd-sw"><i style="background:var(--gold-tint)"></i><code>--gold-tint</code></div>
+        <div class="kd-sw"><i style="background:var(--primary-bg)"></i><code>--primary-bg</code></div>
+        <div class="kd-sw"><i style="background:var(--danger)"></i><code>--danger</code></div>
+        <div class="kd-sw"><i style="background:var(--ok)"></i><code>--ok</code></div>
+        <div class="kd-sw"><i style="background:var(--material)"></i><code>--material</code></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kd-sec cv-auto" id="motion">
+    <div class="container">
+      <h2>Motion tokens</h2>
+      <p class="kd-note">Only transform and opacity move. Hover is colour only, on fine pointers. Keyboard actions are instant.</p>
+      <div class="table-wrap">
+        <table class="table kd-motion-table">
+          <thead><tr><th>Token</th><th>Value</th><th>Used for</th></tr></thead>
+          <tbody>
+            <tr><th><code>--d-press</code></th><td class="num">120ms</td><td>Press in and out (scale .97, cards .985)</td></tr>
+            <tr><th><code>--d-fast</code></th><td class="num">160ms</td><td>Fades, colour, page fade, scrims</td></tr>
+            <tr><th><code>--d-exit</code></th><td class="num">140ms</td><td>Popovers, modals and toasts leaving</td></tr>
+            <tr><th><code>--d-ui</code></th><td class="num">240ms</td><td>Popovers, modals, toasts entering; indicators</td></tr>
+            <tr><th><code>--d-flight</code></th><td class="num">300ms</td><td>Photo to full screen, card to listing</td></tr>
+            <tr><th><code>--d-sheet</code></th><td class="num">360ms</td><td>Phone sheets entering</td></tr>
+            <tr><th><code>--d-reveal</code></th><td class="num">360ms</td><td>Below the fold reveals, content pages only</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Type -->
+  <section class="kd-sec cv-auto" id="type">
+    <div class="container">
+      <h2>Type</h2>
+      <div class="kd-type">
+        <div><small>Display</small><span class="t-display">Mountain homes</span></div>
+        <div><small>H1</small><span class="t-h1">Homes for sale in Sylva</span></div>
+        <div><small>H2</small><span class="t-h2">Land and utilities</span></div>
+        <div><small>H3</small><span class="t-h3">Septic and well</span></div>
+        <div><small>Price</small><span class="t-price">$689,000</span></div>
+        <div><small>Body</small><span class="t-body">A covered porch faces west over the Plott Balsams, with a gravel drive and a flat building pad.</span></div>
+        <div><small>UI</small><span class="t-ui">Show 128 homes</span></div>
+        <div><small>Label</small><span class="t-label">Price range</span></div>
+        <div><small>Caption</small><span class="t-caption dim">Listed by Keller Williams Great Smokies</span></div>
+        <div><small>Eyebrow</small><span class="eyebrow">Jackson County</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Controls -->
+  <section class="kd-sec cv-auto" id="controls">
+    <div class="container">
+      <h2>Buttons, chips, selectors</h2>
+      <div class="kd-row">
+        <button type="button" class="btn btn-primary">Request a tour</button>
+        <button type="button" class="btn btn-secondary">Save search</button>
+        <button type="button" class="btn btn-ghost">Clear</button>
+        <button type="button" class="btn btn-gold">Price cut alerts on</button>
+        <button type="button" class="btn btn-primary" disabled>Disabled</button>
+        <button type="button" class="btn btn-secondary btn-sm">Small</button>
+        <button type="button" class="btn btn-primary btn-lg">Large</button>
+      </div>
+      <div class="kd-row">
+        <button type="button" class="icon-btn is-filled" aria-label="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7"/><path d="M16 6l-4-4-4 4M12 2v14"/></svg></button>
+        <button type="button" class="icon-btn" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+        <button type="button" class="chip" aria-pressed="true">Land</button>
+        <button type="button" class="chip" aria-pressed="false">Single family</button>
+        <button type="button" class="chip" aria-pressed="false">Cabin</button>
+        <span class="chip is-on">Under $500K<button type="button" class="chip-x" aria-label="Remove filter Under $500K"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>
+      </div>
+      <div class="kd-row">
+        <div class="seg" id="bedsSeg" role="radiogroup" aria-label="Bedrooms" style="--seg-n:5;width:min(100%,420px)">
+          <button type="button" class="seg-item" role="radio" aria-checked="true" aria-pressed="true">Any</button>
+          <button type="button" class="seg-item" role="radio" aria-checked="false" aria-pressed="false">1+</button>
+          <button type="button" class="seg-item" role="radio" aria-checked="false" aria-pressed="false">2+</button>
+          <button type="button" class="seg-item" role="radio" aria-checked="false" aria-pressed="false">3+</button>
+          <button type="button" class="seg-item" role="radio" aria-checked="false" aria-pressed="false">4+</button>
+        </div>
+        <div class="menu-anchor">
+          <button type="button" class="btn btn-secondary btn-sm" id="sortBtn" aria-haspopup="menu">Sort: Newest</button>
+        </div>
+      </div>
+      <div class="tabs" id="demoTabs" role="tablist" aria-label="Listing status">
+        <button type="button" class="tab" role="tab" aria-selected="true">For sale</button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Under contract</button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Recently sold</button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Land</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="kd-sec cv-auto" id="fields">
+    <div class="container">
+      <h2>Fields</h2>
+      <a class="search-pill on-page" href="#cards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Town, ZIP, or address</a>
+      <div class="kd-fields">
+        <label class="field"><span class="field-label">Name</span><input class="input" type="text" placeholder="Your name" autocomplete="name"></label>
+        <label class="field"><span class="field-label">Email</span><input class="input" type="email" value="not-an-email" aria-invalid="true" aria-describedby="emailErr"><span class="field-error" id="emailErr">Enter an email like name@example.com.</span></label>
+        <label class="field"><span class="field-label">Timeline</span><select class="select"><option>Next 3 months</option><option>3 to 6 months</option><option>Just looking</option></select></label>
+        <label class="field" style="grid-column:1/-1"><span class="field-label">Message</span><textarea class="textarea" placeholder="Questions about this property"></textarea><span class="field-hint">Cory answers within a day.</span></label>
+      </div>
+      <div class="kd-row">
+        <label class="check"><input type="checkbox" checked> Email me new listings</label>
+        <label class="radio"><input type="radio" name="kdr" checked> Buying</label>
+        <label class="radio"><input type="radio" name="kdr"> Selling</label>
+        <label class="switch"><input type="checkbox" role="switch" checked><span class="switch-ui"></span>Price drop alerts</label>
+      </div>
+    </div>
+  </section>
+
+  <!-- Listing cards -->
+  <section class="kd-sec cv-auto" id="cards">
+    <div class="container">
+      <div class="split"><h2>Listing cards</h2><span class="muted t-label">Tap a card: it flies into the listing</span></div>
+      <div class="grid-auto" style="--min:270px;--gap:8px">
+        <article class="lcard" data-i="0">
+          <div class="lcard-media">
+            <img src="../images/valuation/condition-5.jpg" alt="Single story stucco home with a two car garage and a paved drive" width="500" height="375">
+            <span class="lcard-badge is-new">New</span>
+          </div>
+          <button type="button" class="lcard-heart" aria-pressed="false" aria-label="Save 118 Laurel Ridge Rd"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></button>
+          <a class="lcard-link" href="#listing-0">
+            <span class="lcard-price">$689,000 <span class="lcard-est">Est. $3,912/mo</span></span>
+            <span class="lcard-addr">118 Laurel Ridge Rd, Sylva, NC 28779</span>
+            <span class="lcard-facts"><span>3 bd</span><span>2.5 ba</span><span>2,140 sq ft</span><span>1.8 ac</span></span>
+            <span class="lcard-restrict">Restrictions: Yes. HOA $135 / quarter</span>
+            <span class="lcard-attrib">Listed by Keller Williams Great Smokies</span>
+          </a>
+        </article>
+        <article class="lcard" data-i="1">
+          <div class="lcard-media">
+            <img src="../images/valuation/privacy-5.jpg" alt="Wood sided cabin set back in a stand of tall pines" width="500" height="375" loading="lazy">
+            <span class="lcard-badge">Open house Sat 1 to 3</span>
+          </div>
+          <button type="button" class="lcard-heart" aria-pressed="true" aria-label="Save 47 Hemlock Cove Ln"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></button>
+          <a class="lcard-link" href="#listing-1">
+            <span class="lcard-price">$849,000 <span class="lcard-est">Est. $4,821/mo</span></span>
+            <span class="lcard-addr">47 Hemlock Cove Ln, Waynesville, NC 28786</span>
+            <span class="lcard-facts"><span>4 bd</span><span>3 ba</span><span>2,860 sq ft</span><span>3.2 ac</span></span>
+            <span class="lcard-restrict">Restrictions: No, verify with the deed. No HOA</span>
+            <span class="lcard-attrib">Listed by Keller Williams Great Smokies</span>
+          </a>
+        </article>
+        <article class="lcard" data-i="2">
+          <div class="lcard-media">
+            <img src="../images/valuation/view-1.jpg" alt="Modern two story home with large windows among pine trees" width="500" height="375" loading="lazy">
+            <span class="lcard-badge">Price cut</span>
+          </div>
+          <button type="button" class="lcard-heart" aria-pressed="false" aria-label="Save 9 Tuckasegee View Dr"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></button>
+          <a class="lcard-link" href="#listing-2">
+            <span class="lcard-price">$455,000 <span class="lcard-est">Est. $2,588/mo</span></span>
+            <span class="lcard-addr">9 Tuckasegee View Dr, Bryson City, NC 28713</span>
+            <span class="lcard-facts"><span>2 bd</span><span>2 ba</span><span>1,320 sq ft</span><span>0.9 ac</span></span>
+            <span class="lcard-restrict">Restrictions: not stated, ask Cory</span>
+            <span class="lcard-attrib">Listed by Keller Williams Great Smokies</span>
+          </a>
+        </article>
+        <article class="lcard" data-i="3">
+          <div class="lcard-media">
+            <img src="../images/valuation/waterfront-5.jpg" alt="Lakefront lot with a boathouse and a wooded shoreline" width="500" height="375" loading="lazy">
+            <span class="lcard-badge">Under contract</span>
+          </div>
+          <button type="button" class="lcard-heart" aria-pressed="false" aria-label="Save 302 Chattooga Bluff Rd"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></button>
+          <a class="lcard-link" href="#listing-3">
+            <span class="lcard-price">$1,195,000 <span class="lcard-est">Est. $6,790/mo</span></span>
+            <span class="lcard-addr">302 Chattooga Bluff Rd, Cashiers, NC 28717</span>
+            <span class="lcard-facts"><span>4 bd</span><span>4.5 ba</span><span>3,900 sq ft</span><span>2.1 ac</span></span>
+            <span class="lcard-restrict">Restrictions: Yes. HOA $1,200 / year</span>
+            <span class="lcard-attrib">Listed by Keller Williams Great Smokies</span>
+          </a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Gallery -->
+  <section class="kd-sec cv-auto" id="photos">
+    <div class="container">
+      <div class="split"><h2>Photo viewer</h2><span class="muted t-label">Tap a photo. Swipe, drag down, pinch, double tap</span></div>
+      <div class="kd-gallery" id="gallery">
+        <button type="button" data-zoom data-i="0"><img src="../images/valuation/condition-5.jpg" alt="Front of a single story stucco home with a two car garage" width="500" height="375" loading="lazy"><span class="kd-gallery-more">Show all 8 photos</span></button>
+        <button type="button" data-zoom data-i="1"><img src="../images/valuation/view-5.jpg" alt="Covered deck looking out over layered mountain ridges in morning fog" width="500" height="375" loading="lazy"></button>
+        <button type="button" data-zoom data-i="2"><img src="../images/valuation/kitchen-5.jpg" alt="Kitchen with white cabinets, stone counters and a center island" width="500" height="375" loading="lazy"></button>
+        <button type="button" data-zoom data-i="3"><img src="../images/valuation/outdoor-5.jpg" alt="Back deck with a pergola and a stone fire pit" width="500" height="375" loading="lazy"></button>
+        <button type="button" data-zoom data-i="4"><img src="../images/valuation/finish-5.jpg" alt="Open living room with a sectional sofa and a chandelier" width="500" height="375" loading="lazy"></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fact block -->
+  <section class="kd-sec cv-auto" id="facts">
+    <div class="container">
+      <h2>Fact block</h2>
+      <div class="facts">
+        <div class="facts-inner">
+          <div class="facts-stats">
+            <div class="fact"><span class="fact-v">3</span><span class="fact-l">Beds</span></div>
+            <div class="fact"><span class="fact-v">2.5</span><span class="fact-l">Baths</span></div>
+            <div class="fact"><span class="fact-v">2,140</span><span class="fact-l">Sq ft</span></div>
+            <div class="fact"><span class="fact-v">1.8</span><span class="fact-l">Acres</span></div>
+            <div class="fact"><span class="fact-v">2,650 ft</span><span class="fact-l">Elevation</span></div>
+          </div>
+          <div class="facts-terms">
+            <div class="fact"><span class="fact-v">No</span><span class="fact-l">Restrictions</span><span class="fact-sub">Verify with deed</span></div>
+            <div class="fact"><span class="fact-v">Yes</span><span class="fact-l">HOA</span></div>
+            <div class="fact is-gated" role="button" tabindex="0" onclick="openAcctModal()" aria-label="HOA fee, sign up free to see"><span class="fact-v">$135 / quarter</span><span class="fact-l">HOA fee</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="kd-note">Restrictions and HOA are yes or no from the MLS. When the field is empty the value reads "Not stated" with "Ask Cory" under it. The HOA fee here shows the gated look.</p>
+    </div>
+  </section>
+
+  <!-- Tables, accordion, rows -->
+  <section class="kd-sec cv-auto" id="lists">
+    <div class="container">
+      <h2>Tables, rows, accordion</h2>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Date</th><th>Event</th><th class="num">Price</th></tr></thead>
+          <tbody>
+            <tr><th>Nov 12, 2026</th><td>Listed</td><td class="num">$689,000</td></tr>
+            <tr><th>Jun 3, 2019</th><td>Sold</td><td class="num">$412,500</td></tr>
+            <tr><th>Aug 22, 2011</th><td>Sold</td><td class="num">$268,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="rows">
+        <a class="row" href="#towns"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg><span class="row-label">Homes under $400K</span><span class="row-meta">212</span><svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></a>
+        <a class="row" href="#towns"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 20l6-12 4 7 3-4 5 9z"/></svg><span class="row-label">Land with long range views</span><span class="row-meta">87</span><svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></a>
+      </div>
+      <details class="accordion">
+        <summary>What Restrictions and HOA mean<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <div class="accordion-body">Restrictions are recorded rules on the deed or plat, such as limits on outbuildings, short term rentals or mobile homes. HOA means an owners association collects a fee and may maintain roads or common areas. Read the recorded documents before you make an offer.</div>
+      </details>
+      <details class="accordion">
+        <summary>How elevation is measured<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <div class="accordion-body">Elevation comes from the USGS elevation service at the parcel center. A steep lot can vary by a few hundred feet from top to bottom.</div>
+      </details>
+    </div>
+  </section>
+
+  <!-- Overlays -->
+  <section class="kd-sec cv-auto" id="overlays">
+    <div class="container">
+      <h2>Sheet, modal, popover, toast</h2>
+      <p class="kd-note">On a phone the filter sheet slides up and can be dragged down from the handle, or from anywhere once its content is scrolled to the top. At 768px and wider it opens as a centred dialog.</p>
+      <div class="kd-row">
+        <button type="button" class="btn btn-secondary" id="openFilters">Filters</button>
+        <button type="button" class="btn btn-secondary" onclick="openAcctModal()">Account modal</button>
+        <button type="button" class="btn btn-secondary" id="toastBtn">Show a toast</button>
+        <button type="button" class="btn btn-secondary" id="toastUndoBtn">Toast with Undo</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Skeleton -->
+  <section class="kd-sec cv-auto" id="skeleton">
+    <div class="container">
+      <div class="split"><h2>Skeleton to content</h2><button type="button" class="btn btn-secondary btn-sm" id="skelBtn">Load homes</button></div>
+      <div class="swap-stack">
+        <div class="grid-3" id="skel" aria-hidden="true">
+          <div class="kd-skel-card"><div class="skeleton skeleton-media"></div><div class="skeleton skeleton-line" style="width:40%"></div><div class="skeleton skeleton-line" style="width:80%"></div></div>
+          <div class="kd-skel-card"><div class="skeleton skeleton-media"></div><div class="skeleton skeleton-line" style="width:45%"></div><div class="skeleton skeleton-line" style="width:70%"></div></div>
+          <div class="kd-skel-card"><div class="skeleton skeleton-media"></div><div class="skeleton skeleton-line" style="width:35%"></div><div class="skeleton skeleton-line" style="width:75%"></div></div>
+        </div>
+        <div class="grid-3" id="skelContent" hidden aria-busy="true">
+          <a class="card" href="#towns"><div class="card-media"><img src="../images/area-sylva.webp" alt="Main Street in downtown Sylva with the historic courthouse on the hill" width="800" height="500" loading="lazy"></div><div class="card-body"><span class="card-title">Sylva</span><span class="card-text">Median list $419,000. 41 homes for sale.</span></div></a>
+          <a class="card" href="#towns"><div class="card-media"><img src="../images/area-waynesville.webp" alt="Downtown Waynesville storefronts on Main Street" width="800" height="500" loading="lazy"></div><div class="card-body"><span class="card-title">Waynesville</span><span class="card-text">Median list $525,000. 96 homes for sale.</span></div></a>
+          <a class="card" href="#towns"><div class="card-media"><img src="../images/area-bryson-city.webp" alt="Bryson City depot and the Tuckasegee River" width="800" height="500" loading="lazy"></div><div class="card-body"><span class="card-title">Bryson City</span><span class="card-text">Median list $465,000. 58 homes for sale.</span></div></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Empty -->
+  <section class="kd-sec cv-auto">
+    <div class="container">
+      <div class="empty">
+        <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+        <p class="empty-title">No homes match yet</p>
+        <p class="empty-text">Try a wider price range or fewer filters. Saved searches email you when something new fits.</p>
+        <button type="button" class="btn btn-secondary">Clear filters</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Long content with reveals (content pages) -->
+  <section class="kd-sec cv-auto" id="towns">
+    <div class="container">
+      <article class="prose">
+        <h2 class="reveal">Buying land in Jackson County: what to check first</h2>
+        <p class="reveal">Most land questions come down to five things: what the deed allows, whether the soil will take a septic system, how you get water, who maintains the road, and how the lot sits for winter access. Each one is public record or a short call away.</p>
+        <h3 class="reveal">Deed restrictions and HOA</h3>
+        <p class="reveal">The MLS tells you whether restrictions exist and whether there is an owners association. It rarely tells you what they say. Pull the recorded restrictions from the Jackson County Register of Deeds and read them before you write an offer.</p>
+        <figure class="reveal"><img src="../images/area-cullowhee.webp" alt="Cullowhee valley with the Tuckasegee River and wooded ridges" width="800" height="500" loading="lazy"><figcaption>Cullowhee sits at about 2,100 feet along the Tuckasegee River.</figcaption></figure>
+        <h3 class="reveal">Septic permits</h3>
+        <p class="reveal">A soil evaluation from Jackson County Environmental Health sets how many bedrooms a lot can support. An existing permit for three bedrooms is worth asking about in any land listing.</p>
+        <h3 class="reveal">Water</h3>
+        <p class="reveal">Most rural lots use a private well. Neighboring well depths, available from the county, give a useful range before you drill.</p>
+        <h3 class="reveal">Roads and elevation</h3>
+        <p class="reveal">State maintained roads are plowed by NCDOT. Private roads depend on a road maintenance agreement, so ask for it in writing. Lots above 3,000 feet see more snow days, and a north facing drive holds ice longer.</p>
+        <p class="reveal dim t-caption">This content is for informational purposes only and does not constitute legal, financial, or tax advice. Information is believed to be accurate but is not guaranteed. Buyers should verify all information independently.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<!-- Listing view for the card flight -->
+<div class="kd-listing" id="listing" role="dialog" aria-modal="true" aria-label="Listing" data-state="closed" aria-hidden="true" inert>
+  <div class="kd-hero" data-hero><img id="lHeroImg" src="../images/valuation/condition-5.jpg" alt="" width="500" height="375"></div>
+  <div data-flight-content>
+    <div class="kd-hero-bar">
+      <button type="button" class="icon-btn on-photo" id="lClose" aria-label="Back to results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" class="btn btn-sm" id="lPhotos">Show all 8 photos</button>
+    </div>
+    <div class="container kd-listing-body">
+      <div class="stack stack-sm">
+        <span class="t-price" id="lPrice">$689,000</span>
+        <h1 class="kd-addr" id="lAddr">118 Laurel Ridge Rd, Sylva, NC 28779</h1>
+        <span class="t-caption dim">Listed by Keller Williams Great Smokies</span>
+      </div>
+      <div class="kd-actions">
+        <button type="button" class="btn btn-secondary" id="lSave" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>Save</button>
+        <button type="button" class="btn btn-secondary">Share</button>
+        <button type="button" class="btn btn-primary" id="lTour">Request a tour</button>
+      </div>
+      <div class="facts">
+        <div class="facts-inner">
+          <div class="facts-stats">
+            <div class="fact"><span class="fact-v">3</span><span class="fact-l">Beds</span></div>
+            <div class="fact"><span class="fact-v">2.5</span><span class="fact-l">Baths</span></div>
+            <div class="fact"><span class="fact-v">2,140</span><span class="fact-l">Sq ft</span></div>
+            <div class="fact"><span class="fact-v">1.8</span><span class="fact-l">Acres</span></div>
+            <div class="fact"><span class="fact-v">2,650 ft</span><span class="fact-l">Elevation</span></div>
+          </div>
+          <div class="facts-terms">
+            <div class="fact"><span class="fact-v">Yes</span><span class="fact-l">Restrictions</span><span class="fact-sub">Read before offering</span></div>
+            <div class="fact"><span class="fact-v">Yes</span><span class="fact-l">HOA</span></div>
+            <div class="fact"><span class="fact-v">$135 / quarter</span><span class="fact-l">HOA fee</span><span class="fact-sub">$45/mo</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="jumpbar" id="lJump" role="tablist" aria-label="Listing sections">
+        <button type="button" class="tab" data-to="lOverview" aria-current="true">Overview</button>
+        <button type="button" class="tab" data-to="lLand">Land and utilities</button>
+        <button type="button" class="tab" data-to="lLoc">Location</button>
+        <button type="button" class="tab" data-to="lHist">History</button>
+        <button type="button" class="tab" data-to="lSchools">Schools</button>
+        <button type="button" class="tab" data-to="lCost">Cost</button>
+      </div>
+      <section id="lOverview"><h2>Overview</h2><p class="text-2">Single story home on 1.8 acres with a covered west facing porch, a two car garage and a paved drive. The kitchen has stone counters and a center island. The back deck has a pergola and a stone fire pit.</p></section>
+      <section id="lLand"><h2>Land and utilities</h2>
+        <div class="kv"><span>Water</span><span>Private well</span></div>
+        <div class="kv"><span>Sewer</span><span>Septic, 3 bedroom permit</span></div>
+        <div class="kv"><span>Road</span><span>State maintained</span></div>
+        <div class="kv"><span>Topography</span><span>Gentle slope, cleared pad</span></div>
+      </section>
+      <section id="lLoc"><h2>Location</h2>
+        <div class="kv"><span>Downtown Sylva</span><span>8 min</span></div>
+        <div class="kv"><span>Western Carolina University</span><span>15 min</span></div>
+        <div class="kv"><span>Asheville</span><span>52 min</span></div>
+        <p class="t-caption dim">Drive times are approximate.</p>
+      </section>
+      <section id="lHist"><h2>History</h2>
+        <table class="table"><thead><tr><th>Date</th><th>Event</th><th class="num">Price</th></tr></thead><tbody><tr><th>Nov 12, 2026</th><td>Listed</td><td class="num">$689,000</td></tr><tr><th>Jun 3, 2019</th><td>Sold</td><td class="num">$412,500</td></tr></tbody></table>
+      </section>
+      <section id="lSchools"><h2>Schools</h2><p class="text-2">Assigned schools change. Check <a class="gold" href="https://www.greatschools.org/" rel="noopener" target="_blank">GreatSchools</a> and the Jackson County Public Schools district for current assignments.</p></section>
+      <section id="lCost"><h2>Cost</h2>
+        <div class="kv"><span>Principal and interest</span><span>$3,437</span></div>
+        <div class="kv"><span>Taxes</span><span>$268</span></div>
+        <div class="kv"><span>Insurance</span><span>$162</span></div>
+        <div class="kv"><span>HOA</span><span>$45</span></div>
+        <p class="t-caption dim">Sample payment with 20% down at 6.5%. Your lender sets the real numbers.</p>
+      </section>
+      <p class="t-caption dim">Listing courtesy of Keller Williams Great Smokies. Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Filters sheet -->
+<div class="sheet" id="filters" role="dialog" aria-modal="true" aria-labelledby="filtersTitle">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="sheet-title" id="filtersTitle">Filters</h2><button type="button" class="icon-btn" data-close aria-label="Close filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body stack stack-lg">
+    <div class="field"><span class="field-label">Bedrooms</span>
+      <div class="seg" id="sheetSeg" style="--seg-n:5">
+        <button type="button" class="seg-item" aria-pressed="false">Any</button>
+        <button type="button" class="seg-item" aria-pressed="false">1+</button>
+        <button type="button" class="seg-item" aria-pressed="true">2+</button>
+        <button type="button" class="seg-item" aria-pressed="false">3+</button>
+        <button type="button" class="seg-item" aria-pressed="false">4+</button>
+      </div>
+    </div>
+    <div class="field"><span class="field-label">Property type</span>
+      <div class="cluster"><button type="button" class="chip" aria-pressed="true">Single family</button><button type="button" class="chip" aria-pressed="false">Land</button><button type="button" class="chip" aria-pressed="false">Cabin</button><button type="button" class="chip" aria-pressed="false">Condo</button><button type="button" class="chip" aria-pressed="false">Farm</button></div>
+    </div>
+    <div class="grid-2" style="--gap:12px">
+      <label class="field"><span class="field-label">Min price</span><input class="input" inputmode="numeric" value="$300,000"></label>
+      <label class="field"><span class="field-label">Max price</span><input class="input" inputmode="numeric" value="$750,000"></label>
+    </div>
+    <div>
+      <label class="switch-row switch"><span>No HOA</span><input type="checkbox" role="switch"><span class="switch-ui"></span></label>
+      <label class="switch-row switch"><span>No restrictions</span><input type="checkbox" role="switch"><span class="switch-ui"></span></label>
+      <label class="switch-row switch"><span>Mountain view</span><input type="checkbox" role="switch" checked><span class="switch-ui"></span></label>
+      <label class="switch-row switch"><span>Paved road</span><input type="checkbox" role="switch"><span class="switch-ui"></span></label>
+    </div>
+    <p class="kd-note">Scroll this list, then drag down from the top to dismiss.</p>
+    <div style="height:240px" class="skeleton"></div>
+  </div>
+  <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-close>Clear</button><button type="button" class="btn btn-primary" data-close>Show 128 homes</button></div>
+</div>
+
+<!-- Tour request sheet (opened from the listing) -->
+<div class="sheet" id="tour" role="dialog" aria-modal="true" aria-labelledby="tourTitle" style="z-index:calc(var(--z-overlay) + 20)">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="sheet-title" id="tourTitle">Request a tour</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body stack">
+    <label class="field"><span class="field-label">Day</span><select class="select"><option>Saturday, Dec 26</option><option>Sunday, Dec 27</option><option>Monday, Dec 28</option></select></label>
+    <label class="field"><span class="field-label">Notes</span><textarea class="textarea" placeholder="Anything Cory should know"></textarea></label>
+  </div>
+  <div class="sheet-foot"><button type="button" class="btn btn-primary" data-close id="tourSend">Send request</button></div>
+</div>
+
+<!-- Account modal -->
+<div class="modal" id="acct" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
+  <div class="modal-head"><h2 class="modal-title" id="acctTitle">Sign in to see every detail</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="modal-body stack">
+    <p class="muted t-ui">A free account shows HOA fees, price history and sold prices, and saves homes across devices.</p>
+    <label class="field"><span class="field-label">Email</span><input class="input" type="email" autocomplete="email" placeholder="name@example.com"></label>
+    <label class="field"><span class="field-label">Password</span><input class="input" type="password" autocomplete="current-password"></label>
+    <p class="t-caption dim">Your information is never sold or rented.</p>
+  </div>
+  <div class="modal-foot"><button type="button" class="btn btn-ghost" data-close>Not now</button><button type="button" class="btn btn-primary" data-close>Sign in</button></div>
+</div>
+
+<!-- Sort menu -->
+<div class="menu" id="sortMenu" role="menu" aria-label="Sort">
+  <button type="button" class="menu-item" role="menuitemradio" aria-checked="true" data-close>Newest</button>
+  <button type="button" class="menu-item" role="menuitemradio" aria-checked="false" data-close>Price, low to high</button>
+  <button type="button" class="menu-item" role="menuitemradio" aria-checked="false" data-close>Price, high to low</button>
+  <div class="menu-sep"></div>
+  <button type="button" class="menu-item" role="menuitemradio" aria-checked="false" data-close>Largest lot</button>
+</div>
+
+<nav class="tabbar" aria-label="App">
+  <a href="#main" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>Home</a>
+  <a href="#cards"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</a>
+  <button type="button" onclick="openAcctModal()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>Saved<span class="tabbar-count" id="savedCount">1</span></button>
+  <button type="button" onclick="toggleChat()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>Ask Cory</button>
+  <button type="button" onclick="openAcctModal()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Account</button>
+</nav>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <div class="nav-logo"><img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy"><span class="nav-divider" aria-hidden="true"></span><span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span></div>
+      <p>Real estate across Western North Carolina, from mountain homes to acreage. Straight answers and local knowledge.</p>
+    </div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="../about-cory-coleman.html">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../what-is-my-home-worth-western-nc.html">Home value</a></div>
+    <div class="footer-col"><h4>Communities</h4><a href="../towns/waynesville.html">Waynesville</a><a href="../towns/sylva.html">Sylva</a><a href="../towns/maggie-valley.html">Maggie Valley</a><a href="../towns/bryson-city.html">Bryson City</a><a href="../towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a></div>
+  </div>
+  <div class="footer-nap">
+    <span>Cory Coleman, Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a></span>
+    <span class="footer-legal"><a href="../privacy/">Privacy Policy</a><a href="../data-deletion/">Data deletion</a></span>
+  </div>
+  <div class="idx-disclaimer">
+    <p class="idx-source">Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
+    <p>Some IDX listings have been excluded from this website.</p>
+    <p class="idx-timestamp" id="idxTimestamp">Data last updated: specimen page</p>
+  </div>
+  <div class="fair-housing">
+    <div class="fair-housing-inner">
+      <svg class="fair-housing-logo" viewBox="0 0 24 24" width="28" height="28" aria-label="Equal Housing Opportunity"><path d="M12 3L2 12h3v9h14v-9h3L12 3zm0 2.84L19 12h-2v7H7v-7H5l7-6.16z" fill="currentColor"/><rect x="9" y="14" width="6" height="1.5" fill="currentColor"/><rect x="9" y="17" width="6" height="1.5" fill="currentColor"/></svg>
+      <div class="fair-housing-text"><strong>Equal Housing Opportunity.</strong> Cory Coleman and Keller Williams Great Smokies fully support the principles of the Fair Housing Act. We do not discriminate on the basis of race, color, religion, national origin, sex, disability, or familial status.</div>
+    </div>
+  </div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
+</footer>
+
+<script>
+/* Stand-ins for app.js globals so the chrome works on this page. */
+var root = document.documentElement;
+function toggleTheme() {
+  var n = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  root.setAttribute('data-theme', n);
+  try { localStorage.setItem('cc-theme', n); } catch (e) {}
+  document.getElementById('themeColor').setAttribute('content', n === 'light' ? '#F8F6F1' : '#121410');
+}
+function closeMobile() { document.getElementById('mobileMenu').classList.remove('open'); }
+function toggleChat() { Motion.toast('Chat with Cory opens here.'); }
+function openAcctModal() { closeMobile(); Motion.modal(document.getElementById('acct')).open(); }
+function signInWithGoogle() { Motion.toast('Google sign in opens here.'); }
+function signInWithFacebook() { Motion.toast('Facebook sign in opens here.'); }
+function mobileLogin() { Motion.toast('Signing in.'); }
+function toggleMobileSignup() { Motion.toast('The sign up form shows here.'); }
+
+document.addEventListener('DOMContentLoaded', function () {
+  var M = window.Motion;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  /* Header: menu button and the scrolled material (app.js does both on real pages). */
+  $('#navToggle').addEventListener('click', function () { $('#mobileMenu').classList.toggle('open'); });
+  var nav = $('#nav'), ticking = false;
+  window.addEventListener('scroll', function () {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(function () { nav.classList.toggle('scrolled', scrollY > 50); ticking = false; });
+  }, { passive: true });
+
+  /* Segmented controls and tabs: the indicator slides, keys are instant. */
+  function wireGroup(c, itemSel, attr) {
+    var items = $$(itemSel, c);
+    var on = items.filter(function (b) { return b.getAttribute(attr) === 'true'; })[0] || items[0];
+    M.indicator(c, on);
+    items.forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        items.forEach(function (x) { x.setAttribute(attr, x === b ? 'true' : 'false'); if (attr === 'aria-pressed') x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
+        M.indicator(c, b, { instant: e.detail === 0 });
+      });
+    });
+  }
+  wireGroup($('#bedsSeg'), '.seg-item', 'aria-pressed');
+  wireGroup($('#demoTabs'), '.tab', 'aria-selected');
+
+  /* Chips toggle */
+  $$('.chip[aria-pressed]').forEach(function (c) {
+    c.addEventListener('click', function () { c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); });
+  });
+
+  /* Hearts: press and release are CSS; saving also pops the heart (Motion.pop,
+     a compositor spring) so a quick tap still shows it took. The toast offers Undo. */
+  var saved = 1;
+  $$('.lcard-heart').forEach(function (h) {
+    h.addEventListener('click', function () {
+      var on = h.getAttribute('aria-pressed') !== 'true';
+      h.setAttribute('aria-pressed', on ? 'true' : 'false');
+      saved += on ? 1 : -1; $('#savedCount').textContent = saved || '';
+      if (on) M.pop(h);
+      if (on) M.toast('Saved to your homes', { actionLabel: 'Undo', onAction: function () { h.setAttribute('aria-pressed', 'false'); saved--; $('#savedCount').textContent = saved || ''; } });
+    });
+  });
+
+  /* Photo viewer from the gallery. */
+  var photos = [
+    ['condition-5', 'Front of a single story stucco home with a two car garage'],
+    ['view-5', 'Covered deck looking out over layered mountain ridges in morning fog'],
+    ['kitchen-5', 'Kitchen with white cabinets, stone counters and a center island'],
+    ['outdoor-5', 'Back deck with a pergola and a stone fire pit'],
+    ['finish-5', 'Open living room with a sectional sofa and a chandelier'],
+    ['finish-1', 'Bright spare room with two tall windows'],
+    ['privacy-5', 'Wooded hillside behind the home with tall pines'],
+    ['view-1', 'Neighboring modern home among pine trees']
+  ].map(function (p, i) {
+    return { src: '../images/valuation/' + p[0] + '.jpg', alt: p[1], w: 500, h: 375, thumb: function () { var b = $('#gallery [data-i="' + i + '"] img'); return b || null; } };
+  });
+  $$('#gallery [data-zoom]').forEach(function (b) {
+    b.addEventListener('click', function () { M.zoomPhoto(b.querySelector('img'), { photos: photos, index: +b.getAttribute('data-i') }); });
+  });
+
+  /* Card to listing. */
+  var listing = $('#listing'), heroImg = $('#lHeroImg');
+  var data = [
+    ['$689,000', '118 Laurel Ridge Rd, Sylva, NC 28779'],
+    ['$849,000', '47 Hemlock Cove Ln, Waynesville, NC 28786'],
+    ['$455,000', '9 Tuckasegee View Dr, Bryson City, NC 28713'],
+    ['$1,195,000', '302 Chattooga Bluff Rd, Cashiers, NC 28717']
+  ];
+  var openCard = null;
+  $$('.lcard').forEach(function (card) {
+    card.querySelector('.lcard-link').addEventListener('click', function (e) {
+      e.preventDefault();
+      var i = +card.getAttribute('data-i'), img = card.querySelector('.lcard-media img');
+      heroImg.src = img.currentSrc || img.src; heroImg.alt = img.alt;
+      $('#lPrice').textContent = data[i][0]; $('#lAddr').textContent = data[i][1];
+      listing.scrollTop = 0;
+      openCard = card;
+      M.expandCard(card, listing, { photoEl: img }).then(function () {
+        M.indicator($('#lJump'), $('#lJump .tab[aria-current="true"]'));
+      });
+      history.pushState({ kd: 'listing' }, '', '#listing-' + i);
+    });
+  });
+  function closeListing() { if (listing.getAttribute('data-state') === 'open') M.collapseCard(listing); }
+  $('#lClose').addEventListener('click', function () { if (history.state && history.state.kd === 'listing') history.back(); else closeListing(); });
+  window.addEventListener('popstate', closeListing);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && listing.getAttribute('data-state') === 'open' && !document.querySelector('.mv[data-state="open"], .sheet[data-state="open"], .modal[data-state="open"]')) {
+      listing.setAttribute('data-state', 'closed'); listing.setAttribute('aria-hidden', 'true'); listing.inert = true;
+      if (history.state && history.state.kd === 'listing') history.replaceState(null, '', location.pathname);
+    }
+  });
+  $('#lPhotos').addEventListener('click', function () { M.zoomPhoto(heroImg, { photos: [{ src: heroImg.src, alt: heroImg.alt, w: 500, h: 375, thumb: heroImg }].concat(photos.slice(1).map(function (p) { return { src: p.src, alt: p.alt, w: 500, h: 375 }; })), index: 0 }); });
+  $('#lSave').addEventListener('click', function (e) {
+    var b = e.currentTarget, on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) { M.pop(b.querySelector('svg')); M.toast('Saved to your homes', { actionLabel: 'Undo', onAction: function () { b.setAttribute('aria-pressed', 'false'); } }); }
+  });
+  var jump = $('#lJump');
+  $$('.tab', jump).forEach(function (t) {
+    t.addEventListener('click', function (e) {
+      $$('.tab', jump).forEach(function (x) { x.setAttribute('aria-current', x === t ? 'true' : 'false'); });
+      M.indicator(jump, t, { instant: e.detail === 0 });
+      var s = document.getElementById(t.getAttribute('data-to'));
+      if (s) s.scrollIntoView({ behavior: M.reduced() || e.detail === 0 ? 'auto' : 'smooth', block: 'start' });
+    });
+  });
+  var tour = M.sheet($('#tour'));
+  $('#lTour').addEventListener('click', function () { tour.open(); });
+  $('#tourSend').addEventListener('click', function () { M.toast('Tour request sent. Cory will text you to confirm.'); });
+
+  /* Sheet, modal, popover, toast */
+  var filters = M.sheet($('#filters'), { onClose: function () {} });
+  $('#openFilters').addEventListener('click', function () { filters.open(); M.indicator($('#sheetSeg'), $('#sheetSeg [aria-pressed="true"]')); });
+  wireGroup($('#sheetSeg'), '.seg-item', 'aria-pressed');
+  var sortBtn = $('#sortBtn'), sort = M.popover($('#sortMenu'), sortBtn, { placement: 'bottom-start' });
+  sortBtn.addEventListener('click', function () { sort.toggle(); });
+  $$('#sortMenu .menu-item').forEach(function (it) {
+    it.addEventListener('click', function () {
+      $$('#sortMenu .menu-item').forEach(function (x) { x.setAttribute('aria-checked', x === it ? 'true' : 'false'); });
+      sortBtn.textContent = 'Sort: ' + it.textContent;
+    });
+  });
+  $('#toastBtn').addEventListener('click', function () { M.toast('Search saved. We will email you new matches.'); });
+  $('#toastUndoBtn').addEventListener('click', function () { M.toast('Removed from saved homes', { actionLabel: 'Undo', onAction: function () { M.toast('Back in your saved homes'); } }); });
+
+  /* Skeleton swap (a fake 700ms fetch, started by the button). */
+  $('#skelBtn').addEventListener('click', function () {
+    var sk = $('#skel'), c = $('#skelContent');
+    if (!c.hidden) { c.hidden = true; sk.hidden = false; sk.style.opacity = ''; $('#skelBtn').textContent = 'Load homes'; return; }
+    $('#skelBtn').textContent = 'Loading';
+    setTimeout(function () { M.swap(sk, c); $('#skelBtn').textContent = 'Reset'; }, 700);
+  });
+});
+</script>
+</body>
+</html>

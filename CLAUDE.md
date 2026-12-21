@@ -38,13 +38,17 @@ Every blog post also carries these disclaimers:
 
 Use this NAP exactly, on the site and in every citation: Cory Coleman - Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, (828) 506-6413, coryhelpsyoumove.com. Email: coryhelpsyoumove@gmail.com
 
-Stack: vanilla JS/CSS (no framework), Supabase (auth, database, edge functions), Leaflet maps, Google Fonts Cormorant Garamond (display) and Outfit (body).
+Stack: vanilla JS/CSS (no framework), Supabase (auth, database, edge functions), MapLibre maps, Google Font Jost (one family, weights 300 to 600).
 
-Design tokens: dark `--bg:#0C0B09` `--gold:#C4B08C` `--cream:#F5F0E8`; light `--bg:#F8F6F1` `--gold:#8B7748` `--cream:#1A1815`. Animations use `fadeUp` with `cubic-bezier(0.16, 1, 0.3, 1)`; the grain overlay is an SVG fractalNoise.
+Design kit: `docs/design-kit.md` is the spec (tokens, components, motion rules) and `docs/kit-demo.html` shows every component. Tokens live in `css/kit.css`: dark `--bg:#121410` `--surface:#1A1D18` `--text:#EEEBE0` `--gold:#C4B08C`; light `--bg:#F8F6F1` `--surface:#FFFFFF` `--text:#1A1815` `--gold:#806D3F`. Theme is `data-theme` on `<html>`, saved as `cc-theme`.
+
+Motion: every animation goes through `motion.js` (`window.Motion`). Only transform and opacity animate; the press frame only starts the motion; anything waited on finishes in 300ms or less (sheets 360ms), exits are faster, keyboard actions are instant, hover only under `(hover:hover) and (pointer:fine)`. Measure before shipping with `node scripts/verify-motion.js` (see its header for flags).
 
 ## Where things are
 
-- `index.html`, `app.js`, `styles.css`: homepage, all app logic (overlays, search, compare, chat, town page injection) and all styles (including print and responsive)
+- `index.html`, `app.js`: homepage and all app logic (overlays, search, compare, chat, town page injection)
+- `overlays.js`: every popup and overlay's markup, one template function each, injected before `app.js` on the homepage, town and landing pages
+- `css/*.css`: style partials. `styles.css` is generated from them by `node scripts/build-css.js`; never edit `styles.css` directly
 - `towns/*.html`: town landing pages, hand-edited
 - Root `*.html`: keyword landing pages, about page, events, review flow, 404
 - `blog/*.html`: posts, listed in `blog/index.html`
@@ -95,10 +99,10 @@ A sitemap entry alone does not get a page crawled on this domain. Every page nee
 
 ## Cache buster
 
-Pages load `app.js?v=N` and `styles.css?v=N`, and those files are cached for four hours. After editing either file, bump `?v=` on every page, all to the same number. Check with:
+Pages load `app.js`, `overlays.js`, `motion.js`, `shared.js` and `styles.css`, each with `?v=N`, and those files are cached for four hours. After editing any of them, bump `?v=` on every page, all to the same number. Check with:
 
 ```bash
-grep -rno 'app\.js?v=[0-9]*\|styles\.css?v=[0-9]*' --include=*.html . | awk -F: '{print $3}' | sort | uniq -c
+grep -rnoh '\(app\|overlays\|motion\|shared\)\.js?v=[0-9]*\|styles\.css?v=[0-9]*' --include=*.html . | sed 's/^[0-9]*://' | sort | uniq -c
 ```
 
 To verify a deploy, load the page in a browser with a throwaway query param (`?cb=123`) and check the `<script src>` in the DOM. `curl` bypasses the browser cache, so it can show a fix as live while visitors still get the old file.

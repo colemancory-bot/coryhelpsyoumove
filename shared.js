@@ -1,127 +1,100 @@
 // ═══ THEME TOGGLE (shared across all pages) ═══
+// The key is 'cc-theme' (same as app.js); 'theme' is the old key, still read.
+// Pages that load app.js get app.js's toggleTheme (declared later, so it wins).
+// The header button wraps the call in Motion.theme (View Transition crossfade).
 (function(){
-  // Restore saved theme
-  var saved = localStorage.getItem('theme');
-  if(saved) document.documentElement.setAttribute('data-theme', saved);
+  try {
+    var saved = localStorage.getItem('cc-theme') || localStorage.getItem('theme');
+    if(saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
+  } catch(e){}
 })();
 
 function toggleTheme(){
   var html = document.documentElement;
-  var current = html.getAttribute('data-theme');
-  var next = current === 'dark' ? 'light' : 'dark';
+  var next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
   html.setAttribute('data-theme', next);
-  localStorage.setItem('theme', next);
+  // Browser chrome colour follows the page background token.
+  var tc = document.getElementById('themeColor');
+  if(tc){ var bg = getComputedStyle(html).getPropertyValue('--bg').trim(); if(bg) tc.setAttribute('content', bg); }
+  try { localStorage.setItem('cc-theme', next); localStorage.setItem('theme', next); localStorage.setItem('cc-theme-seen', '1'); } catch(e){}
 }
 
-// ═══ NAV SCROLL ═══
-window.addEventListener('scroll', function(){
-  var nav = document.getElementById('nav');
-  if(nav) nav.classList.toggle('scrolled', window.scrollY > 40);
-});
+// ═══ NAV + MOBILE MENU (pages without app.js) ═══
+// app.js has its own nav scroll (8px) and menu (history entry, scroll lock),
+// so this only runs where app.js is absent: about, home value, blog.
+(function(){
+  var root = (function(){
+    try { var s = document.currentScript && document.currentScript.src; return s ? s.replace(/shared\.js(\?.*)?$/, '') : ''; } catch(e){ return ''; }
+  })();
+  document.addEventListener('DOMContentLoaded', function(){
+    var toggle = document.getElementById('navToggle');
+    var menu = document.getElementById('mobileMenu');
+    // Every page: the toggle's aria-expanded follows the sheet.
+    if(toggle && menu && window.MutationObserver){
+      var sync = function(){ toggle.setAttribute('aria-expanded', menu.classList.contains('open') ? 'true' : 'false'); };
+      sync();
+      new MutationObserver(sync).observe(menu, { attributes: true, attributeFilter: ['class'] });
+    }
+    if(typeof _isTownPage !== 'undefined') return; // app.js is loaded: it handles the rest
 
-// ═══ MOBILE MENU ═══
-// Only wire hamburger if app.js is NOT loaded (app.js has its own handler with pushState support)
-document.addEventListener('DOMContentLoaded', function(){
-  if(typeof _isTownPage !== 'undefined') return; // app.js is loaded — it handles the menu
-  var toggle = document.getElementById('navToggle');
-  var menu = document.getElementById('mobileMenu');
-  if(toggle && menu){
+    // Nav goes solid after 8px of scroll (same threshold as app.js).
+    var nav = document.getElementById('nav'), ticking = false;
+    function onScroll(){
+      if(ticking) return; ticking = true;
+      requestAnimationFrame(function(){ ticking = false; if(nav) nav.classList.toggle('scrolled', window.scrollY > 8); });
+    }
+    if(nav){ onScroll(); window.addEventListener('scroll', onScroll, { passive: true }); }
+
+    // Without app.js there is no account system or chat on the page: hide the
+    // account controls, and send the chat buttons to the homepage, where #chat
+    // opens the chat (app.js _chatOpenFromHash).
+    if(typeof openAcctModal !== 'function'){
+      ['navAcct', 'mobileAcctGuest', 'mobileAcctUser'].forEach(function(id){ var el = document.getElementById(id); if(el) el.hidden = true; });
+    }
+    if(typeof toggleChat !== 'function'){
+      window.toggleChat = function(){ window.location.href = root + 'index.html#chat'; };
+    }
+
+    if(!toggle || !menu) return;
+    var lastFocus = null;
+    function openMenu(){
+      lastFocus = document.activeElement;
+      menu.classList.add('open');
+      document.documentElement.style.overflow = 'hidden';
+      // Focus lands a frame later so the open frame does not pay for a forced
+      // style pass (focus() flushes style and layout).
+      var first = menu.querySelector('a, button');
+      if(first) requestAnimationFrame(function(){ if(menu.classList.contains('open')) first.focus({ preventScroll: true }); });
+    }
     toggle.addEventListener('click', function(){
-      menu.classList.toggle('open');
-      toggle.classList.toggle('active');
+      if(menu.classList.contains('open')) closeMobile(); else openMenu();
     });
-  }
-});
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape' && menu.classList.contains('open')) closeMobile();
+    });
+    window._sharedMenuFocusBack = function(){
+      var t = lastFocus && document.contains(lastFocus) ? lastFocus : toggle;
+      lastFocus = null;
+      if(t && t.focus) t.focus({ preventScroll: true });
+    };
+  });
+})();
 
+// The sheet slides down and the scrim fades (chrome.css). motion.js lets a
+// finger drag it down and calls closeMobile when it lets go past the line.
 function closeMobile(){
   var menu = document.getElementById('mobileMenu');
-  var toggle = document.getElementById('navToggle');
-  if(menu) menu.classList.remove('open');
-  if(toggle) toggle.classList.remove('active');
+  if(!menu || !menu.classList.contains('open')) return;
+  menu.classList.remove('open');
+  document.documentElement.style.overflow = '';
+  if(window._sharedMenuFocusBack) window._sharedMenuFocusBack();
 }
 
-// ═══ PRICE RANGE SLIDER (shared for town pages) ═══
-var PS_MAX=2000000,PS_STEP=25000;
-function fmtP(v){if(v<=0)return'$0';if(v>=PS_MAX)return'$2M+';if(v>=1000000)return'$'+(v/1000000).toFixed(v%1000000?1:0)+'M';return'$'+(v/1000)+'K'}
-
-function initSlider(id){
-  var wrap=document.getElementById('ps-'+id);
-  if(!wrap||wrap._init)return;wrap._init=true;
-  var track=document.getElementById('pst-'+id);
-  var fill=document.getElementById('psf-'+id);
-  var tA=document.getElementById('psa-'+id);
-  var tB=document.getElementById('psb-'+id);
-  var disp=document.getElementById('psd-'+id);
-  var hidden=document.getElementById((id==='hero'||id==='hero-m')?'hsPrice':'tps-price-'+id);
-  if(!track||!tA||!tB)return;
-  var vals=[0,0],moved=[false,false];
-
-  function pctOf(v){return(v/PS_MAX)*100}
-  function valAt(pct){return Math.round((pct*PS_MAX)/PS_STEP)*PS_STEP}
-
-  function render(){
-    var a=vals[0],b=vals[1],lo=Math.min(a,b),hi=Math.max(a,b);
-    tA.style.left=pctOf(a)+'%';
-    tB.style.left=pctOf(b)+'%';
-    fill.style.left=pctOf(lo)+'%';
-    fill.style.width=(pctOf(hi)-pctOf(lo))+'%';
-    tA.classList.toggle('idle',!moved[0]);
-    tB.classList.toggle('idle',!moved[1]);
-    var anyMoved=moved[0]||moved[1];
-    if(!anyMoved){disp.textContent='';if(hidden)hidden.value='';return}
-    if(lo===0&&hi===0){disp.textContent='';if(hidden)hidden.value='';return}
-    if(lo===0&&hi>0){disp.textContent='Up to '+fmtP(hi);if(hidden)hidden.value='0-'+hi}
-    else if(lo>0&&lo===hi){disp.textContent=fmtP(lo)+'+';if(hidden)hidden.value=lo+'-'+PS_MAX}
-    else if(lo>0){disp.textContent=fmtP(lo)+' — '+fmtP(hi);if(hidden)hidden.value=lo+'-'+hi}
-  }
-
-  function startDrag(idx,e){
-    e.preventDefault();e.stopPropagation();
-    var thumb=idx===0?tA:tB;
-    thumb.classList.add('active');moved[idx]=true;
-    function onMove(ev){
-      ev.preventDefault();
-      var rect=track.getBoundingClientRect();
-      var cx=ev.touches?ev.touches[0].clientX:ev.clientX;
-      var pct=Math.max(0,Math.min(1,(cx-rect.left)/rect.width));
-      vals[idx]=valAt(pct);
-      render();
-    }
-    function onUp(){
-      thumb.classList.remove('active');
-      document.removeEventListener('mousemove',onMove);
-      document.removeEventListener('mouseup',onUp);
-      document.removeEventListener('touchmove',onMove);
-      document.removeEventListener('touchend',onUp);
-    }
-    document.addEventListener('mousemove',onMove);
-    document.addEventListener('mouseup',onUp);
-    document.addEventListener('touchmove',onMove,{passive:false});
-    document.addEventListener('touchend',onUp);
-  }
-
-  tA.addEventListener('mousedown',function(e){startDrag(0,e)});
-  tA.addEventListener('touchstart',function(e){startDrag(0,e)},{passive:false});
-  tB.addEventListener('mousedown',function(e){startDrag(1,e)});
-  tB.addEventListener('touchstart',function(e){startDrag(1,e)},{passive:false});
-
-  track.addEventListener('mousedown',function(e){
-    if(e.target.classList.contains('ps-thumb'))return;
-    var rect=track.getBoundingClientRect();
-    var pct=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-    var v=valAt(pct);
-    if(!moved[0]){vals[0]=v;moved[0]=true;startDrag(0,e)}
-    else if(!moved[1]){vals[1]=v;moved[1]=true;startDrag(1,e)}
-    else{var d0=Math.abs(vals[0]-v),d1=Math.abs(vals[1]-v);if(d0<=d1){vals[0]=v;startDrag(0,e)}else{vals[1]=v;startDrag(1,e)}}
-    render();
-  });
-
-  wrap._reset=function(){vals=[0,0];moved=[false,false];render()};
-  render();
-}
-
-// Auto-init any sliders found on the page
+// ═══ PRICE RANGE SLIDERS ═══
+// The slider engine lives in app.js (initSlider). Every page with a slider
+// loads app.js; this starts any slider in the page once the DOM is ready.
 document.addEventListener('DOMContentLoaded', function(){
+  if(typeof initSlider !== 'function') return;
   var wraps = document.querySelectorAll('.ps-wrap[id]');
   wraps.forEach(function(el){
     var id = el.id.replace('ps-','');
