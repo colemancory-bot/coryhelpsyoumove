@@ -70,6 +70,21 @@ test("app.js: MLS_GRID._mediaUrl returns local_url or nothing", () => {
   assert.ok(!/media_url/.test(src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")));
 });
 
+test("app.js: saved viewing-history photos show only when on our R2 host", () => {
+  const start = APP.indexOf("\n  _ownPhoto: function(");
+  assert.ok(start > -1, "MLS_GRID._ownPhoto not found");
+  const own = new Function("MLS_GRID", "return " + APP.slice(APP.indexOf("function(", start), APP.indexOf("\n  },", start) + 4));
+  const grid = { R2_PUBLIC_BASE: "https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/" };
+  const f = own(grid);
+  assert.equal(f("https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/listings/45135/0.jpg"),
+    "https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/listings/45135/0.jpg");
+  assert.equal(f("https://dvvjkgh94f2v6.cloudfront.net/660b4bcb/26047497/83dcefb7.jpeg"), "");
+  assert.equal(f(null), "");
+  const hist = APP.slice(APP.indexOf("async function loadViewingHistoryUI("), APP.indexOf("async function loadViewingHistoryUI(") + 3000);
+  assert.match(hist, /var dPhoto = MLS_GRID\._ownPhoto\(d\.photo\);/);
+  assert.ok(!/esc\(d\.photo\)/.test(hist) && !/photo:d\.photo/.test(hist), "history renders the raw saved photo");
+});
+
 test("app.js: the deep link asks for order 0 and 1 (CSAR's first photo is order 1)", () => {
   const i = APP.indexOf("_sb.from('mls_media').select('local_url, \"order\"').eq('listing_key', mapped.listingKey)");
   assert.ok(i > -1, "deep link photo query not found");

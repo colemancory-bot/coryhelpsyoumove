@@ -1142,6 +1142,13 @@ var MLS_GRID = {
   _mediaUrl: function(m) {
     return (m && m.local_url) || '';
   },
+  // For photo URLs saved elsewhere (viewing_history.property_data snapshots
+  // written before 20261222000030 can hold a CSAR CDN link): the URL if it is
+  // on our R2 host, else ''. Every mls_media.local_url is on this host.
+  R2_PUBLIC_BASE: 'https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/',
+  _ownPhoto: function(u) {
+    return (typeof u === 'string' && u.indexOf(MLS_GRID.R2_PUBLIC_BASE) === 0) ? u : '';
+  },
   // Lazy photo hydration for a single town overlay. init() no longer
   // bulk-fetches all 43k primary photo rows on cold load, so when the user
   // opens an SPA-style town overlay we fetch just that town's top-N photos
@@ -12702,7 +12709,8 @@ async function loadViewingHistoryUI() {
       var card = document.createElement('button');
       card.type = 'button';
       card.className = 'suggestion-mini';
-      var media = d.photo ? '<img class="suggestion-mini-img" src="' + esc(d.photo) + '" alt="" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
+      var dPhoto = MLS_GRID._ownPhoto(d.photo);
+      var media = dPhoto ? '<img class="suggestion-mini-img" src="' + esc(dPhoto) + '" alt="" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
       card.innerHTML = media + '<span class="suggestion-mini-info"><span class="suggestion-mini-price">$' + (d.price||0).toLocaleString() + '</span><span class="suggestion-mini-addr">' + esc(d.address||'') + ', ' + esc(d.city||'') + '</span></span>';
       card.onclick = function() {
         closeAcctModal();
@@ -12714,7 +12722,7 @@ async function loadViewingHistoryUI() {
             price:d.price||0, address:d.address, type:d.type||'Single Family',
             beds:d.beds||0, baths:d.baths||0, sqft:d.sqft||0, lot:d.lot||'',
             restrictions:d.restrictions||'unknown', status:d.status||'Active',
-            photo:d.photo||null, photos:d.photos||[], description:d.description||'',
+            photo:dPhoto||null, photos:(d.photos||[]).map(MLS_GRID._ownPhoto).filter(Boolean), description:d.description||'',
             mlsId:d.mlsId||'', listingKey:d.listingKey||'',
             listAgent:d.listAgent||'', listOffice:d.listOffice||'', listOfficePhone:d.listOfficePhone||'',
             attributionContact:d.attributionContact||''
