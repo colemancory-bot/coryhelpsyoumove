@@ -2,13 +2,16 @@
 // Handles initial import and incremental sync for all 4 resource types:
 // Property, Member, Office, OpenHouse
 //
-// Deploy: supabase functions deploy mls-sync
+// Deploy: supabase functions deploy mls-sync --no-verify-jwt
 // Invoke: POST /functions/v1/mls-sync { "action": "sync" | "initial-import", "resource": "Property", "limit": 500 }
-// Schedule: Set up a cron via pg_cron or external scheduler every 15 minutes
+// Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
+//         else 401. See ../_shared/cron-auth.ts.
+// Schedule: pg_cron (mls-grid-* jobs)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
 import { deriveRestrictions } from "../_shared/restrictions.ts";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const MLS_GRID_API = "https://api.mlsgrid.com/v2";
@@ -21,6 +24,13 @@ const R2_PUBLIC_URL = Deno.env.get("R2_PUBLIC_URL") || "";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// See ../_shared/cron-auth.ts for why.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
+});
 
 // MLS Grid rate limits — official guidance from Best Practices Guide §9:
 // "DO NOT send more than 2 requests per second." Both warning emails we got
@@ -984,6 +994,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "POST only" }), { status: 405 });
   }
+
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
 
   if (!MLS_GRID_TOKEN || !ORIGINATING_SYSTEM_NAME) {
     return new Response(
