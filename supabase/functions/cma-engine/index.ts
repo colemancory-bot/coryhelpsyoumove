@@ -24,6 +24,12 @@ import {
   roleFromProfiles,
   userIdFromSupabase,
 } from "../_shared/admin-auth.ts";
+import {
+  canopyLookupRow,
+  lookupDisplayAddress,
+  mlsGridListingId,
+  navicaLookupRow,
+} from "../_shared/lookup-listing.ts";
 
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -1354,10 +1360,13 @@ Deno.serve(async (req: Request) => {
         // MLS Grid only supports filtering on: OriginatingSystemName, ModificationTimestamp,
         // StandardStatus, PropertyType, ListingId, MlgCanView, ListOfficeMlsId.
         // StreetName/StreetNumber/City are NOT filterable. Address search must use Navica or local DB.
-        if (searchId) {
+        const mlsLocalPrefix = Deno.env.get("MLS_LOCAL_PREFIX") || "";
+        const prefixedId = searchId ? mlsGridListingId(searchId, mlsLocalPrefix) : null;
+        if (searchId && !prefixedId) {
+          errors.push("MLS Grid: a listing ID is letters and digits only");
+        }
+        if (prefixedId) {
         try {
-          const mlsLocalPrefix = Deno.env.get("MLS_LOCAL_PREFIX") || "";
-          const prefixedId = mlsLocalPrefix ? `${mlsLocalPrefix}${searchId}` : searchId;
           const filter = `OriginatingSystemName eq '${mlsGridSystem}' and ListingId eq '${prefixedId}'`;
           console.log("[lookup] MLS Grid filter:", filter);
           const url = `https://api.mlsgrid.com/v2/Property?$filter=${filter}&$expand=Media&$top=5`;
@@ -1398,70 +1407,31 @@ Deno.serve(async (req: Request) => {
               ? r.ListingId.slice(mlsLocalPrefix.length)
               : (r.ListingId || "");
 
-              const fullAddr = `${r.StreetNumber || ""} ${r.StreetName || ""} ${r.StreetSuffix || ""}`.trim();
+              // Same IDX gates and address masking as mls-sync, never public,
+              // insert only (see _shared/lookup-listing.ts). null means MLS
+              // Grid marks the record MlgCanView = false: not ours to keep.
+              const listing = canopyLookupRow(r, { listingId, originatingSystem: mlsGridSystem });
+              if (!listing) {
+                errors.push(`MLS Grid: ${listingId || listingKey} is not viewable (MlgCanView false)`);
+                continue;
+              }
+              const fullAddr = lookupDisplayAddress(listing);
 
-              const listing = {
-                listing_id: listingId,
-                listing_key: listingKey,
-                originating_system_name: mlsGridSystem,
-                modification_timestamp: r.ModificationTimestamp || "",
-                standard_status: r.StandardStatus || "Closed",
-                mlg_can_view: r.MlgCanView !== false,
-                feed_type: "IDX",
-                // Note: full_address is a GENERATED column, do NOT include it
-                list_price: r.ListPrice || null,
-                close_price: r.ClosePrice || null,
-                original_list_price: r.OriginalListPrice || null,
-                street_number: r.StreetNumber || "",
-                street_name: r.StreetName || "",
-                street_suffix: r.StreetSuffix || "",
-                unit_number: r.UnitNumber || "",
-                city: r.City || "",
-                state_or_province: r.StateOrProvince || "NC",
-                postal_code: r.PostalCode || "",
-                county_or_parish: r.CountyOrParish || "",
-                property_type: r.PropertyType || "",
-                property_sub_type: r.PropertySubType || "",
-                bedrooms_total: r.BedroomsTotal || 0,
-                bathrooms_total_integer: r.BathroomsTotalInteger || 0,
-                bathrooms_half: r.BathroomsHalf || 0,
-                living_area: r.LivingArea || null,
-                living_area_units: r.LivingAreaUnits || "Square Feet",
-                lot_size_acres: r.LotSizeAcres || null,
-                lot_size_square_feet: r.LotSizeSquareFeet || null,
-                year_built: r.YearBuilt || null,
-                stories: r.Stories || null,
-                garage_spaces: r.GarageSpaces || 0,
-                parking_total: r.ParkingTotal || 0,
-                public_remarks: r.PublicRemarks || "",
-                list_agent_full_name: r.ListAgentFullName || "",
-                list_office_name: r.ListOfficeName || "",
-                buyer_agent_full_name: r.BuyerAgentFullName || "",
-                buyer_office_name: r.BuyerOfficeName || "",
-                list_date: r.ListingContractDate || null,
-                close_date: r.CloseDate || null,
-                days_on_market: r.DaysOnMarket || 0,
-                latitude: r.Latitude || null,
-                longitude: r.Longitude || null,
-                tax_annual_amount: r.TaxAnnualAmount || null,
-                tax_year: r.TaxYear || null,
-                heating: r.Heating || [],
-                cooling: r.Cooling || [],
-                view: r.View || [],
-                waterfront_features: r.WaterfrontFeatures || [],
-                water_source: r.WaterSource || [],
-                sewer: r.Sewer || [],
-                zoning: r.Zoning || "",
-                raw_data: r,
-                updated_at: new Date().toISOString(),
-              };
+              // Insert if new. A row a sync already wrote is left alone.
+              const { data: inserted, error: insertErr } = await sb
+                .from("mls_listings")
+                .upsert(listing, { onConflict: "listing_key", ignoreDuplicates: true })
+                .select("listing_key");
+              if (insertErr) {
+                console.error("[lookup] MLS Grid insert error:", insertErr.message, insertErr.details);
+                errors.push(`DB save: ${insertErr.message}`);
+              }
+              const isNewRow = (inserted || []).length > 0;
 
-              // Upsert to DB so it's available for future queries
-              await sb.from("mls_listings").upsert(listing, { onConflict: "listing_key" });
-
-              // Store media too
+              // Store media only with a new row. A synced row's mls_media
+              // holds its R2 photos; replacing them would blank the site.
               const media = r.Media || [];
-              if (media.length > 0) {
+              if (isNewRow && media.length > 0) {
                 await sb.from("mls_media").delete().eq("listing_key", listingKey);
                 const mediaRows = media.map((m: any, i: number) => ({
                   listing_key: listingKey,
@@ -1594,68 +1564,18 @@ Deno.serve(async (req: Request) => {
               // Check if already found via MLS Grid (avoid duplicates)
               if (results.some((res: any) => res.listing_id === listingId)) continue;
 
-              const navFullAddr = `${r.StreetNumber || ""} ${r.StreetName || ""} ${r.StreetSuffix || ""}`.trim();
+              // Same IDX gates and address masking as navica-sync, never
+              // public, insert only (see _shared/lookup-listing.ts).
+              const listing = navicaLookupRow(r);
+              const navFullAddr = lookupDisplayAddress(listing);
 
-              const listing = {
-                listing_id: listingId,
-                listing_key: listingKey,
-                originating_system_name: r.OriginatingSystemName || "CSAR",
-                modification_timestamp: r.APIModificationTimestamp || r.ModificationTimestamp || "",
-                standard_status: r.StandardStatus || "Closed",
-                mlg_can_view: true,
-                feed_type: "IDX",
-                // Note: full_address is a GENERATED column, do NOT include it
-                list_price: r.ListPrice || null,
-                close_price: r.ClosePrice || null,
-                original_list_price: r.OriginalListPrice || null,
-                street_number: r.StreetNumber || "",
-                street_name: r.StreetName || "",
-                street_suffix: r.StreetSuffix || "",
-                unit_number: r.UnitNumber || "",
-                city: r.City || "",
-                state_or_province: r.StateOrProvince || "NC",
-                postal_code: r.PostalCode || "",
-                county_or_parish: r.CountyOrParish || "",
-                property_type: r.PropertyType || "",
-                property_sub_type: r.PropertySubType || "",
-                bedrooms_total: r.BedroomsTotal || 0,
-                bathrooms_total_integer: r.BathroomsTotalInteger || 0,
-                bathrooms_half: r.BathroomsHalf || 0,
-                living_area: r.LivingArea || null,
-                living_area_units: r.LivingAreaUnits || "Square Feet",
-                lot_size_acres: r.LotSizeAcres || null,
-                lot_size_square_feet: r.LotSizeSquareFeet || null,
-                year_built: r.YearBuilt || null,
-                stories: r.Stories || null,
-                garage_spaces: r.GarageSpaces || 0,
-                parking_total: r.ParkingTotal || 0,
-                public_remarks: r.PublicRemarks || "",
-                list_agent_full_name: r.ListAgentFullName || "",
-                list_office_name: r.ListOfficeName || "",
-                buyer_agent_full_name: r.BuyerAgentFullName || "",
-                buyer_office_name: r.BuyerOfficeName || "",
-                list_date: r.ListingContractDate || null,
-                close_date: r.CloseDate || null,
-                days_on_market: r.DaysOnMarket || 0,
-                latitude: r.Latitude || null,
-                longitude: r.Longitude || null,
-                tax_annual_amount: r.TaxAnnualAmount || null,
-                tax_year: r.TaxYear || null,
-                heating: r.Heating || [],
-                cooling: r.Cooling || [],
-                view: r.View || [],
-                waterfront_features: r.WaterfrontFeatures || [],
-                water_source: r.WaterSource || [],
-                sewer: r.Sewer || [],
-                zoning: r.Zoning || "",
-                raw_data: r,
-                updated_at: new Date().toISOString(),
-              };
-
-              const { error: upsertErr } = await sb.from("mls_listings").upsert(listing, { onConflict: "listing_key" });
-              if (upsertErr) {
-                console.error("[lookup] Navica upsert error:", upsertErr.message, upsertErr.details);
-                errors.push(`DB save: ${upsertErr.message}`);
+              // Insert if new. A row navica-sync already wrote is left alone.
+              const { error: insertErr } = await sb
+                .from("mls_listings")
+                .upsert(listing, { onConflict: "listing_key", ignoreDuplicates: true });
+              if (insertErr) {
+                console.error("[lookup] Navica insert error:", insertErr.message, insertErr.details);
+                errors.push(`DB save: ${insertErr.message}`);
               }
 
             results.push({
