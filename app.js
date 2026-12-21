@@ -1178,28 +1178,57 @@ var MLS_GRID = {
       })
       .catch(function(err){ _warn('[MLS Grid] hydrateTownPhotos(' + townSlug + ') failed:', err.message || err); });
   },
-  // Paginated fetch helper — Supabase caps at 1000 rows per request
-  _fetchAll: function(table, selectCols, filters, orderCol) {
+  // Paginated fetch helper — Supabase caps at 1000 rows per request.
+  // keyset (needs orderCol, which must be unique): each page asks for rows
+  // after the last one seen (orderCol > last, ascending, limit 1000), so an
+  // index in orderCol order reads one page's worth of entries instead of
+  // every row before the OFFSET. Without it, offset paging via .range()
+  // (mls_media keeps that: several rows share one listing_key).
+  _fetchAll: function(table, selectCols, filters, orderCol, keyset) {
     var PAGE = 1000;
     var allRows = [];
-    function fetchPage(offset) {
+    var useKeyset = !!(keyset && orderCol);
+    function isTimeout(err) {
+      return !!err && (err.code === '57014' || /statement timeout/i.test(err.message || ''));
+    }
+    function fetchPage(offset, lastKey, retried) {
       var q = _sb.from(table).select(selectCols);
       // Apply filters
       if(filters) {
         filters.forEach(function(f) { q = q[f.method].apply(q, f.args); });
       }
-      // Deterministic ordering required for stable .range() pagination
-      if(orderCol) q = q.order(orderCol);
-      q = q.range(offset, offset + PAGE - 1);
+      if(useKeyset) {
+        if(lastKey !== undefined && lastKey !== null) q = q.gt(orderCol, lastKey);
+        q = q.order(orderCol, { ascending: true }).limit(PAGE);
+      } else {
+        // Deterministic ordering required for stable .range() pagination
+        if(orderCol) q = q.order(orderCol);
+        q = q.range(offset, offset + PAGE - 1);
+      }
       return q.then(function(res) {
-        if(res.error) throw new Error(res.error.message);
+        if(res.error) {
+          // A page can cross anon's 3s statement_timeout (57014) when the
+          // database is cold. Retry that page once after a short pause; a
+          // second timeout, or any other error, fails the load as before.
+          if(!retried && isTimeout(res.error)) {
+            _warn('[MLS Grid] ' + table + ' page timed out, retrying once');
+            return new Promise(function(resolve) { setTimeout(resolve, 400); }).then(function() {
+              return fetchPage(offset, lastKey, true);
+            });
+          }
+          throw new Error(res.error.message);
+        }
         var rows = res.data || [];
         allRows = allRows.concat(rows);
-        if(rows.length === PAGE) return fetchPage(offset + PAGE); // more pages
+        if(rows.length === PAGE) { // more pages
+          return useKeyset
+            ? fetchPage(0, rows[rows.length - 1][orderCol])
+            : fetchPage(offset + PAGE);
+        }
         return allRows;
       });
     }
-    return fetchPage(0);
+    return fetchPage(0, null);
   },
   // Lazy entrypoint to init(). Returns the existing init promise if one is
   // in flight or already resolved; fires init() otherwise. Lets callers that
@@ -1244,29 +1273,49 @@ var MLS_GRID = {
     // Dedup is server-side — we only load rows where is_winner=true. A
     // parallel sibling query picks up loser rows so the mlsSources
     // attribution block still works for properties carried by both MLSes.
+    //
+    // Both mls_listings reads page by keyset on listing_key (unique), so each
+    // page is an index-only scan of a covering partial index from migration
+    // 20261221000050 (idx_mls_listings_bulk_winners / _bulk_siblings).
+    // Keep each select inside its index: the filters must match the index
+    // predicate, and every column selected must be in the index. The winners
+    // index is at Postgres's 32-column maximum, so a column added here means
+    // one taken out of the index; a column the index lacks brings back the
+    // heap reads and the 3s statement timeouts. public_remarks (too long to
+    // index) loads per listing when its page opens (_lvHoaFetch);
+    // lot_size_square_feet is left out because both syncs fold it into
+    // lot_size_acres.
     var _needsBulkMedia = (typeof _isTownPage !== 'undefined') && _isTownPage;
     var listingsPromise = MLS_GRID._fetchAll('mls_listings',
       'listing_id,listing_key,address_group_key,list_price,full_address,city,property_type,property_sub_type,' +
-      'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,' +
+      'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,' +
       'standard_status,association_fee,association_fee_frequency,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
-      'public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date', [
+      'list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date', [
       { method: 'eq', args: ['mlg_can_view', true] },
       { method: 'eq', args: ['is_winner', true] },
       { method: 'in', args: ['standard_status', ['Active','Active Under Contract','Pending']] },
       { method: 'neq', args: ['property_type', 'Residential Lease'] },
+      // Not in the index predicate; property_type is in the index, so this is
+      // checked on the index tuple (no heap read).
       { method: 'neq', args: ['property_type', 'Commercial Lease'] }
-    ], 'listing_key');
+    ], 'listing_key', true);
+    // mls_media stays on offset paging: several rows share one listing_key.
     var mediaPromise = _needsBulkMedia
       ? MLS_GRID._fetchAll('mls_media', 'listing_key, local_url, media_url, "order"', [
           { method: 'in', args: ['"order"', [0, 1]] }
-        ], 'listing_key')
+        ], 'listing_key').catch(function(err) {
+          // Photos are not worth failing the whole load: cards keep any photo
+          // they already have and the rest fill in later (hydrateTownPhotos).
+          _warn('[MLS Grid] bulk media load failed, continuing without it:', err.message || err);
+          return [];
+        })
       : Promise.resolve([]);
     // Loser rows — tiny projection for mlsSources attribution only.
     var siblingsPromise = MLS_GRID._fetchAll('mls_listings',
       'listing_key,address_group_key,listing_id,originating_system_name,attribution_contact', [
       { method: 'eq', args: ['mlg_can_view', true] },
       { method: 'eq', args: ['is_winner', false] }
-    ], 'listing_key');
+    ], 'listing_key', true);
 
     return Promise.all([listingsPromise, mediaPromise, siblingsPromise]).then(function(results) {
         var listingRows = results[0];
@@ -1457,6 +1506,11 @@ var MLS_GRID = {
         .select('modification_timestamp')
         .eq('mlg_can_view', true)
         .eq('is_winner', true)
+        // Same four gates as init(), so the probe reads the small
+        // idx_mls_listings_bulk_fresh index (migration 20261221000050)
+        // instead of walking every row of idx_mls_listings_mod.
+        .in('standard_status', ['Active', 'Active Under Contract', 'Pending'])
+        .neq('property_type', 'Residential Lease')
         .gt('modification_timestamp', MLS_GRID._latestMod)
         .order('modification_timestamp', { ascending: false })
         .limit(1)
@@ -3913,7 +3967,7 @@ var _lv = {
   seq: 0, l: null, town: '', photos: [], idx: 0, ready: null, landed: null, settled: null, closing: false,
   instant: false, swapped: false, ret: null, viewer: null, io: null, stripIo: null, mapIo: null,
   themeMo: null, map: null, similar: [], down: 0.2, term: 30, jumpLock: 0, hoaWait: false,
-  moreWait: false, hoaCache: {}, extraWait: false, extraCache: {}, wired: false
+  moreWait: false, descWait: false, hoaCache: {}, extraWait: false, extraCache: {}, wired: false
 };
 var _lvMqWide = window.matchMedia ? window.matchMedia('(min-width: 768px)') : null;
 var _lvMqFine = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
@@ -4221,22 +4275,25 @@ function _lvBuildTop(l, town, seq){
   if(stats) stats.innerHTML = _lvStatsHtml(l);
   // Restrictions and HOA: card rows can lack the fee or its period. One small
   // select fills them, plus the MLS facts the cards never carry (county,
-  // taxes, heating, water...: l.mlsMore); skeletons hold just those values
-  // meanwhile.
+  // taxes, heating, water...: l.mlsMore) and the MLS description, which the
+  // bulk load leaves out (public_remarks: l.description); skeletons hold
+  // just those values meanwhile.
   if(_lv.hoaCache.hasOwnProperty(l.listingKey)){
     if(_lvNeedsHoa(l)) _lvHoaApply(l, _lv.hoaCache[l.listingKey]);
     if(_lvNeedsMore(l)) _lvMoreApply(l, _lv.hoaCache[l.listingKey]);
+    if(_lvNeedsDesc(l)) _lvDescApply(l, _lv.hoaCache[l.listingKey]);
   }
   // The extra MLS facts (road, short-term rentals, restrictions on record,
   // site, directions: l.mlsExtra) come from the listing_more_facts RPC, in
   // parallel with that select (_lvExtraFetch), cached per listing key.
   if(!l.mlsExtra && _lv.extraCache.hasOwnProperty(l.listingKey)){ l.mlsExtra = _mlsExtra(_lv.extraCache[l.listingKey]); l._extraChecked = true; }
-  var needHoa = _lvNeedsHoa(l), needMore = _lvNeedsMore(l), needExtra = _lvNeedsExtra(l);
+  var needHoa = _lvNeedsHoa(l), needMore = _lvNeedsMore(l), needDesc = _lvNeedsDesc(l), needExtra = _lvNeedsExtra(l);
   _lv.hoaWait = needHoa;
   _lv.moreWait = needMore;
+  _lv.descWait = needDesc;
   _lv.extraWait = needExtra;
   _lvFillGated(l);
-  if(needHoa || needMore) _lvHoaFetch(l, seq);
+  if(needHoa || needMore || needDesc) _lvHoaFetch(l, seq);
   if(needExtra) _lvExtraFetch(l, seq);
   _lvDesc(l);
   _lvGuest();
@@ -4406,6 +4463,20 @@ function _lvMoreApply(l, row){
     // comma list such as "Cabin,Residential") as the home style or lot type.
     zip: one(r.postal_code), subTypes: _mlsVals(String(r.property_sub_type || '').split(','))
   };
+}
+// The MLS description (public_remarks), read in the same select: the bulk
+// load (MLS_GRID.init) leaves it out so its pages stay inside a covering
+// index (migration 20261221000050). Checked once per listing; a failed or
+// empty answer leaves the description empty (the listing page then says the
+// MLS entry has none). Never stock text.
+function _lvNeedsDesc(l){
+  return !!(l && l.listingKey && typeof _sb !== 'undefined' && _sb && !l._descChecked &&
+    !String(l.description || '').trim());
+}
+function _lvDescApply(l, row){
+  l._descChecked = true;
+  var r = row && row.public_remarks;
+  if(r && !String(l.description || '').trim()) l.description = String(r);
 }
 // l.mlsMore as display strings; '' when the MLS has nothing to say.
 function _mlsFacts(l){
@@ -4738,19 +4809,27 @@ function _lvHoaFetch(l, seq){
     if(ok) _lv.hoaCache[key] = row;
     if(_lvNeedsHoa(l)) _lvHoaApply(l, row);
     if(ok) _lvMoreApply(l, row); else l._moreChecked = true; // failed: the extra facts are left out
+    if(_lvNeedsDesc(l)) _lvDescApply(l, ok ? row : null); // failed: no description, not asked again
     if(l._rowWait === wait) l._rowWait = null;
     done();
     if(seq !== _lv.seq) return;
-    var waited = _lv.hoaWait, waitedMore = _lv.moreWait;
+    var waited = _lv.hoaWait, waitedMore = _lv.moreWait, waitedDesc = _lv.descWait;
     _lv.hoaWait = false;
     _lv.moreWait = false;
+    _lv.descWait = false;
     _lvFillGated(l);
     var t = _lvEl('propTerms'), fe = _lvEl('propFeatures');
     if(waited && t && window.Motion) Motion.swap(null, t);
     if(waitedMore) _lvFadeIn(fe);
+    if(waitedDesc){
+      _lvDesc(l);
+      _lvFadeIn(_lvEl('propDesc1'));
+      var d2 = _lvEl('propDesc2');
+      if(d2 && d2.textContent) _lvFadeIn(d2);
+    }
   };
   try {
-    _sb.from('mls_listings').select('restrictions,association_fee,association_fee_frequency,' + _MLS_MORE_COLS)
+    _sb.from('mls_listings').select('restrictions,association_fee,association_fee_frequency,public_remarks,' + _MLS_MORE_COLS)
       .eq('listing_key', key).eq('mlg_can_view', true).maybeSingle()
       .then(function(r){ finish(r && r.data ? r.data : null, !!r && !r.error); }, function(){ finish(null, false); });
   } catch(e){ finish(null, false); }
@@ -4894,6 +4973,17 @@ function _lvDesc(l){
   var d1 = _lvEl('propDesc1'), d2 = _lvEl('propDesc2');
   if(!d1 || !d2) return;
   var desc = String(l.description || '').replace(/\s+/g, ' ').trim();
+  // The remarks are still on their way (_lvHoaFetch): three skeleton lines
+  // (the kit's .skeleton-text column, so they have a size inside the <p>).
+  if(!desc && _lv.descWait){
+    d1.classList.remove('is-missing');
+    d1.setAttribute('aria-busy', 'true');
+    d1.innerHTML = '<span class="skeleton-text" aria-hidden="true"><span class="skeleton skeleton-line"></span>' +
+      '<span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line" style="width:60%"></span></span>';
+    d2.textContent = '';
+    return;
+  }
+  d1.removeAttribute('aria-busy');
   d1.classList.toggle('is-missing', !desc);
   if(!desc){ d1.textContent = 'The MLS entry has no description.'; d2.textContent = ''; return; }
   // Long remarks read better as two paragraphs, split at a sentence near the middle.
@@ -14322,13 +14412,14 @@ function _printPropertySheet(mode) {
     var c = l.listingKey && _agentPrintCache[l.listingKey];
     if(!c || c.then) waits.push(_prefetchAgentPrint(l).then(function() { _fillAgentSection(l); }, function() {}));
   }
-  // The MLS facts (band, features, listing facts, price history) come with
+  // The MLS facts (band, features, listing facts, price history) and the
+  // description (public_remarks, which the bulk load leaves out) come with
   // the listing view's HOA select (_lvHoaFetch). A print that starts first
   // waits for them and fills again; if the select fails or outlasts the 2.5s
   // cap, the sheet prints without them (and a late answer leaves the printed
   // sheet alone).
   var n0 = _pPrintN;
-  if(!l.mlsMore && !l._rowWait && _lvNeedsMore(l)) _lvHoaFetch(l, -1);
+  if(!l._rowWait && (_lvNeedsMore(l) || _lvNeedsDesc(l))) _lvHoaFetch(l, -1);
   if(l._rowWait) {
     waits.push(l._rowWait.then(function() {
       if(_pPrintN === n0) _fillPropertySheet(l, window._currentTownName, {mode: mode, gated: false});
