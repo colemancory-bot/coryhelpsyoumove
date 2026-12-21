@@ -303,6 +303,29 @@ function addressSlug(streetNumber: string, streetName: string, streetSuffix: str
   return parts || "property";
 }
 
+// Address part of R2 photo file names. local_url is public, so an address
+// the seller opted out of showing (Rule 7) gives just city and state.
+function photoSlug(record: any): string {
+  const showAddress = record.InternetAddressDisplayYN !== false;
+  return addressSlug(
+    showAddress ? (record.StreetNumber || "") : "",
+    showAddress ? (record.StreetName || "") : "",
+    showAddress ? (record.StreetSuffix || "") : "",
+    record.City || "",
+    record.StateOrProvince || "",
+  );
+}
+
+// R2 object key for one listing photo:
+//   listings/CAR4363291/14-winter-woods-drive-asheville-nc-photo-1.jpg
+// One folder per listing. Folders used to be named after the address, so
+// condo units, lots on numberless roads and dual listings at one address
+// overwrote each other's photos; deleteR2Folder(listingId) also only ever
+// matched the listing-id folders. The address stays in the file name.
+function photoObjectKey(listingId: string, slug: string, index: number, ext: string): string {
+  return `listings/${listingId}/${slug || "property"}-photo-${index + 1}.${ext}`;
+}
+
 async function uploadMediaToR2(
   mediaUrl: string,
   listingId: string,
@@ -336,11 +359,7 @@ async function uploadMediaToR2(
     }
     const contentType = resp.headers.get("content-type") || "image/jpeg";
     const ext = contentType.includes("png") ? "png" : "jpg";
-    // SEO-friendly path: listings/14-winter-woods-drive-asheville-nc/photo-1.jpg
-    // Falls back to listings/CAR4363291/0.jpg if no slug
-    const folder = slug || listingId;
-    const fileName = slug ? `photo-${order + 1}` : String(order);
-    const key = `listings/${folder}/${fileName}.${ext}`;
+    const key = photoObjectKey(listingId, slug || "", order, ext);
     const uploadResp = await fetch(`${R2_WORKER_URL}/${key}`, {
       method: "PUT",
       headers: {
@@ -593,13 +612,11 @@ async function syncProperties(
       // See supabase/functions/_shared/dedup.ts. The trigger on mls_listings
       // uses these to elect exactly one winner per physical address across
       // CSAR and Canopy feeds. Only winners get R2 media storage.
+      // Built from the row as stored (address already masked under Rule 7):
+      // the key is publicly readable, and the raw-feed version exposed the
+      // street of opted-out listings.
       const mediaCountForScore = Array.isArray(record.Media) ? record.Media.length : 0;
-      listing.address_group_key = computeAddressGroupKey(
-        record.StreetNumber || "",
-        record.StreetName || "",
-        record.StreetSuffix || "",
-        record.City || "",
-      );
+      listing.address_group_key = computeAddressGroupKey(listing);
       listing.media_count = mediaCountForScore;
       listing.quality_score = computeQualityScore({
         mediaCount: mediaCountForScore,
@@ -1216,12 +1233,6 @@ Deno.serve(async (req) => {
         photos_change_timestamp: record.PhotosChangeTimestamp || null,
         raw_data: record,
         updated_at: new Date().toISOString(),
-        address_group_key: computeAddressGroupKey(
-          streetNumber,
-          streetName,
-          streetSuffix,
-          record.City || "",
-        ),
         media_count: mediaCountForScore,
         quality_score: computeQualityScore({
           mediaCount: mediaCountForScore,
@@ -1233,6 +1244,8 @@ Deno.serve(async (req) => {
           lotSizeAcres: normalizeLotAcres(record),
         }),
       };
+      // From the masked row, same as the main sync path.
+      listing.address_group_key = computeAddressGroupKey(listing);
 
       await supabase.from("mls_listings").upsert(listing, { onConflict: "listing_key" });
 
@@ -1246,7 +1259,7 @@ Deno.serve(async (req) => {
       const failed: number[] = [];
       if (media.length > 0) {
         await supabase.from("mls_media").delete().eq("listing_key", listingKey);
-        const slug = addressSlug(record.StreetNumber || "", record.StreetName || "", record.StreetSuffix || "", record.City || "", record.StateOrProvince || "");
+        const slug = photoSlug(record);
         const mediaRows = [];
         for (let i = 0; i < media.length; i++) {
           const m = media[i];
@@ -1256,7 +1269,7 @@ Deno.serve(async (req) => {
           if (i > 0) await sleep(MEDIA_DOWNLOAD_DELAY_MS);
           const uploadResult = await uploadMediaToR2(mediaUrl, listingId, i, slug);
           const deterministicUrl = R2_PUBLIC_URL
-            ? `${R2_PUBLIC_URL}/listings/${slug || listingId}/photo-${i + 1}.jpg`
+            ? `${R2_PUBLIC_URL}/${photoObjectKey(listingId, slug, i, "jpg")}`
             : "";
           const localUrl = uploadResult || deterministicUrl;
           if (uploadResult) uploaded.push(order); else failed.push(order);
@@ -1759,10 +1772,7 @@ Deno.serve(async (req) => {
         });
 
         const mTs = record.ModificationTimestamp || "";
-        const bfSlug = addressSlug(
-          record.StreetNumber || "", record.StreetName || "", record.StreetSuffix || "",
-          record.City || "", record.StateOrProvince || "",
-        );
+        const bfSlug = photoSlug(record);
 
         // Sort by Order so the lowest-numbered photos (the card-display
         // ones) get fetched first in priority mode.
