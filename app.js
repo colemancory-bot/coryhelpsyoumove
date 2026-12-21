@@ -7667,7 +7667,8 @@ function showAcctComplete(email) {
 async function completeAcctSetup() {
   var first = document.getElementById('acctCompleteFirst').value.trim();
   var last = document.getElementById('acctCompleteLast').value.trim();
-  var phone = (document.getElementById('acctCompletePhone').value || '').trim();
+  var phoneEl = document.getElementById('acctCompletePhone');
+  var phone = phoneEl ? (phoneEl.value || '').trim() : '';
   clearAcctErrors();
   if(!first){ document.getElementById('acctCompleteFirst').focus(); document.getElementById('acctCompleteFirst').style.borderColor='#c07070'; return; }
   // Last name is optional
