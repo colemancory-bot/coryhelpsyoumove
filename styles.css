@@ -1071,6 +1071,21 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger{visibility:hidden}
 .prop-admin-field-label{color:var(--muted)}
 .prop-admin-field-value{color:var(--text);overflow-wrap:anywhere}
 .prop-admin-field-value a{color:var(--gold-text);text-decoration:underline;text-underline-offset:3px}
+.lv-docs-status{padding:4px 0 12px;font-size:var(--fs-label);line-height:1.45;color:var(--muted)}
+.lv-doc-row{width:100%;min-height:56px;padding:8px 4px;text-align:left}
+.lv-doc-row:focus-visible{outline-offset:-2px;border-radius:var(--r-sm)}
+.lv-doc-row>.row-chev{width:16px;height:16px;color:var(--dim)}
+.lv-doc-row[aria-busy="true"]{cursor:progress}
+.lv-doc-text{display:flex;flex-direction:column;gap:2px}
+.lv-doc-name{font-size:var(--fs-ui);line-height:1.35;color:var(--text);overflow-wrap:anywhere}
+.lv-doc-type{font-size:var(--fs-caption);line-height:1.35;letter-spacing:0.02em;color:var(--dim)}
+.lv-doc-type:empty,.lv-doc-state:empty{display:none}
+.lv-doc-state{flex:none;font-size:var(--fs-caption)}
+.lv-doc-msg{padding:8px 4px 12px;border-bottom:1px solid var(--line);font-size:var(--fs-label);line-height:1.45;color:var(--text-2)}
+.lv-doc-msg.is-error{color:var(--danger)}
+.lv-doc-msg a{color:var(--gold-text);text-decoration:underline;text-underline-offset:3px}
+.lv-docs-note{padding-top:12px;font-size:var(--fs-caption);line-height:1.45;color:var(--dim)}
+.lv-docs-note.is-stale{color:var(--text-2)}
 .lv-aside{display:flex;flex-direction:column;gap:16px;padding:36px 0;border-top:1px solid var(--line)}
 .lv-card{padding:20px;border-radius:var(--r-lg);background:var(--surface)}
 .lv-aside-price{display:none}

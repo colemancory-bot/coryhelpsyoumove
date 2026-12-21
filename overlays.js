@@ -95,7 +95,7 @@
   //   #propShareBtn, #propInfoPrintBtn), the kit fact block (#propStats and
   //   #propTerms with [data-gate] values), the jump bar #propJump,
   //   the sections (#lvOverview ... #lvCost, Cost always last), #propIdxSource,
-  //   #propAdminNotes, the aside (.prop-agent with #propShowingBtn, #propAskCory,
+  //   #propAdminNotes (admin: #propAdminDocs, #propAdminRaw), the aside (.prop-agent with #propShowingBtn, #propAskCory,
   //   #partyNotesWrap, .prop-share with #propPrintBtn, #adminPrintSlot),
   //   #corysSuggestions and the phone bottom bar.
   // - .lv-top wraps the header and facts. Personal notes (#propNotesWrap with
@@ -289,6 +289,16 @@
 
         <div class="prop-admin-notes" id="propAdminNotes" hidden>
           <p class="prop-section-label">Agent notes <span class="admin-badge">Admin only</span></p>
+          <!-- Canopy MLS documents (BO data), admins only: app.js _lvDocs fills
+               #propAdminDocsList from the mls-documents edge function. -->
+          <div class="admin-section open lv-docs" id="propAdminDocs" hidden>
+            <button type="button" class="admin-section-header" aria-expanded="true" aria-controls="propAdminDocsBody" onclick="var s=this.parentElement;s.classList.toggle('open');this.setAttribute('aria-expanded',s.classList.contains('open'))"><span>Documents</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+            <div class="admin-section-body" id="propAdminDocsBody">
+              <p class="lv-docs-status" id="propAdminDocsStatus" role="status"></p>
+              <div class="rows lv-docs-list" id="propAdminDocsList" hidden></div>
+              <p class="lv-docs-note" id="propAdminDocsNote" hidden></p>
+            </div>
+          </div>
           <div id="propAdminRaw"></div>
           <div class="prop-admin-field" id="propPrivateRemarks"></div>
           <div class="prop-admin-field" id="propShowingInstructions"></div>
