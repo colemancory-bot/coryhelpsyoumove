@@ -2,9 +2,11 @@
 // Replicates Property, Member, Office, OpenHouse from Navica RESO Web API
 // Data source: Carolina Smokies Association of Realtors (CSAR)
 //
-// Deploy: supabase functions deploy navica-sync
+// Deploy: supabase functions deploy navica-sync --no-verify-jwt
 // Invoke: POST /functions/v1/navica-sync { "action": "sync" | "initial-import", "resource": "Property" }
-// Schedule: Set up a cron via pg_cron or external scheduler every 15 minutes
+// Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
+//         else 401. See ../_shared/cron-auth.ts.
+// Schedule: pg_cron (navica-sync-* jobs)
 //
 // Env vars required:
 //   NAVICA_SERVER_TOKEN  — Server Token from Navica API Access page
@@ -16,6 +18,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
 import { deriveRestrictions } from "../_shared/restrictions.ts";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 import { navicaListDate, navicaLivingArea } from "../_shared/navica-idx.ts";
 
 // ── Configuration ──────────────────────────────────────────────
@@ -29,6 +32,13 @@ const R2_PUBLIC_URL = Deno.env.get("R2_PUBLIC_URL") || "";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// See ../_shared/cron-auth.ts for why.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
+});
 
 // Originating system name for CSAR records stored in mls_listings
 // Navica returns "Carolina Smokies AOR" — we normalize to "CSAR" for our DB
@@ -806,6 +816,9 @@ Deno.serve(async (req) => {
       status: 405,
     });
   }
+
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
 
   if (!NAVICA_SERVER_TOKEN) {
     return new Response(

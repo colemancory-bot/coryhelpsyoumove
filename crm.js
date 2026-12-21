@@ -1313,7 +1313,7 @@ async function loadListings() {
         // separate mls_media table. Nothing in the listings tab actually
         // consumed it; the bad SELECT was just throwing 400 and breaking
         // the entire CMA tab.
-        var resp = await _sb.from('mls_listings').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
+        var resp = await _sb.from('mls_listings_admin').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
         if (resp.error) throw resp.error;
         if (!resp.data || !resp.data.length) break;
         data = data.concat(resp.data);
@@ -1684,7 +1684,7 @@ async function loadListingRawData(listingKey, detailsEl) {
   if (!pre || pre.dataset.loaded) return;
   pre.dataset.loaded = '1';
   try {
-    var resp = await _sb.from('mls_listings').select('raw_data').eq('listing_key', listingKey).single();
+    var resp = await _sb.from('mls_listings_admin').select('raw_data').eq('listing_key', listingKey).single();
     if (resp.error) throw resp.error;
     pre.textContent = JSON.stringify(resp.data.raw_data, null, 2);
   } catch(e) {
@@ -2019,15 +2019,33 @@ function cmaInitConditionAdj() {
   }
 }
 
+// The CMA edge functions only accept a signed-in admin's access token (see
+// supabase/functions/_shared/admin-auth.ts). With no session the anon key is
+// sent and the function answers 401.
+async function cmaAuthHeaders() {
+  var sess = null;
+  try { sess = (await _sb.auth.getSession()).data.session; } catch(e) { console.warn('[CMA] could not read session:', e); }
+  var token = (sess && sess.access_token) ? sess.access_token : SUPABASE_KEY;
+  return { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + token };
+}
+
+function cmaWarnIfDenied(fnName, action, resp, json) {
+  if (resp.status !== 401 && resp.status !== 403) return;
+  console.warn('[CMA] ' + fnName + ' refused "' + action + '" (HTTP ' + resp.status + '). Sign in with an admin account and try again.', json && json.error);
+  if (json && typeof json === 'object' && !json.error) json.error = json.message || 'Admin sign-in required';
+}
+
 async function cmaFetch(action, data) {
   var body = Object.assign({ action: action }, data || {});
   try {
     var resp = await fetch(CMA_FUNC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-engine', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] fetch error:', e); return { error: e.message }; }
 }
 
@@ -2036,10 +2054,12 @@ async function cmaExtractFetch(action, data) {
   try {
     var resp = await fetch(CMA_EXTRACT_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-extract-features', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] extract error:', e); return { error: e.message }; }
 }
 
@@ -2796,7 +2816,7 @@ function cmaDetectConstructionType(listing) {
 async function cmaSelectSubject(listingKey) {
   toast('Loading subject property...', 'info');
   // Fetch full listing
-  var { data: listing } = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+  var { data: listing } = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
   if (!listing) { toast('Listing not found', 'error'); return; }
   // Fetch or extract feature tags
   var { data: tags } = await _sb.from('cma_feature_tags').select('*').eq('listing_key', listingKey).is('agent_id', null).maybeSingle();
@@ -4638,7 +4658,7 @@ function cmaShowAddMlsCompModal() {
 async function cmaAddCompFromMls(listingKey) {
   toast('Loading comp…', 'info');
   try {
-    var listingResp = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+    var listingResp = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
     if (listingResp.error || !listingResp.data) {
       toast('Listing not found: ' + ((listingResp.error && listingResp.error.message) || ''), 'error');
       return;
@@ -5238,9 +5258,17 @@ async function cmaGeneratePDF() {
   try {
     var resp = await fetch(CMA_PDF_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(payload)
     });
+    if (!resp.ok) {
+      var errMsg = 'HTTP ' + resp.status;
+      var errJson = null;
+      try { errJson = await resp.json(); if (errJson && errJson.error) errMsg = errJson.error; } catch(_) {}
+      cmaWarnIfDenied('cma-pdf', payload.action, resp, errJson);
+      toast('PDF generation failed: ' + esc(String(errMsg)), 'error');
+      return;
+    }
     var html = await resp.text();
     // Open HTML in new tab for print-to-PDF
     var win = window.open('', '_blank');
