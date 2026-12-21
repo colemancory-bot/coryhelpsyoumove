@@ -11,10 +11,6 @@
 //   { "action": "batch-submit", "scope": "trimmed", "limit": 1000 } Message Batches API, 50% cost
 //   { "action": "batch-status", "batch_id"?: "..." }             poll Anthropic + update tracking
 //   { "action": "batch-ingest", "batch_id"?: "...", "limit": 100 } stream results .jsonl → upsert
-// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin'),
-//         Bearer <service role key>, or header x-cron-secret (Vault cron_secret, sent by
-//         the weekly pg_cron job), else 401/403. Deployed with verify_jwt off, so this
-//         check is the only gate. See ../_shared/admin-auth.ts and ../_shared/cron-auth.ts.
 //
 // Batch backfill trimmed scope (4 counties: Haywood, Jackson, Macon, Swain):
 //   1. Closed, close_price not null, close_date >= now-12mo (all property types)
@@ -26,6 +22,11 @@
 //   ANTHROPIC_API_KEY           - Claude API key
 //   SUPABASE_URL                - Supabase project URL
 //   SUPABASE_SERVICE_ROLE_KEY   - Supabase service role key
+//
+// Auth:   Authorization: Bearer <access token of a signed-in admin> (profiles.role = 'admin'),
+//         Bearer <service role key>, or header x-cron-secret (Vault cron_secret, sent by
+//         the weekly pg_cron job), else 401/403. Deployed with verify_jwt off, so this
+//         check is the only gate. See ../_shared/admin-auth.ts and ../_shared/cron-auth.ts.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
