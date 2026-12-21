@@ -2019,15 +2019,33 @@ function cmaInitConditionAdj() {
   }
 }
 
+// The CMA edge functions only accept a signed-in admin's access token (see
+// supabase/functions/_shared/admin-auth.ts). With no session the anon key is
+// sent and the function answers 401.
+async function cmaAuthHeaders() {
+  var sess = null;
+  try { sess = (await _sb.auth.getSession()).data.session; } catch(e) { console.warn('[CMA] could not read session:', e); }
+  var token = (sess && sess.access_token) ? sess.access_token : SUPABASE_KEY;
+  return { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + token };
+}
+
+function cmaWarnIfDenied(fnName, action, resp, json) {
+  if (resp.status !== 401 && resp.status !== 403) return;
+  console.warn('[CMA] ' + fnName + ' refused "' + action + '" (HTTP ' + resp.status + '). Sign in with an admin account and try again.', json && json.error);
+  if (json && typeof json === 'object' && !json.error) json.error = json.message || 'Admin sign-in required';
+}
+
 async function cmaFetch(action, data) {
   var body = Object.assign({ action: action }, data || {});
   try {
     var resp = await fetch(CMA_FUNC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-engine', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] fetch error:', e); return { error: e.message }; }
 }
 
@@ -2036,10 +2054,12 @@ async function cmaExtractFetch(action, data) {
   try {
     var resp = await fetch(CMA_EXTRACT_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-extract-features', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] extract error:', e); return { error: e.message }; }
 }
 
@@ -5238,9 +5258,17 @@ async function cmaGeneratePDF() {
   try {
     var resp = await fetch(CMA_PDF_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(payload)
     });
+    if (!resp.ok) {
+      var errMsg = 'HTTP ' + resp.status;
+      var errJson = null;
+      try { errJson = await resp.json(); if (errJson && errJson.error) errMsg = errJson.error; } catch(_) {}
+      cmaWarnIfDenied('cma-pdf', payload.action, resp, errJson);
+      toast('PDF generation failed: ' + esc(String(errMsg)), 'error');
+      return;
+    }
     var html = await resp.text();
     // Open HTML in new tab for print-to-PDF
     var win = window.open('', '_blank');

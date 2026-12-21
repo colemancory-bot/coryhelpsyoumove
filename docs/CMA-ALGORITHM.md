@@ -21,8 +21,20 @@ There are also **4 slider multiplier objects** in `crm.js` (search for `adj_view
 
 After changing rates in the engine, redeploy:
 ```
-npx supabase functions deploy cma-engine --no-verify-jwt
+npx supabase functions deploy cma-engine
 ```
+
+Deploy flags must match production: `cma-engine` and `cma-pdf` run with verify_jwt on (deploy plain, as above); `cma-extract-features` runs with it off (`npx supabase functions deploy cma-extract-features --no-verify-jwt`).
+
+### Auth
+
+All three CMA functions (`cma-engine`, `cma-pdf`, `cma-extract-features`) use the service-role client, so each one checks the caller first (`supabase/functions/_shared/admin-auth.ts`) and answers 401/403 before reading the body. Allowed callers:
+
+- a signed-in admin: `Authorization: Bearer <session access token>` where `profiles.role = 'admin'` (what `crm.js` sends via `cmaAuthHeaders()`);
+- operator scripts: `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>`;
+- `cma-extract-features` only: the weekly pg_cron job, via header `x-cron-secret` (Vault `cron_secret`, added to the job by migration `20261221000040`).
+
+The public anon key alone gets 401.
 
 ---
 
@@ -291,5 +303,5 @@ Every quarter, review these rates against recent sales data:
 - [ ] Update `version` field to current quarter (e.g., '2026-Q2')
 - [ ] Update both `crm.js` CMA_RATES and `cma-engine` WNC_DEFAULTS
 - [ ] Update the 4 slider multiplier objects in `crm.js` if mountain rates changed
-- [ ] Redeploy: `npx supabase functions deploy cma-engine --no-verify-jwt`
+- [ ] Redeploy: `npx supabase functions deploy cma-engine` (verify_jwt stays on)
 - [ ] Update this document with new rates and the date
