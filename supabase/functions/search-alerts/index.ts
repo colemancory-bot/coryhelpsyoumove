@@ -13,6 +13,12 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
+import {
+  normalizeTypeFilter,
+  propertyTypePrefilter,
+  siteType,
+  typeMatches,
+} from "../_shared/listing-type.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -111,13 +117,29 @@ Deno.serve(async (req: Request) => {
         const since = search.last_notified_at || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const filters = search.filters || {};
 
-        // Build listing query based on saved filters
+        // The saved type uses the site's filter values ('' = any home type,
+        // 'Single Family', 'Townhome / Condo', 'Commercial'...), not MLS
+        // property_type values, so it goes through the same rule as the
+        // search_listings RPC (_shared/listing-type.ts). Leases never match;
+        // commercial only when the search asked for it.
+        const typeFilter = normalizeTypeFilter(filters.type);
+        const typePre = propertyTypePrefilter(typeFilter);
+        if ("in" in typePre && typePre.in.length === 0) continue;
+
+        // Build listing query based on saved filters. Winners only: a loser
+        // row is the same property, carried by the other MLS.
         let query = supabase
           .from("mls_listings")
-          .select("listing_key, full_address, city, list_price, property_type, bedrooms_total, bathrooms_total_integer, standard_status")
+          .select("listing_key, full_address, city, list_price, property_type, property_sub_type, bedrooms_total, bathrooms_total_integer, standard_status")
           .eq("standard_status", "Active")
           .eq("mlg_can_view", true)
+          .eq("is_winner", true)
           .gte("created_at", since);
+        if ("in" in typePre) {
+          query = query.in("property_type", typePre.in);
+        } else {
+          query = query.not("property_type", "in", `(${typePre.notIn.map((t) => `"${t}"`).join(",")})`);
+        }
 
         // Apply saved filters.
         //
@@ -131,9 +153,6 @@ Deno.serve(async (req: Request) => {
         if (filters.locations && Array.isArray(filters.locations) && filters.locations.length > 0) {
           query = query.in("city", expandAreasToCities(filters.locations as string[]));
         }
-        if (filters.type) {
-          query = query.eq("property_type", filters.type as string);
-        }
         if (filters.price) {
           const pp = (filters.price as string).split("-");
           if (pp[0] && parseInt(pp[0]) > 0) query = query.gte("list_price", parseInt(pp[0]));
@@ -146,7 +165,13 @@ Deno.serve(async (req: Request) => {
           query = query.gte("bathrooms_total_integer", parseInt(filters.baths as string));
         }
 
-        const { data: matches } = await query.limit(20);
+        // property_type narrows the rows server-side; the sub type decides
+        // the rest (a condo is Residential too), so read a wider window and
+        // keep the first 20 that pass.
+        const { data: candidates } = await query.order("created_at", { ascending: false }).limit(200);
+        const matches = (candidates || [])
+          .filter((l) => typeMatches(siteType(l.property_type, l.property_sub_type), typeFilter))
+          .slice(0, 20);
 
         if (matches && matches.length > 0) {
           // Get user email
