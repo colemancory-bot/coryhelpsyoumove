@@ -39,8 +39,15 @@
 --      through the view. service_role (edge functions, afkbroker's
 --      server-side reader) is untouched.
 --
--- DEPENDS ON 20261221000030 (profiles.role no longer client-writable).
--- Without it any account can make itself admin and read the view.
+-- DEPENDS ON the profiles.role lock: 20261221000030_profiles_lock_role.sql
+-- (PR #126, trigger profiles_protect_role; already applied on prod
+-- 2026-12-21). Without it any account can make itself admin and read the
+-- view. Step 0 checks the lock itself (the trigger, or role not writable by
+-- column privilege), not the migration version.
+--
+-- APPLYING: prod's history has 20261221000020 and 000030 but not #122's
+-- 000010/000011, so `supabase db push` needs `--include-all`; copy prod-only
+-- migration files (e.g. 20261209000001) into the repo first.
 --
 -- DEPLOY ORDER: apply this migration, then merge the crm.js / app.js change
 -- that switches the admin reads to mls_listings_admin. Between the two, admin
@@ -54,10 +61,35 @@
 -- ═══════════════════════════════════════════════════════════════════════
 
 -- 0. Refuse to run before the profiles.role lock ─────────────────────────
+-- Either lock counts: the profiles_protect_role trigger (enabled, BEFORE,
+-- FOR EACH ROW, on INSERT and UPDATE), or no client role holding INSERT /
+-- UPDATE on profiles.role.
 DO $$
+DECLARE
+  trigger_lock boolean;
+  grant_lock boolean;
 BEGIN
-  IF has_column_privilege('authenticated', 'public.profiles', 'role', 'UPDATE') THEN
-    RAISE EXCEPTION 'apply 20261221000030_lock_profiles_role_from_clients first: authenticated can still set profiles.role';
+  SELECT EXISTS (
+    SELECT 1 FROM pg_trigger t
+    WHERE t.tgrelid = 'public.profiles'::regclass
+      AND t.tgname = 'profiles_protect_role'
+      AND NOT t.tgisinternal
+      AND t.tgenabled <> 'D'
+      AND (t.tgtype & 1) = 1    -- FOR EACH ROW
+      AND (t.tgtype & 2) = 2    -- BEFORE
+      AND (t.tgtype & 4) = 4    -- INSERT
+      AND (t.tgtype & 16) = 16  -- UPDATE
+  ) INTO trigger_lock;
+
+  SELECT NOT (
+       has_column_privilege('authenticated', 'public.profiles', 'role', 'UPDATE')
+    OR has_column_privilege('authenticated', 'public.profiles', 'role', 'INSERT')
+    OR has_column_privilege('anon', 'public.profiles', 'role', 'UPDATE')
+    OR has_column_privilege('anon', 'public.profiles', 'role', 'INSERT')
+  ) INTO grant_lock;
+
+  IF NOT (trigger_lock OR grant_lock) THEN
+    RAISE EXCEPTION 'profiles.role is not locked (no profiles_protect_role trigger, and clients can write role): apply 20261221000030_profiles_lock_role first';
   END IF;
 END $$;
 
