@@ -733,6 +733,63 @@ var SIMPLYRETS = {
   }
 };
 
+// ═══ PROPERTY TYPES ═══
+// One site type per mls_listings row, from property_type and property_sub_type,
+// and the type filter every list on the site uses (search, town pages, similar
+// homes, the homepage). Canopy sends Residential / Single Family Residence |
+// Townhouse | Condominium, Residential Income (duplex and up), Land, Commercial
+// Sale and Commercial Lease; CSAR sends comma-joined sub types such as
+// 'Cabin,Residential' and 'Multi Family,Residential'. Leases are never shown;
+// commercial sales only under the 'Commercial' filter. Land whose sub type
+// mentions commercial stays Land.
+// Mirrors supabase/functions/_shared/listing-type.ts and mls_site_type /
+// mls_type_filter_match (migration 20261222000010_commercial_separation.sql);
+// test/listing-types.test.mjs runs this block against both. Keep it
+// self-contained between the two markers.
+// -- listing types: begin --
+function _listingType(pt, sub){
+  pt = String(pt || ''); sub = String(sub || '').toLowerCase();
+  if(pt === 'Residential Lease' || pt === 'Commercial Lease') return pt;
+  if(pt === 'Commercial Sale') return 'Commercial';
+  if(pt === 'Land') return 'Land';
+  if(pt === 'Residential Income' || sub.indexOf('multi family') !== -1) return 'Multi-Family';
+  if(sub.indexOf('condominium') !== -1) return 'Condo';
+  if(sub.indexOf('townhouse') !== -1) return 'Townhouse';
+  if(sub.indexOf('cabin') !== -1) return 'Cabin';
+  return 'Single Family';
+}
+// Filter value -> the site types it lets through. '' is the default browse:
+// every home type and land, no commercial. Any other value is one site type.
+var _TYPE_FILTER_SETS = {
+  '': ['Single Family', 'Cabin', 'Condo', 'Townhouse', 'Multi-Family', 'Land'],
+  'Single Family': ['Single Family', 'Cabin'],
+  'Townhome / Condo': ['Condo', 'Townhouse'],
+  'Residential Lease': [],
+  'Commercial Lease': []
+};
+function _typeFilterSet(v){
+  v = v == null ? '' : String(v);
+  return Object.prototype.hasOwnProperty.call(_TYPE_FILTER_SETS, v) ? _TYPE_FILTER_SETS[v] : [v];
+}
+function _typeMatches(type, v){ return _typeFilterSet(v).indexOf(type) !== -1; }
+function _isCommercialType(type){ return type === 'Commercial' || type === 'Commercial Lease'; }
+// The chat and older saved searches send looser words ("townhome").
+var _TYPE_ALIASES = {'home': 'Single Family', 'homes': 'Single Family', 'house': 'Single Family',
+  'single family': 'Single Family', 'single-family': 'Single Family', 'cabin': 'Cabin', 'cabins': 'Cabin',
+  'townhome': 'Townhome / Condo', 'townhomes': 'Townhome / Condo', 'townhouse': 'Townhome / Condo',
+  'townhouses': 'Townhome / Condo', 'condo': 'Townhome / Condo', 'condos': 'Townhome / Condo',
+  'townhome or condo': 'Townhome / Condo', 'multifamily': 'Multi-Family', 'multi family': 'Multi-Family',
+  'multi-family': 'Multi-Family', 'land': 'Land', 'lot': 'Land', 'lots': 'Land', 'acreage': 'Land',
+  'commercial': 'Commercial'};
+var _TYPE_CANONICAL = ['', 'Single Family', 'Cabin', 'Condo', 'Townhouse', 'Multi-Family', 'Land', 'Townhome / Condo', 'Commercial'];
+function _normTypeFilter(v){
+  var s = String(v == null ? '' : v).trim();
+  if(_TYPE_CANONICAL.indexOf(s) !== -1) return s;
+  var k = s.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(_TYPE_ALIASES, k) ? _TYPE_ALIASES[k] : s;
+}
+// -- listing types: end --
+
 // ═══ MLS GRID (via Supabase) ═══
 // When MLS Grid feed is active, this replaces SimplyRETS.
 // Set MLS_GRID.enabled = true and SIMPLYRETS.enabled = false to switch.
@@ -792,9 +849,9 @@ var MLS_GRID = {
   },
   // Map DB row to site listing format
   mapListing: function(row) {
-    var typeMap = {'Residential':'Single Family','Land':'Land','Condominium':'Condo',
-                   'Commercial Sale':'Commercial','Farm':'Farm','Multifamily':'Multi-Family'};
-    var pType = typeMap[row.property_type] || row.property_sub_type || row.property_type || 'Single Family';
+    // Site type (see PROPERTY TYPES): Single Family, Cabin, Condo, Townhouse,
+    // Multi-Family, Land or Commercial; the same rule the RPCs filter on.
+    var pType = _listingType(row.property_type, row.property_sub_type);
     var lotAc = row.lot_size_acres ? parseFloat(row.lot_size_acres).toFixed(2)+' ac' :
                 row.lot_size_square_feet ? (parseFloat(row.lot_size_square_feet)/43560).toFixed(2)+' ac' : '';
     var csar = MLS_GRID._mlsLabel(row.originating_system_name) === 'CSAR';
@@ -943,8 +1000,9 @@ var MLS_GRID = {
         return l;
       });
 
-      // Drop anything that still lacks a photo (defensive — RPC already filters).
-      var withPhoto = mapped.filter(function(l){ return !!l.photo; });
+      // Drop anything that still lacks a photo, or is not in the default
+      // browse (no commercial, no leases); defensive, the RPC filters both.
+      var withPhoto = mapped.filter(function(l){ return !!l.photo && _typeMatches(l.type, ''); });
       if(!withPhoto.length) return;
 
       LISTINGS.length = 0;
@@ -1011,7 +1069,12 @@ var MLS_GRID = {
       if(res.error) throw new Error(res.error.message);
       var rows = (res.data && res.data.listings) || [];
       _log('[MLS Grid] search_listings → ' + rows.length + ' rows in ' + (Date.now()-t0) + 'ms');
-      return rows.map(function(row) {
+      // The RPC applies the same type rule (mls_type_filter_match); this
+      // keeps the client right against an older RPC too.
+      var typeVal = params && params.p_property_type;
+      return rows.filter(function(row) {
+        return _typeMatches(_listingType(row.property_type, row.property_sub_type), typeVal);
+      }).map(function(row) {
         var l = MLS_GRID.mapListing(row);
         l.photo = row.primary_photo || null;
         l.photos = l.photo ? [l.photo] : [];
@@ -1170,7 +1233,8 @@ var MLS_GRID = {
       { method: 'eq', args: ['mlg_can_view', true] },
       { method: 'eq', args: ['is_winner', true] },
       { method: 'in', args: ['standard_status', ['Active','Active Under Contract','Pending']] },
-      { method: 'neq', args: ['property_type', 'Residential Lease'] }
+      { method: 'neq', args: ['property_type', 'Residential Lease'] },
+      { method: 'neq', args: ['property_type', 'Commercial Lease'] }
     ], 'listing_key');
     var mediaPromise = _needsBulkMedia
       ? MLS_GRID._fetchAll('mls_media', 'listing_key, local_url, media_url, "order"', [
@@ -1196,7 +1260,8 @@ var MLS_GRID = {
           return;
         }
         _log('[MLS Grid] Received ' + listingRows.length + ' listings');
-        var mapped = listingRows.map(MLS_GRID.mapListing);
+        // Leases never reach the site, whatever the source query let through.
+        var mapped = listingRows.map(MLS_GRID.mapListing).filter(function(l){ return l.type !== 'Residential Lease' && l.type !== 'Commercial Lease'; });
 
         // Build photo lookup from any media rows present + any photos already
         // attached to ALL_LISTINGS (cache restore, home_featured paint, or
@@ -1238,9 +1303,12 @@ var MLS_GRID = {
         // from siblingsPromise (tiny projection).
         mapped = MLS_GRID._attachMlsSources(mapped, siblingRows);
 
-        // Populate TOWN_LISTINGS
+        // Populate TOWN_LISTINGS: the default browse (homes and land, no
+        // commercial), the same set loadTownListings gets from search_listings.
+        // ALL_LISTINGS below keeps commercial sales so links to them resolve.
         var newTowns = {};
         mapped.forEach(function(l) {
+          if(!_typeMatches(l.type, '')) return;
           var slug = MLS_GRID.resolveTown(l.city);
           if(!newTowns[slug]) newTowns[slug] = { display: l.city, listings: [] };
           newTowns[slug].listings.push(l);
@@ -1252,7 +1320,7 @@ var MLS_GRID = {
         // Skip rebuild when we have fewer photographed listings than what's already
         // in LISTINGS — that means home_featured() already painted a stronger set
         // and we'd regress the visible grid by stomping it.
-        var sorted = mapped.filter(function(l){return l.photo}).sort(function(a,b){
+        var sorted = mapped.filter(function(l){return l.photo && _typeMatches(l.type, '')}).sort(function(a,b){
           var aDays = (typeof a.daysOnMarket === 'number') ? a.daysOnMarket : 9999;
           var bDays = (typeof b.daysOnMarket === 'number') ? b.daysOnMarket : 9999;
           return aDays - bDays; // lowest days on market = newest listing
@@ -1814,7 +1882,7 @@ function buildSystemPrompt(){
   prompt += 'When a user describes what they are looking for clearly enough to search (like "3 bed home in Waynesville under 400k"), include a hidden search tag at the END of your response in this exact format:\n';
   prompt += '[SEARCH:{"location":"VALUE","type":"VALUE","price":"VALUE","beds":"VALUE","baths":"VALUE"}]\n';
   prompt += 'Valid location values: Waynesville, Sylva, Maggie Valley, Bryson City, Cashiers, Franklin, Dillsboro, Cullowhee, or "" for all areas.\n';
-  prompt += 'Valid type values: Single Family, Cabin, Land, townhome, or "" for all types.\n';
+  prompt += 'Valid type values: Single Family, Cabin, Townhome / Condo, Multi-Family, Land, Commercial (only when they ask for commercial property), or "" for all home types.\n';
   prompt += 'Valid price values: 0-200000, 200000-400000, 400000-700000, 700000-1000000, 1000000-99999999, or "" for any price.\n';
   prompt += 'Valid beds values: 2, 3, 4, 5, or "" for any.\n';
   prompt += 'Valid baths values: 1, 2, 3, 4, or "" for any.\n';
@@ -1838,7 +1906,7 @@ function buildSystemPrompt(){
   // Add listing context for property recommendations
   try {
     if(typeof ALL_LISTINGS !== 'undefined' && ALL_LISTINGS && ALL_LISTINGS.length > 0){
-      var sample = ALL_LISTINGS.slice(0, 30);
+      var sample = ALL_LISTINGS.filter(function(l){ return _typeMatches(l.type, ''); }).slice(0, 30);
       var summary = sample.map(function(l){
         return l.address + ' in ' + l.city + ' — $' + (l.price||0).toLocaleString() + ', ' + (l.beds||0) + 'bd/' + (l.baths||0) + 'ba, ' + (l.type||'Home') + (l.lot ? ', ' + l.lot : '');
       }).join('\n');
@@ -3484,7 +3552,7 @@ function townSearch(townId,keep){
   var bathsVal=bathsEl?bathsEl.value:'';
   var restrictVal=restrictEl?restrictEl.value:'';
   var results=data.listings.filter(function(l){
-    if(typeVal && l.type!==typeVal)return false;
+    if(!_typeMatches(l.type,typeVal))return false; // same rule as search_listings
     // 'lo-hi' from the price control; 'lo-' is "lo and up". A typed max over the
     // slider's $2M top is a real ceiling (the thumb at the end alone is none).
     if(priceVal){var parts=priceVal.split('-'),lo=parseInt(parts[0])||0,hi=parseInt(parts[1]);if(l.price<lo||(hi&&l.price>hi))return false;}
@@ -5967,7 +6035,8 @@ function _srLotLabel(val){
   if(!lo) return 'Under ' + f(hi) + unit(hi);
   return f(lo) + ' to ' + f(hi) + unit(hi);
 }
-var _SR_TYPE_LABELS = {'Single Family':'Single family','Cabin':'Cabin','Multi-Family':'Multi-family','Land':'Land'};
+var _SR_TYPE_LABELS = {'Single Family':'Single family','Cabin':'Cabin','Townhome / Condo':'Townhome or condo','Condo':'Condo',
+  'Townhouse':'Townhouse','Multi-Family':'Multi-family','Land':'Land','Commercial':'Commercial'};
 
 // Set a filter select, adding an option when the value is not one of its presets.
 function _srSetSelect(sel, val, label){
@@ -6063,8 +6132,10 @@ function parseNaturalQuery(text){
     out.lot = m[1] ? '0-' + ac : ac + '-';
   } else if(/\b(acreage)\b/.test(s)) out.lot = '1-';
   // Home type.
-  if(/\b(cabins?|log home|log cabin|a-frame)\b/.test(s)) out.type = 'Cabin';
+  if(/\bcommercial\b/.test(s)) out.type = 'Commercial';
+  else if(/\b(cabins?|log home|log cabin|a-frame)\b/.test(s)) out.type = 'Cabin';
   else if(/\b(duplex|triplex|fourplex|quadplex|multi[\s-]?family|multifamily)\b/.test(s)) out.type = 'Multi-Family';
+  else if(/\b(condos?|condominiums?|townhomes?|townhouses?)\b/.test(s)) out.type = 'Townhome / Condo';
   else if(/\b(land|lots?|acreage|homesites?|parcels?|building site)\b/.test(s) && !/\b(homes?|houses?|cabins?)\b/.test(s) && !/\blot size\b/.test(s)) out.type = 'Land';
   else if(/\bsingle[\s-]family\b/.test(s)) out.type = 'Single Family';
   // Places, longest names first so "maggie valley" wins over "maggie".
@@ -6395,7 +6466,7 @@ function openSearchResults(filters){
   // saved search, {locations:[...], textQuery}. Both land in the same state.
   var locs = Array.isArray(filters.locations) ? filters.locations.slice()
     : (filters.location ? String(filters.location).split(',').map(function(s){ return s.trim(); }).filter(Boolean) : []);
-  var f = {type: filters.type || '', price: filters.price || '', beds: filters.beds || '', baths: filters.baths || '',
+  var f = {type: _normTypeFilter(filters.type || ''), price: filters.price || '', beds: filters.beds || '', baths: filters.baths || '',
     lot: filters.lot || '', restrictions: filters.restrictions || ''};
   var typed = String(filters.query != null && filters.query !== '' ? filters.query : (filters.textQuery || '')).trim();
   var textQuery = typed, soon = null;
@@ -7186,7 +7257,7 @@ function srApplyFilters(){
   else if(selectedAreas.length > 1) region = selectedAreas.length + ' areas';
   document.getElementById('srRegion').textContent = region;
   var _srPre = document.querySelector('#srHeading .sr-heading-pre');
-  if(_srPre && !_srCollectionMode) _srPre.textContent = 'Homes in ';
+  if(_srPre && !_srCollectionMode) _srPre.textContent = type === 'Commercial' ? 'Properties in ' : 'Homes in ';
 
   var params = new URLSearchParams();
   if(selectedAreas.length > 0) params.set('location', selectedAreas.join(','));
@@ -7359,7 +7430,8 @@ var _srLastRpc = null, _srResultsCapped = false, _srHashT = null, _srLockT = nul
 function _srSetCount(shown, total){
   var el = document.getElementById('srCount');
   if(!el) return;
-  var word = function(n){ return n === 1 ? ' home' : ' homes'; };
+  var com = (document.getElementById('srfTypeSelect') || {}).value === 'Commercial';
+  var word = function(n){ return com ? (n === 1 ? ' property' : ' properties') : (n === 1 ? ' home' : ' homes'); };
   var tot = total.toLocaleString() + (_srResultsCapped ? '+' : '');
   el.textContent = shown === total ? tot + word(total) : shown.toLocaleString() + ' of ' + tot + ' in view';
 }
@@ -10252,22 +10324,25 @@ function updateFavBtn() {
 // Real listings in one city, for Similar homes: one small
 // search_listings call per city per page (the bulk load behind
 // MLS_GRID.ensureInit times out on the server). A town page that already
-// loaded its own listings is reused. Sample rows never count.
-function _lvAreaPool(city){
+// loaded its own listings is reused. Sample rows never count. A commercial
+// listing draws from the city's commercial listings; anything else from the
+// default browse (homes and land), which is what town pages hold.
+function _lvAreaPool(city, commercial){
   city = String(city || '').trim();
   if(!city) return Promise.resolve([]);
   var real = function(rows){ return (rows || []).filter(function(l){ return l && !(l.mlsId && String(l.mlsId).indexOf('DEMO') === 0); }); };
   var have = [];
-  Object.keys(TOWN_LISTINGS).forEach(function(k){ if(TOWN_LISTINGS[k].display === city) have = real(TOWN_LISTINGS[k].listings); });
+  if(!commercial) Object.keys(TOWN_LISTINGS).forEach(function(k){ if(TOWN_LISTINGS[k].display === city) have = real(TOWN_LISTINGS[k].listings); });
   if(have.length >= 6) return Promise.resolve(have);
   _lv.pools = _lv.pools || {};
-  if(!_lv.pools[city]){
-    _lv.pools[city] = (MLS_GRID.enabled && typeof MLS_GRID.searchListings === 'function'
-      ? MLS_GRID.searchListings({ p_cities: [city], p_limit: 400 })
+  var key = city + (commercial ? '|Commercial' : '');
+  if(!_lv.pools[key]){
+    _lv.pools[key] = (MLS_GRID.enabled && typeof MLS_GRID.searchListings === 'function'
+      ? MLS_GRID.searchListings({ p_cities: [city], p_property_type: commercial ? 'Commercial' : null, p_limit: 400 })
       : Promise.resolve([])
-    ).then(real, function(err){ _warn('[Listing] area listings failed:', err && err.message || err); delete _lv.pools[city]; return []; });
+    ).then(real, function(err){ _warn('[Listing] area listings failed:', err && err.message || err); delete _lv.pools[key]; return []; });
   }
-  return _lv.pools[city];
+  return _lv.pools[key];
 }
 
 // The same home carried by both MLSes can slip past the server's dedup when
@@ -10321,10 +10396,13 @@ function findSuggestionsFromPatterns(patterns, excludeAddress) {
   if(!patterns) return [];
   var scored = [];
   var now = Date.now();
+  // Commercial only for someone whose saves are mostly commercial.
+  var wantCommercial = _isCommercialType(patterns.topType);
   ALL_LISTINGS.forEach(function(l){
     var key = propKey(l, l.city);
     if(_favProps[key]) return;
     if(excludeAddress && l.address === excludeAddress) return;
+    if(_isCommercialType(l.type) !== wantCommercial) return;
     var score = 0;
     if(l.type === patterns.topType) score += 3;
     if(l.city === patterns.topTown) score += 3;
@@ -10360,9 +10438,11 @@ function findSuggestionsFromCurrent(currentListing, pool) {
   if(!currentListing) return [];
   var scored = [];
   var now = Date.now();
+  var wantCommercial = _isCommercialType(currentListing.type);
   (pool || ALL_LISTINGS).forEach(function(l){
     if(l.address === currentListing.address && l.price === currentListing.price) return;
     if(_lvSameHome(l, currentListing)) return;
+    if(_isCommercialType(l.type) !== wantCommercial) return; // homes beside homes, commercial beside commercial
     var score = 0;
     if(l.type === currentListing.type) score += 3;
     if(l.city === (currentListing.city || window._currentTownName)) score += 3;
@@ -10388,7 +10468,7 @@ function buildCorysSuggestions(currentListing, townName) {
   if(!container || !currentListing) return;
   container.hidden = true;
   var seq = _lv.seq;
-  _lvAreaPool(currentListing.city || townName).then(function(pool){
+  _lvAreaPool(currentListing.city || townName, _isCommercialType(currentListing.type)).then(function(pool){
     // Its own task, so the render never joins the fetch's task as one long task.
     setTimeout(function(){ if(seq === _lv.seq) _lvSimilarRender(currentListing, townName, pool, container); }, 0);
   });
@@ -11591,7 +11671,8 @@ function _checkPropDeepLink(){
           loadDiv.innerHTML = '<div style="width:40px;height:40px;border:3px solid var(--gold);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite"></div><div style="color:var(--cream);font-family:Outfit,sans-serif;font-size:0.9rem">Loading property details...</div><style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
           document.body.appendChild(loadDiv);
         }
-        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,latitude,longitude,association_fee,association_fee_frequency,year_built,list_date').eq('mlg_can_view', true).limit(1);
+        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,latitude,longitude,association_fee,association_fee_frequency,year_built,list_date').eq('mlg_can_view', true)
+          .neq('property_type', 'Residential Lease').neq('property_type', 'Commercial Lease').limit(1); // leases are never shown (RLS also hides them)
         // An MLS id is any run of letters and digits with no separators; an
         // address slug always contains dashes. The old test was
         // /^[A-Z]{2,4}\d+$/i, which matched Canopy's CAR3170114 but NOT the

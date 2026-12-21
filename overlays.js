@@ -844,7 +844,7 @@ ${propertyPrintTemplate()}
        these; srApplyFilters() reads them. Kept as real selects so every caller
        (hero, town pages, chat, saved searches) sets the same state. -->
   <div class="sr-state" id="srState" hidden>
-    <select id="srfTypeSelect" aria-label="Home type"><option value="">Any type</option><option value="Single Family">Single family</option><option value="Cabin">Cabin</option><option value="Multi-Family">Multi-family</option><option value="Land">Land</option></select>
+    <select id="srfTypeSelect" aria-label="Home type"><option value="">Any type</option><option value="Single Family">Single family</option><option value="Cabin">Cabin</option><option value="Townhome / Condo">Townhome or condo</option><option value="Multi-Family">Multi-family</option><option value="Land">Land</option><option value="Commercial">Commercial</option></select>
     <select id="srfPriceSelect" aria-label="Price"><option value="">Any price</option><option value="0-200000">Under $200K</option><option value="200000-400000">$200K to $400K</option><option value="400000-700000">$400K to $700K</option><option value="700000-1000000">$700K to $1M</option><option value="1000000-99999999">$1M and up</option></select>
     <select id="srfBedsSelect" aria-label="Bedrooms"><option value="">Any beds</option><option value="1">1+ beds</option><option value="2">2+ beds</option><option value="3">3+ beds</option><option value="4">4+ beds</option><option value="5">5+ beds</option></select>
     <select id="srfBathsSelect" aria-label="Bathrooms"><option value="">Any baths</option><option value="1">1+ baths</option><option value="2">2+ baths</option><option value="3">3+ baths</option><option value="4">4+ baths</option></select>
@@ -916,7 +916,7 @@ ${propertyPrintTemplate()}
     <div class="ps-pop-foot"><button type="button" class="btn btn-primary btn-sm" data-close>Done</button></div>
   </div>
   ${menu('srqBedsMenu', 'Bedrooms', [['', 'Any beds'], ['1', '1+ beds'], ['2', '2+ beds'], ['3', '3+ beds'], ['4', '4+ beds'], ['5', '5+ beds']])}
-  ${menu('srqTypeMenu', 'Home type', [['', 'Any type'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Multi-Family', 'Multi-family'], ['Land', 'Land']])}
+  ${menu('srqTypeMenu', 'Home type', [['', 'Any type'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Townhome / Condo', 'Townhome or condo'], ['Multi-Family', 'Multi-family'], ['Land', 'Land'], ['Commercial', 'Commercial']])}
 ${searchDrawerTemplate()}
 </div>
 `;
@@ -956,7 +956,7 @@ ${searchDrawerTemplate()}
         ${seg('srdBaths', 'Bathrooms', [['', 'Any'], ['1', '1+'], ['2', '2+'], ['3', '3+'], ['4', '4+']])}
       </section>
       <section class="sr-fs" aria-labelledby="srdTypeL"><h3 class="field-label" id="srdTypeL">Home type</h3>
-        ${chips('srdType', 'Home type', [['', 'Any'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Multi-Family', 'Multi-family'], ['Land', 'Land']])}
+        ${chips('srdType', 'Home type', [['', 'Any'], ['Single Family', 'Single family'], ['Cabin', 'Cabin'], ['Townhome / Condo', 'Townhome or condo'], ['Multi-Family', 'Multi-family'], ['Land', 'Land'], ['Commercial', 'Commercial']])}
       </section>
       <section class="sr-fs" aria-labelledby="srdLotL"><label class="field"><span class="field-label" id="srdLotL">Lot size</span><select class="select" id="srdLot"><option value="">Any lot size</option><option value="0-0.5">Under 1/2 acre</option><option value="0.5-1">1/2 to 1 acre</option><option value="1-3">1 to 3 acres</option><option value="3-5">3 to 5 acres</option><option value="5-10">5 to 10 acres</option><option value="10-25">10 to 25 acres</option><option value="25-">25+ acres</option></select></label></section>
       <section class="sr-fs srd-restrict-section" id="srdRestrictSection" aria-labelledby="srdRestrictL"><h3 class="field-label" id="srdRestrictL">Restrictions</h3>
