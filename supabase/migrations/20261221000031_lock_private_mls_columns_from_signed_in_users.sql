@@ -20,9 +20,9 @@
 -- Also trimmed from BOTH client roles here:
 --   list_agent_email  Canopy marks List Agent Email "VOW Display Only"
 --   expiration_date   CSAR's IDX feed drops expiration dates
---   directions        gate / lock box codes in free text; same revoke as
---                     20261221000010 (fix/idx-field-compliance), repeated so
---                     either order of applying leaves both roles aligned
+--   directions        gate / lock box codes in free text; anon already lost
+--                     it in 20261221000010 (#122, applied on prod
+--                     2026-12-21); repeating the revoke is a no-op for anon
 -- No public code path selects these columns (app.js, listing-share,
 -- og-listings worker, listings_bulk/search_listings/home_featured RPCs).
 -- Directions still reach the listing page through listing_more_facts()
@@ -45,9 +45,11 @@
 -- view. Step 0 checks the lock itself (the trigger, or role not writable by
 -- column privilege), not the migration version.
 --
--- APPLYING: prod's history has 20261221000020 and 000030 but not #122's
--- 000010/000011, so `supabase db push` needs `--include-all`; copy prod-only
--- migration files (e.g. 20261209000001) into the repo first.
+-- APPLYING: prod already has 20261221000040, which sorts after this file, so
+-- `supabase db push` needs `--include-all`. First copy in any prod-only
+-- migration files still missing from main (as of 2026-12-21:
+-- 20260824000001, 20260824000002, 20261209000001) and dry-run; it should
+-- list only this file.
 --
 -- DEPLOY ORDER: apply this migration, then merge the crm.js / app.js change
 -- that switches the admin reads to mls_listings_admin. Between the two, admin
