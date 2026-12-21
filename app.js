@@ -4826,6 +4826,8 @@ function _lvAdminRaw(listing, seq) {
       var el = document.getElementById(id); if(el) el.innerHTML = '';
     });
   }
+  // Canopy MLS documents: resets for every home, fills for admins only.
+  _lvTry(_lvDocs, listing, seq);
 
   // Fetch full MLS data for admin (private BBO columns + raw_data). Reads the
   // admin-only view; the base table only grants public columns to clients.
@@ -5092,6 +5094,169 @@ function _lvAdminRaw(listing, seq) {
   }
 
   }catch(err){console.error('listing admin panel error:',err)}
+}
+
+// ── Admin: Canopy MLS documents ──────────────────────────────────────
+// Agent-uploaded documents (offer instructions, disclosures, deeds, plats)
+// from the mls-documents edge function. They are broker back office data:
+// nothing here runs and no request is made unless _isAdmin, and the function
+// checks the admin role again on every call. Only the signed-in user's token
+// is sent, never the public key. A file opens in a new tab from a 5 minute
+// signed URL of our own copy; MLS Grid media URLs never reach the page.
+var _LV_DOCS_TTL = 5 * 60 * 1000; // a listing reopened within 5 minutes reuses its list
+var _lvDocsCache = {};
+var _LV_DOC_ICO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>';
+var _LV_DOC_EXT = '<svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>';
+
+// The id to ask about: the listing's own Canopy id, else a known Canopy twin's,
+// else the listing's own id (the function then looks for a Canopy row in the
+// same address group). Demo listings have none.
+function _lvDocsTarget(l){
+  var id = l && l.mlsId != null ? String(l.mlsId) : '';
+  if(!/^[A-Za-z0-9]{1,32}$/.test(id)) return null;
+  var own = MLS_GRID._mlsLabel(l.originatingSystem || '');
+  if(own === 'Canopy MLS' || /^CAR/i.test(id)) return {id: id, own: id, csar: false};
+  var twin = (l.mlsSources || []).filter(function(s){
+    return s && s.system === 'Canopy MLS' && /^[A-Za-z0-9]{1,32}$/.test(String(s.mlsId || ''));
+  })[0];
+  return {id: twin ? String(twin.mlsId) : id, own: id, csar: own === 'CSAR'};
+}
+function _lvDocsErr(err){
+  return err && err.mine ? err.message : 'Could not reach the document service. Try again.';
+}
+function _lvDocsCall(body){
+  return _sb.auth.getSession().then(function(s){
+    var token = s && s.data && s.data.session ? s.data.session.access_token : '';
+    if(!token){ var e = new Error('Sign in again to see documents.'); e.mine = true; throw e; }
+    return fetch(SUPABASE_URL + '/functions/v1/mls-documents', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token, 'apikey': SUPABASE_KEY},
+      body: JSON.stringify(body)
+    });
+  }).then(function(res){
+    return res.json().catch(function(){ return null; }).then(function(data){
+      if(!res.ok){
+        var e = new Error((data && data.error) || 'The document service did not answer. Try again.');
+        e.mine = true; e.code = data && data.code; e.status = res.status;
+        throw e;
+      }
+      return data || {};
+    });
+  });
+}
+function _lvDocs(l, seq){
+  var box = _lvEl('propAdminDocs'), list = _lvEl('propAdminDocsList');
+  var status = _lvEl('propAdminDocsStatus'), note = _lvEl('propAdminDocsNote');
+  if(!box || !list || !status || !note) return;
+  box.hidden = true;
+  list.hidden = true; list.innerHTML = '';
+  note.hidden = true; note.textContent = '';
+  status.hidden = true; status.textContent = '';
+  if(!_isAdmin || !_sb || !l) return;
+  var t = _lvDocsTarget(l);
+  if(!t) return;
+  box.hidden = false;
+  var panel = _lvEl('propAdminNotes');
+  if(panel) panel.hidden = false;
+  var c = _lvDocsCache[t.id];
+  if(c && Date.now() - c.at < _LV_DOCS_TTL){ _lvDocsRender(t, c.data, false); return; }
+  status.textContent = 'Checking Canopy MLS for documents';
+  status.hidden = false;
+  _lvDocsCall({action: 'list', listingId: t.id}).then(function(data){
+    if(seq !== _lv.seq) return;
+    if(!data.stale) _lvDocsCache[t.id] = {at: Date.now(), data: data};
+    _lvDocsRender(t, data, true);
+  }, function(err){
+    if(seq !== _lv.seq) return;
+    status.textContent = _lvDocsErr(err);
+    status.hidden = false;
+  });
+}
+function _lvDocsRender(t, data, fade){
+  var list = _lvEl('propAdminDocsList'), status = _lvEl('propAdminDocsStatus'), note = _lvEl('propAdminDocsNote');
+  var src = data && data.source, docs = (data && data.documents) || [];
+  list.innerHTML = '';
+  list.hidden = true;
+  note.classList.toggle('is-stale', !!(data && data.stale));
+  if(!src || !src.listingId){
+    status.textContent = t.csar ? 'CSAR does not share documents through its feed.' : 'There is no Canopy MLS record for this listing, so there are no documents.';
+    status.hidden = false;
+    note.hidden = true;
+    return;
+  }
+  var stale = data.stale ? 'Canopy MLS did not answer just now, so this list may be out of date. ' : '';
+  if(!docs.length){
+    status.textContent = data.stale ? 'No saved documents for this listing yet.' : 'No documents on this listing.';
+    status.hidden = false;
+    note.textContent = stale;
+    note.hidden = !stale;
+    return;
+  }
+  docs.forEach(function(d){ list.appendChild(_lvDocRow(d, src)); });
+  note.textContent = stale + 'From Canopy MLS' + (src.listingId !== t.own ? ' (' + src.listingId + ')' : '') + '. Agent copy only.';
+  if(fade && window.Motion){ Motion.swap(status, list); Motion.swap(null, note); }
+  else { status.hidden = true; list.hidden = false; note.hidden = false; }
+}
+function _lvDocRow(d, src){
+  var wrap = document.createElement('div');
+  wrap.className = 'lv-doc';
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row lv-doc-row';
+  var name = d.name || d.type || 'Document';
+  b.innerHTML = _LV_DOC_ICO + '<span class="row-label lv-doc-text"><span class="lv-doc-name"></span><span class="lv-doc-type"></span></span><span class="row-meta lv-doc-state" aria-hidden="true"></span>' + _LV_DOC_EXT;
+  b.querySelector('.lv-doc-name').textContent = name;
+  b.querySelector('.lv-doc-type').textContent = d.type && d.type !== name ? d.type : '';
+  b.setAttribute('aria-label', (d.type && d.type !== name ? d.type + ': ' : '') + name + ', opens in a new tab');
+  var msg = document.createElement('p');
+  msg.className = 'lv-doc-msg';
+  msg.setAttribute('role', 'status');
+  msg.hidden = true;
+  b.onclick = function(){ _lvDocOpen(b, msg, d, src); };
+  wrap.appendChild(b);
+  wrap.appendChild(msg);
+  return wrap;
+}
+function _lvDocOpen(b, msg, d, src){
+  if(b.getAttribute('aria-busy') === 'true') return;
+  // The tab opens here, inside the click, so popup blockers allow it; the
+  // signed URL goes into it when the function answers.
+  var w = null;
+  try { w = window.open('', '_blank'); } catch(e){}
+  if(w){
+    try { w.opener = null; } catch(e){}
+    try { w.document.title = 'Opening document'; w.document.body.style.cssText = 'font:16px/1.5 system-ui,sans-serif;padding:24px'; w.document.body.textContent = 'Opening the document'; } catch(e){}
+  }
+  var state = b.querySelector('.lv-doc-state');
+  var done = function(){ b.removeAttribute('aria-busy'); if(state) state.textContent = ''; };
+  b.setAttribute('aria-busy', 'true');
+  if(state) state.textContent = d.stored ? 'Opening' : 'Downloading';
+  msg.hidden = true; msg.textContent = ''; msg.classList.remove('is-error');
+  _lvDocsCall({action: 'open', listingId: src.listingId, mediaKey: d.mediaKey}).then(function(r){
+    done();
+    if(!r || typeof r.url !== 'string' || !/^https:\/\//.test(r.url)){ var e = new Error('The document could not be opened. Try again.'); e.mine = true; throw e; }
+    d.stored = !r.stale; // the cached list now knows a copy is saved
+    if(w && !w.closed){ w.location.replace(r.url); }
+    else {
+      // Blocked anyway: a link the next click can follow (the URL lasts 5 minutes).
+      var a = document.createElement('a');
+      a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open the document';
+      msg.textContent = 'Your browser blocked the new tab. ';
+      msg.appendChild(a);
+      msg.hidden = false;
+      return;
+    }
+    if(r.stale){
+      msg.textContent = 'Opened the copy saved earlier. Canopy MLS has a newer version that could not be downloaded just now.';
+      msg.hidden = false;
+    }
+  }).catch(function(err){
+    done();
+    if(w){ try { w.close(); } catch(e){} }
+    msg.textContent = _lvDocsErr(err);
+    msg.classList.add('is-error');
+    msg.hidden = false;
+  });
 }
 
 // Close the listing. fromPopstate: Back already removed its history entry.
