@@ -789,7 +789,8 @@ ${propertyPrintTemplate()}
   // #srFilters: quick chips (#srfLocation/#srfLocLabel, #srqPrice, #srqBeds,
   // #srqType), set-filter chips in #srChipsExtra, #srfClear. Hidden filter state
   // #srState: srf*Select (gated #srfRestrict/#srfRestrictSelect). #srBody: map
-  // panel (#srMap, draw tools, #srSearchAreaBtn, phone card strip #srStrip) and
+  // panel (#srMap, map tools #srDrawToolbar with the satellite toggle #srSatBtn
+  // and the draw tools, phone card strip #srStrip) and
   // list panel (#srRegion, #srCount, #srSort, #srCards). #srViewToggle, compare
   // tray #srCompareTray, quick-filter popovers (#srfLocDropdown, #srq*Menu) and
   // the filter sheet from searchDrawerTemplate().
@@ -861,13 +862,13 @@ ${propertyPrintTemplate()}
     <div class="sr-map-panel" id="srMapPanel">
       <div class="sr-map-loading" id="srMapLoading" role="status"><span>Loading map</span></div>
       <div id="srMap" class="sr-map"></div>
-      <div class="sr-map-tools" id="srDrawToolbar" role="toolbar" aria-label="Draw a search area">
+      <div class="sr-map-tools" id="srDrawToolbar" role="toolbar" aria-label="Map tools">
+        <button type="button" class="icon-btn is-surface sr-sat-btn" id="srSatBtn" onclick="srToggleSat()" aria-pressed="false" aria-label="Satellite view" title="Satellite"><svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-45 12 12)"><rect x="9.5" y="9" width="5" height="6" rx="1.2"/><rect x="2.5" y="9.75" width="5" height="4.5" rx="0.6"/><rect x="16.5" y="9.75" width="5" height="4.5" rx="0.6"/><path d="M7.5 12h2M14.5 12h2M12 9V6.5"/></g></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawRadius" onclick="srStartRadius()" aria-label="Search a radius: tap the map for the centre" title="Radius"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.5"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawPolygon" onclick="srStartPolygon()" aria-label="Draw a shape: tap points on the map" title="Shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 6.5-3.5 10.5h-11L3 9.5z"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn" id="srDrawFree" onclick="srStartFreedraw()" aria-label="Draw freehand on the map" title="Freehand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c1.5-3 4-5 7-4s4 4 7 3 4-3 4-3"/></svg></button>
         <button type="button" class="icon-btn is-surface sr-draw-btn sr-draw-clear" id="srDrawClear" onclick="srClearDrawing()" aria-label="Clear the drawn area" title="Clear area" style="display:none">${I.x}</button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm sr-search-area-btn" id="srSearchAreaBtn" onclick="srSearchThisArea()">${I.search}Search this area</button>
       <div class="sr-strip" id="srStrip" aria-label="Homes on the map"></div>
     </div>
     <section class="sr-list-panel" id="srListPanel" aria-labelledby="srHeading">
@@ -900,7 +901,7 @@ ${propertyPrintTemplate()}
     </section>
   </div>
 
-  <button type="button" class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()"><svg viewBox="0 0 24 24" id="srToggleIcon" aria-hidden="true">${I.map}</svg><span id="srToggleLabel">Map</span></button>
+  <button type="button" class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()"><svg viewBox="0 0 24 24" id="srToggleIcon" aria-hidden="true">${I.map}</svg><span id="srToggleLabel">Map</span><span class="sr-toggle-n" id="srToggleN" hidden></span></button>
 
   <div class="sr-tray" id="srCompareTray" hidden>
     <div class="sr-tray-thumbs" id="srTrayThumbs" aria-hidden="true"></div>

@@ -885,8 +885,8 @@ var MLS_GRID = {
       hoaFreq: row.association_fee_frequency || '',
       photo: null, // Set from media query
       photos: [],
-      lat: row.latitude && parseFloat(row.latitude) > 34.8 && parseFloat(row.latitude) < 36.0 ? parseFloat(row.latitude) : null,
-      lng: row.longitude && parseFloat(row.longitude) > -84.5 && parseFloat(row.longitude) < -82.5 ? parseFloat(row.longitude) : null,
+      lat: MLS_GRID._coord(row.latitude, MLS_GRID.REGION.s, MLS_GRID.REGION.n),
+      lng: MLS_GRID._coord(row.longitude, MLS_GRID.REGION.w, MLS_GRID.REGION.e),
       yearBuilt: row.year_built,
       // CSAR's list_date came from ListingContractDate, which CSAR's IDX feed
       // leaves out, so a CSAR listing never shows or counts from it. It uses
@@ -902,6 +902,16 @@ var MLS_GRID = {
       addressGroupKey: row.address_group_key || '',
       _src: 'mlsgrid'
     };
+  },
+  // The area both feeds cover. On 2026-12-21 the public rows spanned lat 34.86
+  // to 36.02 and lng -84.32 to -81.48 (CSAR west, Canopy east to Hendersonville,
+  // Asheville and Black Mountain). A coordinate outside this box is a bad
+  // geocode (the state's centre, a Los Angeles default): no pin for it. The old
+  // box stopped at -82.5 and dropped every Canopy home east of Asheville.
+  REGION: { s: 34.8, n: 36.6, w: -84.6, e: -81.4 },
+  _coord: function(v, lo, hi) {
+    var n = parseFloat(v);
+    return isFinite(n) && n > lo && n < hi ? n : null;
   },
   // CSAR's DaysOnMarket is the count as of the record's last MLS update and
   // does not change between updates (median 117 days stale on 2026-12-21),
@@ -1066,13 +1076,19 @@ var MLS_GRID = {
     if(!MLS_GRID.enabled || !_sb) return Promise.resolve([]);
     var t0 = Date.now();
     return _sb.rpc('search_listings', params).then(function(res) {
-      if(res.error) throw new Error(res.error.message);
+      if(res.error) {
+        // Keep PostgREST's code and the HTTP status: the map's bounds search
+        // tells "this server has no such parameters" (PGRST202) from a failure.
+        var err = new Error(res.error.message);
+        err.code = res.error.code; err.status = res.status;
+        throw err;
+      }
       var rows = (res.data && res.data.listings) || [];
       _log('[MLS Grid] search_listings → ' + rows.length + ' rows in ' + (Date.now()-t0) + 'ms');
       // The RPC applies the same type rule (mls_type_filter_match); this
       // keeps the client right against an older RPC too.
       var typeVal = params && params.p_property_type;
-      return rows.filter(function(row) {
+      var out = rows.filter(function(row) {
         return _typeMatches(_listingType(row.property_type, row.property_sub_type), typeVal);
       }).map(function(row) {
         var l = MLS_GRID.mapListing(row);
@@ -1088,6 +1104,10 @@ var MLS_GRID = {
         }];
         return l;
       });
+      // Rows the server sent, before the type check above drops any: a search
+      // that hit p_limit is capped even when fewer rows survive the check.
+      out.rawCount = rows.length;
+      return out;
     });
   },
   // Per-town server-side load. Replaces the eager ~9k-row bulk init() for town
@@ -5712,18 +5732,23 @@ function _lvMapWatch(l, seq){
     return;
   }
   var make = function(){
-    if(seq !== _lv.seq || _lv.map) return;
+    if(seq !== _lv.seq || _lv.map || _lv.mapMk === seq) return;
     if(typeof maplibregl === 'undefined'){
       mc.innerHTML = '<div class="lv-map-empty"><span>The map did not load.</span><a class="btn btn-secondary btn-sm" href="https://www.google.com/maps/search/?api=1&amp;query=' + lat + '%2C' + lng + '" target="_blank" rel="noopener">Open in Google Maps</a></div>';
       return;
     }
-    try {
-      // Zoom 13 keeps nearby roads and the town in view; most listings are rural.
-      _lv.map = new maplibregl.Map({container: mc, style: _srMapStyle(), center: [lng, lat], zoom: 13,
-        cooperativeGestures: true, dragRotate: false, pitchWithRotate: false, attributionControl: true});
-      window._propMap = _lv.map;
-      _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(_lv.map);
-    } catch(e){ console.error('[listing] map', e); }
+    _lv.mapMk = seq;
+    // The same site-palette basemap as the search map (no satellite here).
+    _srMapStyle().then(function(style){
+      if(seq !== _lv.seq || _lv.map) return;
+      try {
+        // Zoom 13 keeps nearby roads and the town in view; most listings are rural.
+        _lv.map = new maplibregl.Map({container: mc, style: style, center: [lng, lat], zoom: 13,
+          cooperativeGestures: true, dragRotate: false, pitchWithRotate: false, attributionControl: true});
+        window._propMap = _lv.map;
+        _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(_lv.map);
+      } catch(e){ console.error('[listing] map', e); }
+    });
   };
   // Building the map is one long task (about 80ms on a laptop). Start it only
   // once the overlay has stopped scrolling for a moment and the page is idle,
@@ -5750,12 +5775,16 @@ function _lvMapWatch(l, seq){
   // The theme can change while the listing is open: tiles and pin follow it.
   _lv.themeMo = new MutationObserver(function(){
     _lvGoldC = '';
-    if(!_lv.map) return;
-    try {
-      _lv.map.setStyle(_srMapStyle());
-      if(_lv.marker) _lv.marker.remove();
-      _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(_lv.map);
-    } catch(e){}
+    var m = _lv.map;
+    if(!m) return;
+    _srMapStyle().then(function(style){
+      if(_lv.map !== m) return; // closed, or another listing, meanwhile
+      try {
+        m.setStyle(style);
+        if(_lv.marker) _lv.marker.remove();
+        _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(m);
+      } catch(e){}
+    });
   });
   _lv.themeMo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 }
@@ -5893,8 +5922,7 @@ var _srActiveCard = null;
 var _srMobileView = 'list';      // 'list' or 'map'
 var _srAllFilteredResults = [];  // Full dropdown-filtered results (before viewport/spatial)
 var _srSearchSeq = 0;            // Monotonic counter; stale RPC responses ignored if seq advanced
-var _srViewportDebounce = null;
-var _srProgrammaticMove = false;  // true during flyTo/fitBounds — suppresses "Search this area" button
+var _srProgrammaticMove = false;  // true during flyTo/fitBounds (the list follows only the person's moves)
 var _srSkipMapFit = false;        // true when refreshing data silently — skips fitBounds/flyTo
 
 // Price pill for map pins (kit price pill): a signed distance field of a 24px
@@ -6022,14 +6050,17 @@ function _srReduced(){ return !!(window.Motion && Motion.reduced()); }
 // Map colours are the kit tokens (css/kit.css), read once per theme and cached.
 var _srTok = null;
 function _srTokens(){
-  if(_srTok) return _srTok;
+  var theme = _srTheme();
+  if(_srTok && _srTok.theme === theme) return _srTok;
   var cs = getComputedStyle(document.documentElement);
   var v = function(n){ return cs.getPropertyValue(n).trim() || 'gray'; };
-  _srTok = { surface: v('--surface'), text: v('--text'), muted: v('--muted'), line2: v('--line-2'),
+  _srTok = { theme: theme, bg: v('--bg'), surface: v('--surface'), text: v('--text'), text2: v('--text-2'),
+    muted: v('--muted'), dim: v('--dim'), line2: v('--line-2'), ok: v('--ok'),
     gold: v('--gold'), goldText: v('--gold-text'), primaryText: v('--primary-text'),
     bgRgb: cs.getPropertyValue('--bg-rgb').trim() || '0, 0, 0' };
   return _srTok;
 }
+function _srTheme(){ return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
 
 // One Motion.popover per element (motion.js caches it on the element). Without
 // motion.js the element is toggled by its data-state attribute.
@@ -6464,14 +6495,28 @@ function _srLayoutChanged(){
   }
   _srSetToggle();
   _srHideStrip();
+  if(_srListStale && _srInView && !_srListHidden()) _srShowInView(_srInView, _srInViewFloor);
   if(_srMap) requestAnimationFrame(function(){ _srMap.resize(); if(!_srMapHidden()){ if(_srMarkersPending) srRenderMarkers(_srMarkersPending); _srMapSync(); } });
 }
+// The phone's Map / List button. On the map it says how many homes are in
+// view ("List · 24"), so the person knows what the list will hold.
+var _srToggleShown = '';
 function _srSetToggle(){
   var toMap = _srMobileView === 'list';
-  var label = document.getElementById('srToggleLabel'), icon = document.getElementById('srToggleIcon'), btn = document.getElementById('srViewToggle');
+  var label = document.getElementById('srToggleLabel'), icon = document.getElementById('srToggleIcon'),
+    btn = document.getElementById('srViewToggle'), num = document.getElementById('srToggleN');
+  var n = toMap ? '' : _srToggleN;
+  var key = (toMap ? 'map' : 'list') + '|' + n;
+  if(key === _srToggleShown) return;
+  var flip = _srToggleShown.split('|')[0] !== (toMap ? 'map' : 'list');
+  _srToggleShown = key;
   if(label) label.textContent = toMap ? 'Map' : 'List';
-  if(btn) btn.setAttribute('aria-label', toMap ? 'Show the map' : 'Show the list');
-  if(icon) icon.innerHTML = toMap ? '<path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'
+  if(num){ num.textContent = n; num.hidden = !n; }
+  if(btn){
+    var c = (document.getElementById('srCount') || {}).textContent || '';
+    btn.setAttribute('aria-label', toMap ? 'Show the map' : 'Show the list' + (n && /\d/.test(c) ? ', ' + c : ''));
+  }
+  if(icon && flip) icon.innerHTML = toMap ? '<path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'
     : '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>';
 }
 
@@ -6502,6 +6547,9 @@ function openSearchResults(filters){
   _srWireOnce();
   var overlay = document.getElementById('searchOverlay');
   if(!overlay) return;
+  // The basemap's style JSON starts loading now, so the map never waits on it.
+  if(!_srMap) _srFetchStyle(_srTheme()).catch(function(){});
+  _srSyncSatBtn();
 
   // Callers pass {location:'A,B', query} (hero, town pages, chat) or, from a
   // saved search, {locations:[...], textQuery}. Both land in the same state.
@@ -6831,12 +6879,257 @@ function _checkCollectionDeepLink(){
   } catch(e){ _warn('[CollectionDeepLink] Error:', e); return false; }
 }
 
-// Free CARTO basemaps (no key): Dark Matter in the dark theme, Voyager in light.
-function _srMapStyle(){
-  return document.documentElement.getAttribute('data-theme') === 'light'
-    ? 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json'
-    : 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+// ═══ MAP STYLE: CARTO basemap in the site palette, optional satellite ═══
+// CARTO's free vector basemap (no key): Positron under the light theme, Dark
+// Matter under the dark. The style JSON is fetched once per theme and every
+// layer is recoloured from the kit tokens by its type and source layer (water,
+// landuse, roads, buildings, boundaries, places), so a layer CARTO adds later
+// still lands in the palette. Labels: text-2 and muted on a bg halo (both are
+// 6:1 or better on the map ground in both themes).
+var _SR_CARTO = {
+  light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
+};
+// Satellite: USGS The National Map orthoimagery (public domain, no key). Tiles
+// stop at 16 around Sylva (404 past it); MapLibre overzooms from there.
+var _SR_SAT = {
+  url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+  attribution: 'Imagery: USDA, USGS The National Map'
+};
+// The towns our own label layer names (_srAddMapLayers); CARTO's copies hide.
+var _SR_TOWN_LABELS = {
+  'Waynesville':{lat:35.4887,lng:-83.0055},'Sylva':{lat:35.3836,lng:-83.2100},
+  'Maggie Valley':{lat:35.5182,lng:-83.0998},'Bryson City':{lat:35.4312,lng:-83.4493},
+  'Cashiers':{lat:35.1032,lng:-83.1160},'Highlands':{lat:35.0527,lng:-83.1968},
+  'Franklin':{lat:35.1824,lng:-83.3810},'Dillsboro':{lat:35.3570,lng:-83.2650},
+  'Cullowhee':{lat:35.3135,lng:-83.1774}
+};
+var _srSat = false;
+try { _srSat = localStorage.getItem('cc-map-sat') === '1'; } catch(e){}
+var _srStyleJson = {};   // theme -> Promise of CARTO's style JSON
+var _srPlans = {};       // theme -> per-layer paint for the map and for satellite
+
+function _srFetchStyle(theme){
+  if(!_srStyleJson[theme]){
+    _srStyleJson[theme] = fetch(_SR_CARTO[theme]).then(function(r){
+      if(!r.ok) throw new Error('map style ' + r.status);
+      return r.json();
+    });
+    _srStyleJson[theme].catch(function(){ delete _srStyleJson[theme]; }); // try again next time
+  }
+  return _srStyleJson[theme];
 }
+// Promise of a MapLibre style object for the current theme. opts.sat draws the
+// imagery; opts.hidePlaces lists place names to leave to our own labels. If the
+// JSON cannot be fetched, CARTO's own style URL (stock colours) still works.
+function _srMapStyle(opts){
+  opts = opts || {};
+  var theme = _srTheme();
+  return _srFetchStyle(theme).then(function(raw){
+    try { return _srBuildStyle(raw, theme, opts); }
+    catch(e){ _warn('[map] restyle failed:', e && e.message); return _SR_CARTO[theme]; }
+  }, function(){ return _SR_CARTO[theme]; });
+}
+
+// Colour helpers: '#rgb', '#rrggbb' or 'rgb(a)(...)' to [r, g, b]; mix; CSS out.
+function _srRgb(c){
+  c = String(c || '').trim();
+  if(c.charAt(0) === '#'){
+    var h = c.slice(1); if(h.length === 3) h = h.replace(/./g, '$&$&');
+    var n = parseInt(h.slice(0, 6), 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  var m = c.match(/rgba?\(([^)]+)\)/);
+  if(m){ var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat); return [p[0], p[1], p[2]]; }
+  return [128, 128, 128];
+}
+function _srMix(a, b, k){ return [0, 1, 2].map(function(i){ return Math.round(a[i] + (b[i] - a[i]) * k); }); }
+function _srCss(c, a){
+  if(a != null && a < 1) return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  return '#' + c.map(function(v){ return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join('');
+}
+// Same lightness, cooled to a quiet slate (hue 200, low saturation): water.
+function _srCool(c, sat){
+  var L = (Math.max(c[0], c[1], c[2]) + Math.min(c[0], c[1], c[2])) / 510;
+  var C = (1 - Math.abs(2 * L - 1)) * sat, m = L - C / 2, X = C * (1 - Math.abs((200 / 60) % 2 - 1));
+  return [Math.round(m * 255), Math.round((m + X) * 255), Math.round((m + C) * 255)]; // hue 180..240: (0, X, C)
+}
+
+// The basemap palette, all of it from the tokens. "ink" is a share of the text
+// colour over the background: hairlines at 0.03, roads 0.1 to 0.24.
+function _srMapPalette(theme){
+  var t = _srTokens(), light = theme === 'light';
+  var bg = _srRgb(t.bg), tx = _srRgb(t.text), ok = _srRgb(t.ok);
+  var ink = function(k){ return _srCss(_srMix(bg, tx, k)); };
+  // Road lines by class, [casing, fill]. Light: white roads with warm grey
+  // edges. Dark: one warm grey line, lighter for bigger roads.
+  var road = light
+    ? { minor: [ink(0.13), t.surface], service: [ink(0.11), t.surface], sec: [ink(0.17), t.surface],
+        pri: [ink(0.2), t.surface], trunk: [ink(0.2), t.surface], mot: [ink(0.25), t.surface],
+        path: ink(0.2), rail: ink(0.16), raildash: t.bg, aero: ink(0.1) }
+    : { minor: [ink(0.085), ink(0.1)], service: [ink(0.07), ink(0.08)], sec: [ink(0.11), ink(0.13)],
+        pri: [ink(0.13), ink(0.16)], trunk: [ink(0.13), ink(0.16)], mot: [ink(0.16), ink(0.2)],
+        path: ink(0.14), rail: ink(0.12), raildash: ink(0.04), aero: ink(0.08) };
+  return {
+    bg: t.bg,
+    land: _srCss(_srMix(bg, ok, light ? 0.06 : 0.045)),   // woods, parks: a hair toward the kit's green
+    landuse: ink(light ? 0.03 : 0.025),
+    water: _srCss(_srCool(_srMix(bg, tx, light ? 0.1 : 0.07), light ? 0.16 : 0.14)),
+    waterLine: _srCss(_srCool(_srMix(bg, tx, light ? 0.15 : 0.1), light ? 0.16 : 0.14)),
+    building: ink(light ? 0.08 : 0.06),
+    buildingTop: ink(light ? 0.045 : 0.035),
+    boundary: ink(light ? 0.17 : 0.15),
+    road: road,
+    label: t.text2, labelMinor: t.muted, labelRoad: t.muted,
+    halo: _srCss(bg, 0.9),
+    raster: light ? {'raster-saturation': -0.1, 'raster-brightness-max': 1}
+                  : {'raster-saturation': -0.15, 'raster-brightness-max': 0.88}
+  };
+}
+
+// Satellite overlay inks: light lines at part opacity, white labels on a dark halo.
+function _srSatInk(a){ return 'rgba(255,255,255,' + a + ')'; }
+var _SR_SAT_HALO = 'rgba(0,0,0,0.72)';
+function _srRoadClass(id){
+  if(/aeroway/.test(id)) return 'aero';
+  if(/rail_dash/.test(id)) return 'raildash';
+  if(/rail/.test(id)) return 'rail';
+  if(/path/.test(id)) return 'path';
+  if(/_mot_|motorway/.test(id)) return 'mot';
+  if(/trunk/.test(id)) return 'trunk';
+  if(/_pri_|primary/.test(id)) return 'pri';
+  if(/_sec_|secondary|tertiary/.test(id)) return 'sec';
+  if(/service/.test(id)) return 'service';
+  return 'minor';
+}
+var _SR_SAT_ROAD = { minor: [0.3, 0.5], service: [0.26, 0.42], sec: [0.38, 0.62], pri: [0.45, 0.74], trunk: [0.45, 0.74], mot: [0.5, 0.8] };
+// One layer's look: base paint, satellite paint (same keys), and whether it
+// hides under the imagery (every fill). null leaves CARTO's paint alone.
+function _srLayerLook(L, pal){
+  var id = L.id, sl = L['source-layer'] || '', paint = L.paint || {};
+  if(L.type === 'background') return { base: {'background-color': pal.bg} };
+  if(L.type === 'fill'){
+    var c = sl === 'water' ? pal.water
+      : sl === 'buildings' ? (/top/.test(id) ? pal.buildingTop : pal.building)
+      : /residential/.test(id) ? pal.landuse : pal.land;
+    if(/shadow/.test(id)) c = 'rgba(0,0,0,0)';
+    var fb = {'fill-color': c};
+    if(paint['fill-outline-color'] != null) fb['fill-outline-color'] = sl === 'buildings' ? pal.building : c;
+    return { base: fb, satHide: true };
+  }
+  if(L.type === 'line'){
+    if(sl === 'roads' || /path/.test(id)){
+      var cls = _srRoadClass(id), r = pal.road[cls];
+      var isCase = /case/.test(id);
+      var col = Array.isArray(r) ? r[isCase ? 0 : 1] : r;
+      var sa = _SR_SAT_ROAD[cls];
+      var sat = sa ? (isCase ? _srSatInk(sa[0])
+          // Fills thin out toward street level, where the imagery shows the road itself.
+          : ['interpolate', ['linear'], ['zoom'], 13, _srSatInk(sa[1]), 16, _srSatInk(+(sa[1] * 0.7).toFixed(2)), 18, _srSatInk(+(sa[1] * 0.5).toFixed(2))])
+        : cls === 'raildash' ? 'rgba(0,0,0,0)' : _srSatInk(cls === 'path' ? 0.4 : 0.35);
+      return { base: {'line-color': col}, sat: {'line-color': sat} };
+    }
+    if(sl === 'water') return { base: {'line-color': pal.waterLine}, satHide: true };
+    if(sl === 'boundaries') return { base: {'line-color': pal.boundary}, sat: {'line-color': _srSatInk(0.4)} };
+    return { base: {'line-color': pal.boundary}, sat: {'line-color': _srSatInk(0.4)} };
+  }
+  if(L.type === 'symbol'){
+    if(!L.layout || L.layout['text-field'] == null || /housenumber/.test(id)) return null; // CARTO keeps house numbers invisible
+    // Cities in text-2, every other name muted: our own town labels (text
+    // colour, capitals) stay the strongest names on the map.
+    var city = sl === 'places' && /city/.test(id);
+    var tc = city ? pal.label : sl === 'roads' ? pal.labelRoad : pal.labelMinor;
+    var base = {'text-color': tc, 'text-halo-color': pal.halo, 'text-halo-width': 1.25, 'text-halo-blur': 0};
+    var sat = {'text-color': city || /town/.test(id) ? '#FFFFFF' : _srSatInk(0.92), 'text-halo-color': _SR_SAT_HALO, 'text-halo-width': 1.4, 'text-halo-blur': 0.5};
+    if(paint['icon-color'] != null){ base['icon-color'] = pal.labelMinor; sat['icon-color'] = '#FFFFFF'; }
+    return { base: base, sat: sat };
+  }
+  return null;
+}
+// MapLibre's own test for expression filters (style-spec isExpressionFilter):
+// the place-name filter below must match the syntax of the one it wraps.
+function _srIsExprFilter(f){
+  if(f === true || f === false) return true;
+  if(!Array.isArray(f) || !f.length) return false;
+  switch(f[0]){
+    case 'has': return f.length >= 2 && f[1] !== '$id' && f[1] !== '$type';
+    case 'in': return f.length >= 3 && (typeof f[1] !== 'string' || Array.isArray(f[2]));
+    case '!in': case '!has': case 'none': return false;
+    case '==': case '!=': case '>': case '>=': case '<': case '<=': return f.length !== 3 || Array.isArray(f[1]) || Array.isArray(f[2]);
+    case 'any': case 'all': return f.slice(1).every(function(s){ return typeof s === 'boolean' || _srIsExprFilter(s); });
+    default: return true;
+  }
+}
+function _srBuildStyle(raw, theme, opts){
+  var st = JSON.parse(JSON.stringify(raw));
+  var pal = _srMapPalette(theme), plan = {}, layers = [], satAt = -1;
+  var hide = opts.hidePlaces || null;
+  (st.layers || []).forEach(function(L){
+    var look = _srLayerLook(L, pal);
+    if(look){
+      L.paint = Object.assign({}, L.paint, look.base);
+      look.vis = (L.layout && L.layout.visibility) || 'visible';
+      plan[L.id] = look;
+      if(opts.sat){
+        if(look.satHide){ L.layout = Object.assign({}, L.layout, {visibility: 'none'}); }
+        else if(look.sat) Object.assign(L.paint, look.sat);
+      }
+    }
+    // CARTO sets town names in capitals; here they are plain case, a step
+    // below our own (capitals, bold) town names.
+    if(L.type === 'symbol' && L['source-layer'] === 'places' && L.layout && L.layout['text-transform']){
+      L.layout = Object.assign({}, L.layout, {'text-transform': 'none'});
+    }
+    if(hide && L.type === 'symbol' && L['source-layer'] === 'places'){
+      L.filter = (!L.filter || _srIsExprFilter(L.filter))
+        ? ['all', L.filter || true, ['!', ['in', ['get', 'name'], ['literal', hide]]]]
+        : ['all', L.filter, ['!in', 'name'].concat(hide)];
+    }
+    // The imagery goes in above the land, water and boundaries, under the roads.
+    if(satAt < 0 && L['source-layer'] === 'roads') satAt = layers.length;
+    layers.push(L);
+  });
+  st.sources = st.sources || {};
+  st.sources.sat = { type: 'raster', tiles: [_SR_SAT.url], tileSize: 256, maxzoom: 16, attribution: _SR_SAT.attribution };
+  layers.splice(satAt < 0 ? Math.min(1, layers.length) : satAt, 0, {
+    id: 'sat-imagery', type: 'raster', source: 'sat',
+    layout: { visibility: opts.sat ? 'visible' : 'none' },
+    paint: Object.assign({'raster-fade-duration': window.Motion ? Motion.t.fast : 160}, pal.raster)
+  });
+  st.layers = layers;
+  _srPlans[theme] = plan;
+  return st;
+}
+
+// Satellite on or off: the button's state, then the map's layers in place
+// (no style reload, so pins, outlines and drawn areas stay put).
+function srToggleSat(){
+  _srSat = !_srSat;
+  try { if(_srSat) localStorage.setItem('cc-map-sat', '1'); else localStorage.removeItem('cc-map-sat'); } catch(e){}
+  _srSyncSatBtn();
+  _srApplySat();
+}
+function _srSyncSatBtn(){
+  var b = document.getElementById('srSatBtn');
+  if(!b) return;
+  b.setAttribute('aria-pressed', String(_srSat));
+  b.classList.toggle('active', _srSat);
+}
+function _srApplySat(){
+  var m = _srMap, plan = m && m._srPlan;
+  if(!plan || !m.getLayer('sat-imagery')) return; // a style still loading is built with the current choice
+  var on = _srSat;
+  Object.keys(plan).forEach(function(id){
+    if(!m.getLayer(id)) return;
+    var r = plan[id];
+    if(r.satHide){ m.setLayoutProperty(id, 'visibility', on ? 'none' : r.vis); return; }
+    var p = on ? r.sat : r.base;
+    if(p) Object.keys(p).forEach(function(k){ m.setPaintProperty(id, k, p[k]); });
+  });
+  m.setLayoutProperty('sat-imagery', 'visibility', on ? 'visible' : 'none');
+  _srApplyMapColors();
+}
+
 // Pin colours from the tokens: surface pill with a hairline ring, gold when
 // hovered or selected, muted text once viewed, a heart prefix when saved.
 function _srPinPaint(){
@@ -6851,44 +7144,49 @@ function _srPinPaint(){
       ['boolean', ['feature-state', 'viewed'], false], t.muted, t.text]
   };
 }
+// Our town names: text colour on a bg halo, or white on a dark halo over imagery.
+function _srTownLabelPaint(){
+  var t = _srTokens();
+  return _srSat ? {'text-color': '#FFFFFF', 'text-halo-color': _SR_SAT_HALO}
+    : {'text-color': t.text, 'text-halo-color': 'rgba(' + t.bgRgb + ',0.85)'};
+}
 function _srApplyMapColors(){
   if(!_srMap || !_srMapLayersReady) return;
-  var t = _srTokens(), pin = _srPinPaint();
+  var t = _srTokens(), pin = _srPinPaint(), town = _srTownLabelPaint();
   Object.keys(pin).forEach(function(k){ _srMap.setPaintProperty('unclustered-point', k, pin[k]); });
-  _srMap.setPaintProperty('town-labels', 'text-color', t.text);
-  _srMap.setPaintProperty('town-labels', 'text-halo-color', 'rgba(' + t.bgRgb + ',0.85)');
+  Object.keys(town).forEach(function(k){ _srMap.setPaintProperty('town-labels', k, town[k]); });
   _srMap.setPaintProperty('town-boundary-fill', 'fill-color', t.gold);
   _srMap.setPaintProperty('town-boundary-line', 'line-color', t.gold);
   ['drawing-fill','drawing-line','drawing-preview-line'].forEach(function(id){
     if(_srMap.getLayer(id)) _srMap.setPaintProperty(id, id === 'drawing-fill' ? 'fill-color' : 'line-color', t.gold);
   });
 }
-// Theme switch: new basemap, then the app layers go back on (style.load).
+// Theme switch: the basemap for the new theme (fetched once, then cached), then
+// the app layers go back on (style.load). Satellite stays as it was.
 var _srStyleSwap = false;
 function _srSwapMapTheme(){
   _srTok = null;
   if(!_srMap) return;
-  var want = _srMapStyle();
-  if(_srMap._srStyleUrl === want){ _srApplyMapColors(); return; }
-  _srMap._srStyleUrl = want;
-  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
-  _srMapLayersReady = false;
-  _srStyleSwap = true;
-  // diff:false forces a full style load, so 'style.load' fires and the app
-  // layers are added back (a diffed swap drops them silently).
-  _srMap.setStyle(want, {diff: false});
+  var theme = _srTheme();
+  if(_srMap._srStyleKey === theme){ _srApplyMapColors(); return; }
+  _srMap._srStyleKey = theme;
+  _srMapStyle({sat: _srSat, hidePlaces: Object.keys(_SR_TOWN_LABELS)}).then(function(style){
+    if(!_srMap || _srMap._srStyleKey !== theme || _srTheme() !== theme) return; // switched again meanwhile
+    if(_srPopup){ _srPopup.remove(); _srPopup = null; }
+    _srMapLayersReady = false;
+    _srStyleSwap = true;
+    _srMap._srPlan = typeof style === 'object' ? _srPlans[theme] : null;
+    // diff:false forces a full style load, so 'style.load' fires and the app
+    // layers are added back (a diffed swap drops them silently).
+    _srMap.setStyle(style, {diff: false});
+  });
 }
 
 function _srAddMapLayers(){
   var tok = _srTokens();
-  // Town labels
-  var townLabelCoords = {
-    'Waynesville':{lat:35.4887,lng:-83.0055},'Sylva':{lat:35.3836,lng:-83.2100},
-    'Maggie Valley':{lat:35.5182,lng:-83.0998},'Bryson City':{lat:35.4312,lng:-83.4493},
-    'Cashiers':{lat:35.1032,lng:-83.1160},'Highlands':{lat:35.0527,lng:-83.1968},
-    'Franklin':{lat:35.1824,lng:-83.3810},'Dillsboro':{lat:35.3570,lng:-83.2650},
-    'Cullowhee':{lat:35.3135,lng:-83.1774}
-  };
+  // Town labels (CARTO's own copies of these names are filtered out of its
+  // place layers in _srBuildStyle; every other place name stays, in muted ink).
+  var townLabelCoords = _SR_TOWN_LABELS;
   if(!_srMap.getSource('town-labels')){
     _srMap.addSource('town-labels',{
       type:'geojson',
@@ -6898,13 +7196,13 @@ function _srAddMapLayers(){
       })}
     });
   }
-  // Hide CARTO native place labels — we use our own town-labels layer
-  var styleLayers = _srMap.getStyle().layers || [];
-  styleLayers.forEach(function(layer){
-    if(layer.type === 'symbol' && (layer.id.indexOf('place') !== -1)){
-      _srMap.setLayoutProperty(layer.id, 'visibility', 'none');
-    }
-  });
+  // The stock CARTO style (the JSON did not load) has no such filter: hide its
+  // place names there, as before, so the towns are not named twice.
+  if(!_srMap._srPlan){
+    (_srMap.getStyle().layers || []).forEach(function(layer){
+      if(layer.type === 'symbol' && layer.id.indexOf('place') !== -1) _srMap.setLayoutProperty(layer.id, 'visibility', 'none');
+    });
+  }
 
   if(!_srMap.getLayer('town-labels')){
     _srMap.addLayer({
@@ -6914,11 +7212,7 @@ function _srAddMapLayers(){
         'text-letter-spacing':0.06, 'text-font':['Open Sans Bold','Arial Unicode MS Bold'],
         'text-allow-overlap':true, 'text-ignore-placement':true
       },
-      paint:{
-        'text-color': tok.text,
-        'text-halo-color': 'rgba(' + tok.bgRgb + ',0.85)',
-        'text-halo-width':2
-      }
+      paint:Object.assign({'text-halo-width':2}, _srTownLabelPaint())
     });
   }
 
@@ -7049,12 +7343,24 @@ function _srApplyBoundaryFilter(now){
 // Map camera moves honour reduced motion (a jump instead of a glide).
 function _srFitOpts(o){ if(_srReduced() || _srMapHidden()) o.duration = 0; return o; }
 
+// The map waits for its style (CARTO's JSON in the site palette, cached per
+// theme after the first fetch, usually already here from the overlay's open).
+var _srMapBuilding = false;
 function initSearchMap(){
+  if(_srMap || _srMapBuilding) return;
+  if(typeof maplibregl === 'undefined'){ _srBuildSearchMap(null); return; } // shows the offline note
+  _srMapBuilding = true;
+  _srMapStyle({sat: _srSat, hidePlaces: Object.keys(_SR_TOWN_LABELS)}).then(function(style){
+    _srMapBuilding = false;
+    if(!_srMap) _srBuildSearchMap(style);
+  });
+}
+function _srBuildSearchMap(style){
   try {
-    var _styleUrl = _srMapStyle();
+    var theme = _srTheme();
     _srMap = new maplibregl.Map({
       container:'srMap',
-      style:_styleUrl,
+      style:style,
       center:[-83.20, 35.38],
       zoom:9,
       attributionControl:{compact:true},
@@ -7069,45 +7375,40 @@ function initSearchMap(){
     // Native handler has built-in smoothing, inertia, and cursor-anchored zoom.
     _srMap.scrollZoom.setZoomRate(1 / 50);
     _srMap.scrollZoom.setWheelZoomRate(1 / 120);
-    // Track active zoom for debouncing moveend side effects.
-    // Cancels any pending card-filter timer the instant a new zoom gesture starts.
-    window._srMoveEndTimer = null;
-    (function(){
-      var el = _srMap.getCanvasContainer();
-      var _zoomSettleTimer = null;
-      el.addEventListener('wheel', function(){
-        window._srActiveZoom = true;
-        clearTimeout(_zoomSettleTimer);
-        clearTimeout(window._srMoveEndTimer);
-        if(window._srCardRenderRAF){ cancelAnimationFrame(window._srCardRenderRAF); window._srCardRenderRAF = null; }
-        _zoomSettleTimer = setTimeout(function(){ window._srActiveZoom = false; }, 400);
-      }, {passive:true});
-    })();
+    // MapLibre's wheel zoom (and a trackpad pinch) fires its moves with no
+    // originalEvent, so the wheel marks them as the person's. A new turn also
+    // cancels a list update still waiting for the map to settle.
+    _srMap.getCanvasContainer().addEventListener('wheel', function(){
+      _srWheeled = true; _srProgrammaticMove = false;
+      clearTimeout(_srFollowT); _srFollowT = 0;
+    }, {passive:true});
 
     _srMap.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
 
-    _srMap._srStyleUrl = _styleUrl;
+    _srMap._srStyleKey = theme;
+    _srMap._srPlan = typeof style === 'object' ? (_srPlans[theme] || null) : null;
+    _srSyncSatBtn();
     // Once style loads, add data layers
     function _srOnMapReady(){
       if(_srMapLayersReady) return; // prevent double-call
       _srAddMapLayers();
+      _srApplySat(); // satellite turned on or off while a theme's style was loading
       var ld = document.getElementById('srMapLoading');
       var swapped = _srStyleSwap; _srStyleSwap = false;
       // First build: the map fades in over the map-ground placeholder (160ms)
       // instead of cutting in. A theme swap redraws in place.
       if(!swapped && window.Motion) Motion.swap(ld, document.getElementById('srMap'));
       else if(ld) ld.hidden = true;
-      // If listings already loaded, render markers + fit bounds + apply viewed/fav states
+      // If listings already loaded, render markers + fit bounds + apply viewed/fav states.
+      // The list already shows the whole set, which the fit puts in view.
       if(_srAllFilteredResults && _srAllFilteredResults.length > 0){
-        srRenderMarkers(_srAllFilteredResults);
+        srRenderMarkers(_srPinRows());
         var withCoords = _srAllFilteredResults.filter(function(l){return l.lat && l.lng});
         if(withCoords.length > 0 && !swapped){
           _srProgrammaticMove = true;
           var bounds = new maplibregl.LngLatBounds();
           withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
           _srMap.fitBounds(bounds, {padding:40, maxZoom:13, duration:0});
-          // The list was rendered before the map existed; narrow it to the view now.
-          if(_srIsSplit()) srFilterCardsByViewport();
         }
         srApplyViewedFavStates();
       }
@@ -7158,17 +7459,18 @@ function initSearchMap(){
       if(!_srIsSplit() && !_srIsDrawing()) _srHideStrip();
     });
 
-    // Auto-filter cards to viewport after zoom/pan settles.
-    // 1s delay so finger-resets between pinches don't trigger mid-zoom.
-    // Timer is on window so the wheel listener can cancel it instantly on new zoom.
-    _srMap.on('moveend',function(){
-      if(_srSpatialFilters.length > 0) return;
-      if(_srProgrammaticMove){ _srProgrammaticMove = false; return; }
-      clearTimeout(window._srMoveEndTimer);
-      window._srMoveEndTimer = setTimeout(function(){
-        if(window._srActiveZoom) return; // still zooming, skip
-        srFilterCardsByViewport();
-      }, 1000);
+    // The list follows the map once a pan or zoom settles (_srFollowMap). Only
+    // the person's own moves count: MapLibre gives those an originalEvent (drag
+    // and its inertia, pinch, keys, double click, the zoom buttons), the wheel
+    // is marked above; a fit or fly has neither. A new move, or a fit starting,
+    // cancels an update still waiting.
+    _srMap.on('movestart', function(){ clearTimeout(_srFollowT); _srFollowT = 0; });
+    _srMap.on('moveend',function(e){
+      var user = !!(e && e.originalEvent) || _srWheeled;
+      _srWheeled = false;
+      if(!user){ _srProgrammaticMove = false; return; }
+      if(_srSpatialFilters.length > 0) return; // a drawn area decides the list
+      _srScheduleFollow();
     });
 
     // Freehand drawing events (mouse and one finger)
@@ -7260,6 +7562,9 @@ function srApplyFilters(){
     // Skip the normal filter pipeline — jump straight to region/render
     _srAllFilteredResults = collectionResults;
     _srCurrentResults = collectionResults;
+    _srResultsCapped = false;
+    _srAreaRows = null;
+    if(!_srSkipMapFit) _srViewNarrowed = false;
     srRenderMarkers(collectionResults);
     if(!_srSkipMapFit){
       _srProgrammaticMove = true;
@@ -7275,7 +7580,9 @@ function srApplyFilters(){
     if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
     window._srCardRenderRAF = requestAnimationFrame(function(){
       window._srCardRenderRAF = null;
-      document.getElementById('srCount').textContent = collectionResults.length + (collectionResults.length !== 1 ? ' homes' : ' home');
+      _srInView = null;
+      _srListStale = false;
+      _srSetCount(collectionResults.length, false, false);
       srRenderCards(collectionResults);
     });
     // Don't update URL hash for collection view
@@ -7386,12 +7693,34 @@ function srApplyFilters(){
   // keystroke. The seq counter ensures only the latest RPC's response renders.
   var seq = ++_srSearchSeq;
   _srLastRpc = rpcParams;
+  _srLastClientSort = clientSort;
+  // A new search frames the map again, so the list is the whole set until the
+  // person moves the map (a silent refresh keeps their view). Map moves wait
+  // for this answer: it refits the map itself.
+  if(!_srSkipMapFit) _srViewNarrowed = false;
+  _srAreaRows = null;
+  clearTimeout(_srFollowT); _srFollowT = 0;
+  _srBasePending = true;
 
-  MLS_GRID.searchListings(rpcParams).then(function(results) {
+  // A drawn area on a broad search: ask the server for the area's box only, so
+  // the shapes are not cut from a capped first 1,000 (older servers: no box).
+  var box = _srSpatialFilters.length ? _srShapesBox() : null;
+  var call = box && _srBoundsOk !== false
+    ? MLS_GRID.searchListings(Object.assign({}, rpcParams, box)).then(function(r){ _srBoundsOk = true; return r; }, function(err){
+        if(!_srBoundsRejected(err)) throw err;
+        _srBoundsOk = false;
+        return MLS_GRID.searchListings(rpcParams);
+      })
+    : MLS_GRID.searchListings(rpcParams);
+
+  call.then(function(results) {
     if(seq !== _srSearchSeq) return; // a newer call superseded us
+    _srBasePending = false;
     results = results || [];
-    // The search returns at most p_limit rows: say "1,000+" rather than a false total.
-    _srResultsCapped = results.length >= (rpcParams.p_limit || 1000) && !_srSpatialFilters.length;
+    // The search returns at most p_limit rows: say "1,000+" rather than a false
+    // total. Counted on what the server sent, before the client's type check.
+    var raw = results.rawCount != null ? results.rawCount : results.length;
+    _srResultsCapped = raw >= (rpcParams.p_limit || _SR_LIMIT);
 
     // Spatial-shape filter stays client-side — the shape predicates are
     // runtime functions, not server-evaluable.
@@ -7401,22 +7730,22 @@ function srApplyFilters(){
         return _srSpatialFilters.some(function(fn){ return fn(l.lat, l.lng); });
       });
     }
-    if(clientSort === 'beds') results = results.slice().sort(function(a, b){ return (b.beds || 0) - (a.beds || 0) || (b.price || 0) - (a.price || 0); });
-    else if(clientSort === 'sqft') results = results.slice().sort(function(a, b){ return (b.sqft || 0) - (a.sqft || 0); });
+    results = _srClientSort(results, clientSort);
 
     // Store full filtered results (before viewport filtering)
     _srAllFilteredResults = results;
     _srCurrentResults = results;
 
   // Render map markers (all filtered results — GPU collision detection handles label visibility)
-  srRenderMarkers(results);
+  srRenderMarkers(_srPinRows());
 
   // Fit map to results — context-aware zoom based on selected areas
   // Skip when silently refreshing data (e.g., MLS init callback) to preserve user's zoom
   var fitted = false;
   if(!_srSkipMapFit){
-    // Flag suppresses "Search this area" button from the resulting moveend
+    // A fit is not the person's move: the list stays the whole set after it.
     _srProgrammaticMove = true;
+    _srWheeled = false;
     if(_srMap && _srMapLayersReady){
       var withCoords = results.filter(function(l){return l.lat && l.lng});
       if(withCoords.length > 0){
@@ -7436,45 +7765,57 @@ function srApplyFilters(){
   }
 
   // Render cards — deferred to next animation frame so map can paint first.
-  // Cancellable via window._srCardRenderRAF if a new zoom starts before cards finish.
   if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
   var _cardResults = results; // capture for closure
   window._srCardRenderRAF = requestAnimationFrame(function(){
     window._srCardRenderRAF = null;
-    var _saBtn = document.getElementById('srSearchAreaBtn');
-    if(_saBtn) _saBtn.classList.remove('visible');
-    // In the split view the list follows the map. After a fit every result is in
-    // view, so the list is the whole set; a silent refresh keeps the user's view.
-    // Homes without map coordinates (address withheld) always stay in the list.
-    var list = _cardResults;
-    var narrowed = _srIsSplit() && _srMap && _srMapLayersReady && !fitted && !_srSpatialFilters.length;
-    if(narrowed){
-      var b = _srMap.getBounds();
-      list = _cardResults.filter(function(l){ return !(l.lat && l.lng) || b.contains(new maplibregl.LngLat(l.lng, l.lat)); });
+    // A silent refresh while the person has the map where they moved it: the
+    // list stays the homes in that view. Otherwise the list is the whole set
+    // (after a fit every home with a pin is in view).
+    if(_srViewNarrowed && !fitted && !_srSpatialFilters.length && _srMap && _srMapLayersReady){
+      _srFollowMap();
+    } else {
+      _srInView = null;
+      _srListStale = false;
+      _srCurrentResults = _cardResults;
+      _srSetCount(_cardResults.length, false, _srResultsCapped);
+      srRenderCards(_cardResults);
     }
-    _srCurrentResults = list;
-    _srSetCount(list.length, _cardResults.length);
-    srRenderCards(list);
     _srMapAfterCards();
   });
   }).catch(function(err){
     if(seq !== _srSearchSeq) return; // stale call's failure — ignore
+    _srBasePending = false;
     _warn('[search] RPC failed:', err && (err.message || err));
     var _countEl2 = document.getElementById('srCount');
     if(_countEl2) _countEl2.textContent = 'Search unavailable';
     _srRenderError();
   });
 }
-var _srLastRpc = null, _srResultsCapped = false, _srHashT = null, _srLockT = null;
+var _srLastRpc = null, _srLastClientSort = null, _srResultsCapped = false, _srHashT = null, _srLockT = null;
+var _SR_LIMIT = 1000; // search_listings' p_limit for the list and the map
 
-// Result count line: "128 homes", or "24 of 128 in view" when the map narrows it.
-function _srSetCount(shown, total){
+// Most bedrooms and Largest home are sorted here (search_listings sorts the rest).
+function _srClientSort(rows, key){
+  if(key === 'beds') return rows.slice().sort(function(a, b){ return (b.beds || 0) - (a.beds || 0) || (b.price || 0) - (a.price || 0); });
+  if(key === 'sqft') return rows.slice().sort(function(a, b){ return (b.sqft || 0) - (a.sqft || 0); });
+  return rows;
+}
+
+// Result count line, and the count on the phone's List button. The whole
+// search: "128 homes", "1,000+ homes" when it hit its limit. Once the list
+// follows the map: "24 homes in view", "24+" when that is a floor (a capped
+// search filtered here because the server has no map box yet).
+var _srToggleN = '';
+function _srSetCount(n, inView, plus){
   var el = document.getElementById('srCount');
-  if(!el) return;
   var com = (document.getElementById('srfTypeSelect') || {}).value === 'Commercial';
-  var word = function(n){ return com ? (n === 1 ? ' property' : ' properties') : (n === 1 ? ' home' : ' homes'); };
-  var tot = total.toLocaleString() + (_srResultsCapped ? '+' : '');
-  el.textContent = shown === total ? tot + word(total) : shown.toLocaleString() + ' of ' + tot + ' in view';
+  plus = !!plus && n > 0;
+  var one = n === 1 && !plus;
+  var num = n.toLocaleString('en-US') + (plus ? '+' : '');
+  if(el) el.textContent = num + (com ? (one ? ' property' : ' properties') : (one ? ' home' : ' homes')) + (inView ? ' in view' : '');
+  _srToggleN = num;
+  _srSetToggle();
 }
 // Results are loading: the first time a skeleton grid, later the current cards dim
 // slightly (after 120ms, so fast answers never flicker) until the new ones land.
@@ -7632,6 +7973,15 @@ function srRenderCards(results){
   if(results.length === 0){
     // The first, bulk listing load can still be on its way: keep the skeleton.
     if(ALL_LISTINGS.length === 0 && MLS_GRID.enabled && !_srLastRpc) { _srMarkLoading(true); return; }
+    // The list follows the map and this part of it has none: say that, not "no match".
+    if(_srViewNarrowed && _srInView === results && _srAllFilteredResults.length){
+      container.innerHTML = '<div class="empty sr-zero" role="status"><div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg></div>' +
+        '<h3 class="empty-title">No homes in this part of the map</h3>' +
+        '<p class="empty-text">Zoom out or move the map to see more homes.</p></div>';
+      if(wasSkeleton && window.Motion) Motion.swap(null, container);
+      _srSyncCompareUi();
+      return;
+    }
     _srRenderZero(container);
     if(wasSkeleton && window.Motion) Motion.swap(null, container);
     _srSyncCompareUi();
@@ -7804,7 +8154,7 @@ function _srCardClick(e){
 }
 function _srFindResult(lid){
   var hit = null;
-  [_srAllFilteredResults, _srCurrentResults].some(function(arr){
+  [_srAllFilteredResults, _srCurrentResults, _srAreaRows].some(function(arr){
     hit = (arr || []).find(function(x){ return _srLid(x) === lid; });
     return !!hit;
   });
@@ -7854,11 +8204,14 @@ function _srMapHidden(){
   var b = document.getElementById('srBody');
   return !_srIsSplit() && !!b && b.classList.contains('map-hidden');
 }
-function srRenderMarkers(results){
+// keep: the same search with more homes (a map-box search), so an open popup
+// or phone card and its gold pin stay.
+function srRenderMarkers(results, keep){
   if(!_srMap) return;
   if(_srMapHidden()){ _srMarkersPending = results; return; }
   _srMarkersPending = null;
-  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
+  if(_srPopup && !keep){ _srPopup.remove(); _srPopup = null; }
+  var keepLid = keep ? _srSelectedLid : null;
 
   // Build lid→numId lookup for card↔marker hover sync via feature-state
   _srLidToNumId = {};
@@ -7873,13 +8226,15 @@ function srRenderMarkers(results){
     _srSelectedNum = null;
     src.setData(geojson);
     if(typeof srApplyViewedFavStates === 'function') srApplyViewedFavStates();
+    if(keepLid != null) _srSelectPin(keepLid);
   }
 }
 
 // Desktop pin click: a small card on the map (photo, price, address, facts,
 // listing broker). The whole card opens the listing; the pin stays gold meanwhile.
-var _srSelectedNum = null;
+var _srSelectedNum = null, _srSelectedLid = null;
 function _srSelectPin(lid){
+  _srSelectedLid = lid == null ? null : lid;
   if(!_srMap || !_srMapLayersReady) return;
   if(_srSelectedNum !== null) _srMap.setFeatureState({source:'listings', id:_srSelectedNum}, {selected:false});
   _srSelectedNum = (lid != null && _srLidToNumId[lid] !== undefined) ? _srLidToNumId[lid] : null;
@@ -8152,38 +8507,154 @@ function srUnhighlightCardById(){
   document.querySelectorAll('#srCards .sr-card.is-selected').forEach(function(c){ c.classList.remove('is-selected', 'highlighted'); });
 }
 
-// ═══ VIEWPORT-BASED CARD FILTERING ═══
-// Deferred to next animation frame so map is never blocked by card DOM work.
-function srFilterCardsByViewport(){
-  if(!_srMap || !_srAllFilteredResults.length) return;
-  if(_srSpatialFilters.length > 0) return; // Drawing active — spatial filter controls cards
-  if(document.getElementById('srBody').classList.contains('map-hidden')) return;
-  if(document.getElementById('srBody').classList.contains('list-hidden')) return; // Mobile map-only — skip card work
-  if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
-  var bounds = _srMap.getBounds();
-  var allResults = _srAllFilteredResults;
-  window._srCardRenderRAF = requestAnimationFrame(function(){
-    window._srCardRenderRAF = null;
-    // Homes without map coordinates (address withheld) always stay in the list.
-    var inView = allResults.filter(function(l){
-      return !(l.lat && l.lng) || bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
-    });
-    var btn = document.getElementById('srSearchAreaBtn');
-    if(btn) btn.classList.remove('visible');
-    _srSetCount(inView.length, allResults.length);
-    // Same homes as now: leave the cards alone (no flash, scroll kept).
-    var cur = _srCurrentResults || [];
-    if(cur.length === inView.length && document.querySelector('#srCards .sr-card') && inView.every(function(l, i){ return cur[i] === l; })) return;
-    _srCurrentResults = inView;
-    srRenderCards(inView);
+// ═══ THE LIST FOLLOWS THE MAP ═══
+// About 350ms after the person's own pan or zoom settles (never after a fit or
+// a fly), the list and its count show only the homes in view. A complete
+// result set is filtered here. A capped one (the search returns at most 1,000
+// rows, so a broad search zoomed into one town would have only a handful of
+// its homes) is searched again inside the map's box. Servers without the box
+// parameters reject them (PGRST202): from then on, for the session, the loaded
+// set is filtered here and the count says "24+". A home without coordinates
+// counts as in view when its town's centre is. Drawn areas win: while one is
+// on the map, the list is the drawn area's homes.
+var _srViewNarrowed = false;  // moved since the last fit: the list is the view
+var _srFollowT = 0;
+var _srInView = null;         // the homes in view, from the last follow
+var _srInViewFloor = false;   // that count is a floor (a capped set filtered here)
+var _srAreaRows = null;       // rows of the last map-box search (capped searches)
+var _srBoundsOk = null;       // map-box search: null untried, true works, false rejected
+var _srBasePending = false;   // a filter search is on its way (it refits the map)
+var _srWheeled = false;       // the move under way is the person's wheel zoom
+var _srListStale = false;     // the homes in view changed while the list was hidden
+
+function _srScheduleFollow(){
+  clearTimeout(_srFollowT);
+  _srFollowT = setTimeout(_srFollowMap, 350);
+}
+function _srListHidden(){
+  var b = document.getElementById('srBody');
+  return !_srIsSplit() && !!b && b.classList.contains('list-hidden');
+}
+function _srFollowMap(){
+  clearTimeout(_srFollowT); _srFollowT = 0;
+  if(!_srMap || !_srMapLayersReady || _srSpatialFilters.length || _srBasePending) return;
+  if(_srMap.isMoving()){ _srScheduleFollow(); return; }
+  _srViewNarrowed = true;
+  var b = _srMap.getBounds();
+  if(_srResultsCapped && _srBoundsOk !== false && _srLastRpc && !_srCollectionMode){ _srAreaSearch(b); return; }
+  _srShowInView(_srAllFilteredResults.filter(function(l){ return _srHomeInView(l, b); }), _srResultsCapped);
+}
+// Kept for older callers: the list follows the map now.
+function srFilterCardsByViewport(){ _srFollowMap(); }
+
+// A capped search, again, inside the map's box (same filters and sort).
+function _srAreaSearch(b){
+  var p = Object.assign({}, _srLastRpc, {
+    p_min_lat: +b.getSouth().toFixed(5), p_max_lat: +b.getNorth().toFixed(5),
+    p_min_lng: +b.getWest().toFixed(5), p_max_lng: +b.getEast().toFixed(5),
+    p_limit: _SR_LIMIT
+  });
+  var seq = ++_srSearchSeq; // a newer search or move supersedes this one
+  if(!_srListHidden()) _srMarkLoading(true);
+  MLS_GRID.searchListings(p).then(function(rows){
+    if(seq !== _srSearchSeq) return;
+    _srBoundsOk = true;
+    var raw = rows.rawCount != null ? rows.rawCount : rows.length;
+    rows = _srClientSort(rows, _srLastClientSort);
+    _srAreaRows = rows;
+    srRenderMarkers(_srPinRows(), true);
+    // A box never returns homes without coordinates: they count by their town.
+    var seen = {};
+    rows.forEach(function(l){ seen[_srLid(l)] = 1; });
+    var extra = _srAllFilteredResults.filter(function(l){ return !(l.lat && l.lng) && !seen[_srLid(l)]; });
+    _srShowInView(rows.concat(extra).filter(function(l){ return _srHomeInView(l, b); }), raw >= _SR_LIMIT);
+  }).catch(function(err){
+    if(seq !== _srSearchSeq) return;
+    if(_srBoundsRejected(err)){
+      _srBoundsOk = false;
+      _log('[search] this server has no map box yet: the list filters the loaded homes');
+    } else _warn('[search] map-box search failed:', err && (err.message || err));
+    _srShowInView(_srAllFilteredResults.filter(function(l){ return _srHomeInView(l, b); }), _srResultsCapped);
   });
 }
+// The server does not know the box parameters (an older search_listings).
+function _srBoundsRejected(err){
+  return !!err && (err.code === 'PGRST202' || err.status === 404 || err.status === 400 ||
+    /could not find the function|schema cache/i.test(err.message || ''));
+}
+// The drawn shapes' bounding box, as search_listings' map-box parameters.
+function _srShapesBox(){
+  var w = 180, s = 90, e = -180, n = -90, any = false;
+  (_srDrawnShapes || []).forEach(function(f){
+    var g = f && f.geometry;
+    var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    polys.forEach(function(poly){ poly.forEach(function(ring){ ring.forEach(function(c){
+      any = true; w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]);
+    }); }); });
+  });
+  return any ? {p_min_lat: +s.toFixed(5), p_max_lat: +n.toFixed(5), p_min_lng: +w.toFixed(5), p_max_lng: +e.toFixed(5)} : null;
+}
 
-// "Search this area" button handler
-function srSearchThisArea(){
-  var btn = document.getElementById('srSearchAreaBtn');
-  if(btn) btn.classList.remove('visible');
-  srFilterCardsByViewport();
+// Is a home in the map's view? Its pin, or for a home without coordinates (the
+// seller hid the address, or a bad geocode) its town's centre.
+function _srHomeInView(l, b){
+  if(l.lat && l.lng) return b.contains([l.lng, l.lat]);
+  var c = _srTownCenter(l.city);
+  return !!c && b.contains([c.lng, c.lat]);
+}
+// A town's centre: TOWN_COORDS, else the middle (median) of that town's homes
+// in the current results, when there are at least 3 and they sit close together
+// (a catch-all like "Other" has no centre).
+var _srCityMid = null, _srCityMidKey = [];
+function _srTownCenter(city){
+  if(!city) return null;
+  if(TOWN_COORDS[city]) return TOWN_COORDS[city];
+  if(!_srCityMid || _srCityMidKey[0] !== _srAllFilteredResults || _srCityMidKey[1] !== _srAreaRows){
+    _srCityMidKey = [_srAllFilteredResults, _srAreaRows];
+    _srCityMid = {};
+    var by = {};
+    _srAllFilteredResults.concat(_srAreaRows || []).forEach(function(h){
+      if(h.lat && h.lng && h.city) (by[h.city] = by[h.city] || []).push(h);
+    });
+    Object.keys(by).forEach(function(c){
+      var a = by[c];
+      if(a.length < 3) return;
+      var q = function(k, f){ var v = a.map(function(h){ return h[k]; }).sort(function(x, y){ return x - y; }); return v[Math.floor((v.length - 1) * f)]; };
+      if(q('lat', 0.75) - q('lat', 0.25) > 0.25 || q('lng', 0.75) - q('lng', 0.25) > 0.3) return;
+      _srCityMid[c] = {lat: q('lat', 0.5), lng: q('lng', 0.5)};
+    });
+  }
+  return _srCityMid[city] || null;
+}
+// Pins: the search's homes, plus the homes a map-box search found in view.
+function _srPinRows(){
+  if(!_srAreaRows || !_srAreaRows.length) return _srAllFilteredResults;
+  var seen = {}, out = [];
+  _srAreaRows.concat(_srAllFilteredResults).forEach(function(l){
+    var k = _srLid(l);
+    if(!seen[k]){ seen[k] = 1; out.push(l); }
+  });
+  return out;
+}
+// The homes in view become the list (now, or when the phone's list next shows).
+function _srShowInView(list, plus){
+  _srInView = list;
+  _srInViewFloor = !!plus;
+  _srSetCount(list.length, true, plus);
+  if(_srListHidden()){ _srListStale = true; _srMarkLoading(false); return; }
+  _srListStale = false;
+  // Same homes as now: leave the cards alone (no flash, scroll kept).
+  var cur = _srCurrentResults || [];
+  if(cur.length === list.length && document.querySelector('#srCards .sr-card') &&
+     list.every(function(l, i){ return _srLid(cur[i]) === _srLid(l); })){ _srMarkLoading(false); return; }
+  _srCurrentResults = list;
+  if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
+  window._srCardRenderRAF = requestAnimationFrame(function(){
+    window._srCardRenderRAF = null;
+    var panel = document.getElementById('srListPanel');
+    if(panel) panel.scrollTop = 0; // a new area starts at the top of its list
+    srRenderCards(list);
+  });
 }
 
 // ═══ SPATIAL MATH ═══
@@ -8583,8 +9054,6 @@ async function saveCurrentSearch() {
 function srToggleView(){
   var body = document.getElementById('srBody');
   if(!body || _srIsSplit()) return;
-  var _saBtn = document.getElementById('srSearchAreaBtn');
-  if(_saBtn) _saBtn.classList.remove('visible');
   if(_srMobileView === 'list'){
     body.classList.remove('map-hidden');
     body.classList.add('list-hidden');
@@ -8603,19 +9072,11 @@ function srToggleView(){
     _srMobileView = 'list';
     _srSetToggle();
     _srHideStrip();
-    // The list shows the homes in the area the map was moved to.
-    if(_srMap && _srMapLayersReady && _srAllFilteredResults.length && _srSpatialFilters.length === 0) {
-      var bounds = _srMap.getBounds();
-      var inView = _srAllFilteredResults.filter(function(l){
-        return !(l.lat && l.lng) || bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
-      });
-      // Same homes as the list already shows (map not moved): keep the cards.
-      var same = _srCurrentResults && inView.length === _srCurrentResults.length &&
-        inView.every(function(l, i){ return l === _srCurrentResults[i]; });
-      _srCurrentResults = inView;
-      _srSetCount(inView.length, _srAllFilteredResults.length);
-      if(!same) srRenderCards(inView);
-    }
+    // The list shows the homes in the area the map was moved to: a move that
+    // just ended is followed now, and homes found while the list was hidden
+    // go in (the follow already counted them on the button).
+    if(_srFollowT) _srFollowMap();
+    if(_srListStale && _srInView) _srShowInView(_srInView, _srInViewFloor);
     if(window.Motion) Motion.swap(null, document.getElementById('srListPanel'));
   }
 }
