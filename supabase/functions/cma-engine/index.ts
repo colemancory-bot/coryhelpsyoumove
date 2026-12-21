@@ -27,6 +27,7 @@ import {
 import {
   canopyLookupRow,
   lookupDisplayAddress,
+  mlsGridListingId,
   navicaLookupRow,
 } from "../_shared/lookup-listing.ts";
 
@@ -1688,10 +1689,13 @@ Deno.serve(async (req: Request) => {
         // MLS Grid only supports filtering on: OriginatingSystemName, ModificationTimestamp,
         // StandardStatus, PropertyType, ListingId, MlgCanView, ListOfficeMlsId.
         // StreetName/StreetNumber/City are NOT filterable. Address search must use Navica or local DB.
-        if (searchId) {
+        const mlsLocalPrefix = Deno.env.get("MLS_LOCAL_PREFIX") || "";
+        const prefixedId = searchId ? mlsGridListingId(searchId, mlsLocalPrefix) : null;
+        if (searchId && !prefixedId) {
+          errors.push("MLS Grid: a listing ID is letters and digits only");
+        }
+        if (prefixedId) {
         try {
-          const mlsLocalPrefix = Deno.env.get("MLS_LOCAL_PREFIX") || "";
-          const prefixedId = mlsLocalPrefix ? `${mlsLocalPrefix}${searchId}` : searchId;
           const filter = `OriginatingSystemName eq '${mlsGridSystem}' and ListingId eq '${prefixedId}'`;
           console.log("[lookup] MLS Grid filter:", filter);
           const url = `https://api.mlsgrid.com/v2/Property?$filter=${filter}&$expand=Media&$top=5`;

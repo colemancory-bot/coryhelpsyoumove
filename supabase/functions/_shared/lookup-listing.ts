@@ -113,6 +113,22 @@ export function maskedLocation(record: MlsRecord, sellerAllowsAddressDisplay: bo
   };
 }
 
+// MLS Grid ListingId for an MLS number typed into the CMA lookup. MLS Grid
+// joins the system code and the MLS's own number with no separator
+// ("CAR4442276", "CARNCM413182": every Canopy row in mls_listings has this
+// shape), but MLS_LOCAL_PREFIX is "CAR_" in prod, so `${prefix}${id}` asked
+// for "CAR_4442276" and never matched. The code is the prefix without its
+// trailing "_". Accepts "4442276", "CAR4442276" or "CAR_4442276", any case.
+// Returns null unless the rest is letters and digits only: the value goes
+// straight into an OData $filter string.
+export function mlsGridListingId(searchId: string, localPrefix: string): string | null {
+  const code = String(localPrefix || "").replace(/_+$/, "").toUpperCase();
+  let id = String(searchId || "").trim().toUpperCase();
+  if (code && id.startsWith(code)) id = id.slice(code.length).replace(/^_/, "");
+  if (!/^[A-Z0-9]+$/.test(id)) return null;
+  return `${code}${id}`;
+}
+
 // Street line for the lookup's result list, from the (masked) row.
 export function lookupDisplayAddress(row: Record<string, unknown>): string {
   return [row.street_number, row.street_name, row.street_suffix]

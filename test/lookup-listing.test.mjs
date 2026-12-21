@@ -7,6 +7,7 @@ import {
   canopyDisplayGates,
   canopyLookupRow,
   lookupDisplayAddress,
+  mlsGridListingId,
   navicaDisplayGates,
   navicaLookupRow,
 } from "../supabase/functions/_shared/lookup-listing.ts";
@@ -182,4 +183,29 @@ test("cma-engine lookup-listing inserts only, through the shared builders", () =
   // and no unmasked address or coordinate taken straight from an MLS record.
   assert.doesNotMatch(block, /mlg_can_view\s*:/);
   assert.doesNotMatch(block, /:\s*r\.(StreetNumber|StreetName|StreetSuffix|UnitNumber|Latitude|Longitude)\b/);
+});
+
+// MLS Grid ListingIds are the system code and the MLS number with no
+// separator ("CAR4442276"); prod's MLS_LOCAL_PREFIX is "CAR_".
+test("mlsGridListingId builds MLS Grid's CAR<number> form from any typed shape", () => {
+  for (const typed of ["4442276", " 4442276 ", "CAR4442276", "car4442276", "CAR_4442276"]) {
+    assert.equal(mlsGridListingId(typed, "CAR_"), "CAR4442276", typed);
+  }
+  assert.equal(mlsGridListingId("NCM413182", "CAR_"), "CARNCM413182");
+  assert.equal(mlsGridListingId("CARNCM413182", "CAR_"), "CARNCM413182");
+  assert.equal(mlsGridListingId("4442276", "CAR"), "CAR4442276");
+  assert.equal(mlsGridListingId("4442276", ""), "4442276");
+});
+
+test("mlsGridListingId refuses anything that is not letters and digits", () => {
+  for (const bad of ["", "   ", "CAR_", "4442276' or 1 eq 1", "44 42", "4442276&$top=999", "CAR-4442276"]) {
+    assert.equal(mlsGridListingId(bad, "CAR_"), null, JSON.stringify(bad));
+  }
+});
+
+test("cma-engine lookup queries MLS Grid through mlsGridListingId", () => {
+  const src = readFileSync(new URL("../supabase/functions/cma-engine/index.ts", import.meta.url), "utf8");
+  assert.match(src, /mlsGridListingId\(searchId, mlsLocalPrefix\)/);
+  assert.doesNotMatch(src, /\$\{mlsLocalPrefix\}\$\{searchId\}/);
+  assert.match(src, /ListingId eq '\$\{prefixedId\}'/);
 });
