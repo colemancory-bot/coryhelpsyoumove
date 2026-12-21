@@ -1313,7 +1313,7 @@ async function loadListings() {
         // separate mls_media table. Nothing in the listings tab actually
         // consumed it; the bad SELECT was just throwing 400 and breaking
         // the entire CMA tab.
-        var resp = await _sb.from('mls_listings').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
+        var resp = await _sb.from('mls_listings_admin').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
         if (resp.error) throw resp.error;
         if (!resp.data || !resp.data.length) break;
         data = data.concat(resp.data);
@@ -1684,7 +1684,7 @@ async function loadListingRawData(listingKey, detailsEl) {
   if (!pre || pre.dataset.loaded) return;
   pre.dataset.loaded = '1';
   try {
-    var resp = await _sb.from('mls_listings').select('raw_data').eq('listing_key', listingKey).single();
+    var resp = await _sb.from('mls_listings_admin').select('raw_data').eq('listing_key', listingKey).single();
     if (resp.error) throw resp.error;
     pre.textContent = JSON.stringify(resp.data.raw_data, null, 2);
   } catch(e) {
@@ -2816,7 +2816,7 @@ function cmaDetectConstructionType(listing) {
 async function cmaSelectSubject(listingKey) {
   toast('Loading subject property...', 'info');
   // Fetch full listing
-  var { data: listing } = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+  var { data: listing } = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
   if (!listing) { toast('Listing not found', 'error'); return; }
   // Fetch or extract feature tags
   var { data: tags } = await _sb.from('cma_feature_tags').select('*').eq('listing_key', listingKey).is('agent_id', null).maybeSingle();
@@ -4658,7 +4658,7 @@ function cmaShowAddMlsCompModal() {
 async function cmaAddCompFromMls(listingKey) {
   toast('Loading comp…', 'info');
   try {
-    var listingResp = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+    var listingResp = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
     if (listingResp.error || !listingResp.data) {
       toast('Listing not found: ' + ((listingResp.error && listingResp.error.message) || ''), 'error');
       return;

@@ -3729,9 +3729,10 @@ function openProp(listing, townName, sourceCardEl) {
     _activateOverlay();
   }
 
-  // Fetch full MLS data for admin — reads raw_data from Navica API
+  // Fetch full MLS data for admin (private BBO columns + raw_data). Reads the
+  // admin-only view; the base table only grants public columns to clients.
   if(_isAdmin && listing.listingKey && _sb) {
-    _sb.from('mls_listings')
+    _sb.from('mls_listings_admin')
       .select('*')
       .eq('listing_key', listing.listingKey)
       .maybeSingle()

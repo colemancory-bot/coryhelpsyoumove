@@ -53,8 +53,11 @@ test("crm.js calls the CMA functions with the session token", () => {
 
 test("admin.html loads the new crm.js", () => {
   const html = read("admin.html");
-  assert.match(html, /<script src="crm\.js\?v=9"><\/script>/);
-  assert.doesNotMatch(html, /crm\.js\?v=(?!9")/);
+  // v=9 shipped the admin-auth wiring; later bumps must keep it at 9 or above.
+  const tags = [...html.matchAll(/<script src="crm\.js\?v=(\d+)"><\/script>/g)];
+  assert.equal(tags.length, 1, "admin.html loads crm.js exactly once");
+  assert.ok(Number(tags[0][1]) >= 9, `crm.js?v=${tags[0][1]} is older than v=9`);
+  assert.doesNotMatch(html, /crm\.js(?!\?v=\d+")/);
 });
 
 // ── Migration: the weekly extract cron can be patched ──
