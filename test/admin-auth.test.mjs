@@ -1,7 +1,9 @@
-// Caller check for the admin-only CMA edge functions on this branch
-// (cma-engine, cma-extract-features). Node strips the TypeScript types, so the
-// shared helper is imported directly. crm.js, cma-pdf and the cron migration
-// are covered by the same test on fix/cma-admin-auth (main line).
+// Caller check for the admin-only CMA edge functions: guard behaviour, the
+// Supabase adapters, and the wiring of cma-engine and cma-extract-features.
+// Keep this file byte-identical on main and feat/cma-accuracy-phase0-1 so the
+// two lines merge cleanly; main-only checks (cma-pdf, crm.js, admin.html, the
+// cron migration) live in test/cma-auth-wiring.test.mjs on main.
+// Node strips the TypeScript types, so the shared helper is imported directly.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -74,7 +76,7 @@ async function quietly(fn) {
 
 // ── (a)-(d): rejected or allowed without any lookup ──
 
-test("anon key (the one in crm.js) gets 401 with zero lookups", async () => {
+test("the public anon key gets 401 with zero lookups", async () => {
   const { requireAdmin, calls } = guard();
   for (const token of [ANON_KEY, jwt({ iss: "supabase", role: "anon", exp: T0 / 1000 + 60 })]) {
     const res = await requireAdmin(req({ Authorization: `Bearer ${token}`, apikey: token }));
