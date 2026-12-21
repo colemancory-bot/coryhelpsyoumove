@@ -2088,6 +2088,12 @@ var _chatOpenedAt = 0, _chatReturnFocus = null, _chatNoAnim = false, _chatUnlock
 function _chatUnderOverlay(){
   return !!document.querySelector('#propOverlay.active, #searchOverlay.active, #compareOverlay.active, .page-overlay.active, #mobileMenu.open, #srdOverlay.open');
 }
+// Search or a listing opening over the first-visit preview closes the preview
+// (it shows 3.5s after landing, so a quick first search can open under it).
+function _chatHidePreview(){
+  var cp=document.getElementById('chatPreview');
+  if(cp) cp.classList.remove('show');
+}
 function _chatClearUnread(){
   var nc=document.getElementById('navChat');if(nc)nc.classList.remove('has-unread');
   var mc=document.getElementById('mobileCta');if(mc)mc.classList.remove('has-unread');
@@ -4020,6 +4026,7 @@ function openProp(listing, townName, sourceCardEl) {
   _lvGallery(listing, townName, pending, 0, 5);
 
   o.classList.add('active');
+  _chatHidePreview();
   var url = '?listing=' + _lvSlug(listing, townName);
   try {
     if(swap && history.state && history.state.page === 'property') history.replaceState({page: 'property'}, '', url);
@@ -6599,6 +6606,7 @@ function openSearchResults(filters){
   overlay.classList.remove('is-instant');
   var wasOpen = overlay.classList.contains('active');
   overlay.classList.add('active');
+  _chatHidePreview();
   clearTimeout(_srLockT);
   if(!wasOpen){
     // The overlay covers the screen, so the soft lock is enough (no page
