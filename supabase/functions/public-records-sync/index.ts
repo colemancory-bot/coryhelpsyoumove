@@ -4,9 +4,17 @@
 
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// See ../_shared/cron-auth.ts for why.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
+});
 
 // NC OneMap Parcels FeatureServer — covers all 100 NC counties
 const NC_ONEMAP_URL =
@@ -35,6 +43,9 @@ serve(async (req) => {
   if (req.method !== "POST") {
     return new Response("POST required", { status: 405 });
   }
+
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 

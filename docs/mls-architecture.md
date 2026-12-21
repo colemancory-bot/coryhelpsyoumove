@@ -36,6 +36,13 @@ If a listing on MLS B later gets better data than the current winner on MLS A, t
 - `mls-grid-backfill-media` — every 2 min, downloads Canopy winner photos to R2 (losers are skipped via an `is_winner` check against `mls_listings` on each page)
 - `mls-cleanup-orphan-media` — hourly at :37, processes the 24h-grace cleanup queue
 
+### Who may call the sync functions (2026-12-21)
+`mls-sync`, `navica-sync` and `search-alerts` (and `public-records-sync`, not deployed) answer 401 unless the request carries `x-cron-secret: <Vault cron_secret>` or `Authorization: Bearer <service role key>`. Before this, the public anon key in `app.js` could run any action, including `health` with an arbitrary `filter`/`expand` that proxied MLS Grid back-office data. The check is `supabase/functions/_shared/cron-auth.ts`; the functions read the secret through the service-role-only RPC `get_cron_secret()`, so Vault is the only copy.
+- Every cron job that calls these functions sends the header, looked up from Vault at run time (`20261221000020_cron_secret_for_sync_functions.sql`). A new cron job must add `'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret' LIMIT 1)` to its headers, or it gets 401s.
+- Manual runs (e.g. walking a stuck cursor forward): use the service role key, `supabase projects api-keys --project-ref kzaabnnwjupjqvydiqlz`.
+- Deploy `mls-sync` and `navica-sync` with `--no-verify-jwt` (their current setting); `search-alerts` without it.
+- Rotate: update the Vault secret (`vault.update_secret`). Warm function instances keep the old value for up to 5 minutes, so expect a few 401s in that window.
+
 ## Site-Side Reader
 - `app.js` MLS_GRID section loads only `is_winner=true` rows from Supabase, plus a small sibling projection for loser attribution (`listing_id`, `originating_system_name`, `attribution_contact`).
 - `_attachMlsSources` builds the `mlsSources` array on each listing from the sibling map. Replaces the old client-side `_deduplicateListings` (deleted).

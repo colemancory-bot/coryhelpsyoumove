@@ -3,13 +3,16 @@
 //
 // Deploy: supabase functions deploy search-alerts
 // Schedule: pg_cron after MLS sync (e.g. every 6 hours)
-// Invoke: POST /functions/v1/search-alerts (no auth required — internal only)
+// Invoke: POST /functions/v1/search-alerts
+// Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
+//         else 401. See ../_shared/cron-auth.ts.
 //
 // Env vars required:
 //   RESEND_API_KEY — Resend email API key
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY — Supabase admin access
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -23,6 +26,14 @@ const corsHeaders = {
 };
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// Without it anyone could fire the saved-search email run.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(supabase),
+  headers: corsHeaders,
+});
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -82,6 +93,9 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
+
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
 
   try {
     let totalAlertsSent = 0;
