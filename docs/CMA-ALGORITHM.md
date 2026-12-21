@@ -32,6 +32,18 @@ npx supabase functions deploy cma-engine
 > Deploy WITHOUT `--no-verify-jwt`. The function runs with `verify_jwt=true` in
 > production; passing the flag would silently make it public.
 
+`cma-pdf` also runs with verify_jwt on (deploy plain); `cma-extract-features` runs with it off (`npx supabase functions deploy cma-extract-features --no-verify-jwt`).
+
+### Auth
+
+All three CMA functions (`cma-engine`, `cma-pdf`, `cma-extract-features`) use the service-role client, so each checks the caller first via `supabase/functions/_shared/admin-auth.ts` and answers 401/403 before reading the body. verify_jwt alone is not enough: the public anon key is a valid JWT. Allowed callers:
+
+- a signed-in admin: `Authorization: Bearer <session access token>` where `profiles.role = 'admin'` (what `crm.js` sends via `cmaAuthHeaders()`);
+- operator scripts (`scripts/cma-*.mjs`): `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>`;
+- `cma-extract-features` only: the weekly pg_cron job, via header `x-cron-secret` (added to the job by migration `20261221000040`).
+
+The anon key alone gets 401.
+
 ---
 
 ## Standard Adjustments
