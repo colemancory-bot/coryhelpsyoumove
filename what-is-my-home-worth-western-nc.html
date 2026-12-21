@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Google Analytics 4 -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-FRXENGTEZF"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-FRXENGTEZF');</script>
@@ -41,114 +41,102 @@
   ]
 }
 </script>
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<script>(function(){try{var t=localStorage.getItem('cc-theme')||localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(t==='light')document.getElementById('themeColor').setAttribute('content','#F8F6F1');}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=109">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css?v=113">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
-<meta name="theme-color" content="#0C0B09" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F8F6F1" media="(prefers-color-scheme: light)">
-<style>
-/* ====== Home Valuation tool (self-contained) ====== */
-.hv-wrap{max-width:760px;margin:0 auto;padding:0 1.25rem}
-.hv-intro{text-align:center;padding-top:5rem;margin-bottom:2.5rem}
-.hv-intro .section-label{justify-content:center}
-.hv-intro h1{font-family:'Cormorant Garamond',Georgia,serif;font-size:clamp(2.1rem,5vw,3.2rem);font-weight:300;color:var(--cream);line-height:1.12;margin:0.5rem 0 1rem}
-.hv-intro h1 em{font-style:italic;color:var(--gold)}
-.hv-lead{color:var(--text-muted);font-size:1rem;line-height:1.7;max-width:38rem;margin:0 auto}
-.hv-card{border:1px solid var(--border);background:var(--bg-warm);border-radius:14px;padding:1.75rem 1.5rem;margin-bottom:1.5rem}
-.hv-card-title{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.5rem;font-weight:400;color:var(--cream);margin:0 0 0.35rem}
-.hv-card-sub{color:var(--text-muted);font-size:0.85rem;margin:0 0 1.25rem}
-.hv-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
-.hv-field{display:flex;flex-direction:column;gap:0.35rem}
-.hv-field.full{grid-column:1/-1}
-.hv-field label{font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-muted)}
-.hv-field .opt{text-transform:none;letter-spacing:normal;opacity:0.6;font-size:0.7rem}
-.hv-field input,.hv-field select,.hv-field textarea{background:var(--bg);border:1px solid var(--border);color:var(--cream);font-family:'Outfit',sans-serif;font-size:0.95rem;padding:0.7rem 0.8rem;border-radius:8px;width:100%}
-.hv-field textarea{resize:vertical;line-height:1.55;min-height:96px}
-.hv-field input:focus,.hv-field select:focus,.hv-field textarea:focus{outline:none;border-color:var(--gold)}
-.hv-field input::placeholder,.hv-field textarea::placeholder{color:var(--text-muted);opacity:0.55}
-/* sliders */
-.hv-slider{padding:1rem 0;border-bottom:1px solid var(--border)}
-.hv-slider:last-child{border-bottom:none}
-.hv-slider-q{color:var(--cream);font-size:0.98rem;margin-bottom:0.75rem}
-.hv-scale{display:flex;align-items:center;gap:0.85rem}
-.hv-anchor{flex:0 0 84px;width:84px}
-.hv-anchor-img{position:relative;width:84px;height:64px;border-radius:7px;border:1px solid var(--border);background-color:var(--bg);background-size:cover;background-position:center;background-image:linear-gradient(135deg,rgba(196,176,140,0.10),rgba(12,11,9,0.5));overflow:hidden}
-.hv-anchor-img span{position:absolute;left:0;right:0;bottom:0;background:rgba(12,11,9,0.72);color:var(--cream);font-size:0.58rem;line-height:1.15;text-align:center;padding:2px 3px}
-.hv-slide-mid{flex:1;display:flex;flex-direction:column;align-items:center;gap:0.4rem}
-.hv-range{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;background:linear-gradient(90deg,#6e5c39,var(--gold));outline:none}
-.hv-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;background:var(--gold);border:3px solid var(--bg);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,0.5)}
-.hv-range::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--gold);border:3px solid var(--bg);cursor:pointer}
-.hv-val{font-size:0.82rem;color:var(--gold);font-weight:500;min-height:1.1em}
-.hv-error{display:none;color:#e0a3a3;background:rgba(180,80,80,0.12);border:1px solid rgba(180,80,80,0.3);border-radius:8px;padding:0.7rem 0.9rem;font-size:0.85rem;margin-bottom:1rem}
-.hv-submit{display:block;width:100%;background:var(--gold);color:var(--bg);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:600;letter-spacing:0.2em;text-transform:uppercase;padding:1rem;border:none;border-radius:9px;cursor:pointer;transition:background 0.3s}
-.hv-submit:hover{background:var(--gold-light)}
-.hv-fineprint{color:var(--text-muted);font-size:0.78rem;text-align:center;margin-top:0.9rem;line-height:1.6}
-.hv-perks{display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;margin:1.25rem 0 0;list-style:none;padding:0}
-.hv-perks li{color:var(--text-muted);font-size:0.82rem;display:flex;align-items:center;gap:0.4rem}
-.hv-perks svg{width:15px;height:15px;stroke:var(--gold);fill:none;stroke-width:2}
-.hv-cta-btn{display:inline-block;margin-top:1.5rem;background:var(--gold);color:var(--bg);font-family:'Outfit',sans-serif;font-size:0.72rem;font-weight:600;letter-spacing:0.2em;text-transform:uppercase;padding:0.9rem 2rem;border-radius:9px;text-decoration:none;transition:background 0.3s}
-.hv-cta-btn:hover{background:var(--gold-light)}
-.hv-content{max-width:680px;margin:0 auto 1rem;text-align:left}
-.hv-content h2{font-family:'Cormorant Garamond',Georgia,serif;font-size:clamp(1.5rem,3.5vw,2rem);font-weight:400;color:var(--cream);line-height:1.2;margin:2.5rem 0 0.85rem}
-.hv-content h2 em{font-style:italic;color:var(--gold)}
-.hv-content p{color:var(--text-body);font-size:0.95rem;line-height:1.8;margin-bottom:1rem}
-.hv-content ul{color:var(--text-body);font-size:0.95rem;line-height:1.8;margin:0 0 1.25rem 1.25rem}
-.hv-content li{margin-bottom:0.5rem}
-.hv-content strong{color:var(--cream)}
-.hv-content a{color:var(--gold);text-decoration:underline}
-.hv-formhead{max-width:680px;margin:3rem auto 1.5rem;text-align:center;padding-top:2.5rem;border-top:1px solid var(--border)}
-.hv-formhead h2{font-family:'Cormorant Garamond',Georgia,serif;font-size:clamp(1.6rem,4vw,2.3rem);font-weight:300;color:var(--cream);margin-bottom:0.6rem}
-.hv-formhead h2 em{font-style:italic;color:var(--gold)}
-.hv-formhead p{color:var(--text-muted);font-size:0.92rem;line-height:1.7;max-width:34rem;margin:0 auto}
-.hv-thanks{display:none;text-align:center;border:1px solid var(--border);background:var(--bg-warm);border-radius:14px;padding:3rem 1.5rem}
-.hv-thanks h2{font-family:'Cormorant Garamond',Georgia,serif;font-weight:400;color:var(--cream);font-size:2rem;margin:0 0 0.75rem}
-.hv-thanks p{color:var(--text-muted);line-height:1.7;max-width:30rem;margin:0 auto 0.5rem}
-.hv-disc{font-size:0.72rem;color:var(--text-muted);line-height:1.6;margin-top:1.5rem}
-@media(max-width:560px){.hv-grid{grid-template-columns:1fr}.hv-anchor{flex-basis:64px;width:64px}.hv-anchor-img{width:64px;height:50px}}
-</style>
+<script defer src="motion.js?v=113"></script>
 </head>
 <body>
-<div class="grain"></div>
-
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-<nav class="nav" id="nav">
-  <a href="index.html" class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw"></a>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="index.html" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text">
+      <span class="nav-logo-name">Cory Coleman</span>
+      <span class="nav-logo-sub">Real Estate</span>
+    </span>
+  </a>
+
   <div class="nav-center">
-    <a href="index.html#about">About</a>
+    <a href="index.html#listings">Search homes</a>
     <a href="index.html#areas">Areas</a>
-    <a href="index.html#listings">Properties</a>
+    <a href="what-is-my-home-worth-western-nc.html" aria-current="page">Home value</a>
     <a href="blog/">Blog</a>
-    <a href="index.html#contact">Contact</a>
+    <a href="events.html">Events</a>
+    <a href="about-cory-coleman.html">About</a>
   </div>
+
+  <a href="index.html#listings" class="search-pill nav-search" aria-label="Search homes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+
   <div class="nav-right">
-    <div class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle light/dark mode">
-      <span class="t-sun">☀</span>
-      <span class="t-moon">☽</span>
-    </div>
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span>
+      <span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
     <a href="tel:8285066413" class="nav-phone">
-      <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
       (828) 506-6413
     </a>
+    <a class="nav-chat" id="navChat" href="index.html#chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <span class="nav-chat-label">Chat bot</span>
+      <span class="nav-chat-dot" aria-hidden="true"></span>
+    </a>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
   </div>
 </nav>
+
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
+
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="index.html#listings" onclick="closeMobile()">Search homes</a>
+    <a href="index.html#areas" onclick="closeMobile()">Areas</a>
+    <a href="what-is-my-home-worth-western-nc.html" aria-current="page" onclick="closeMobile()">Home value</a>
+    <a href="blog/" onclick="closeMobile()">Blog</a>
+    <a href="events.html" onclick="closeMobile()">Events</a>
+    <a href="about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
+
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <a class="btn btn-secondary" href="index.html#contact" onclick="closeMobile()">Talk to Cory</a>
+  </div>
+
+  <div class="mobile-menu-divider"></div>
+
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
+  </div>
+</div>
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
 </header>
 
-<main>
+<main id="main" class="page-main page-top">
 <div class="hv-wrap">
 
   <div class="hv-intro">
-    <div class="section-label">Free Home Valuation</div>
+    <p class="section-label">Free Home Valuation</p>
     <h1>What's Your <em>Western NC</em> Home Worth?</h1>
     <p class="hv-lead">Zillow's estimate is an algorithm. It cannot see your view, your road, or what you have put into your home, and on mountain properties there often are not enough comparable sales for it to get close. Here is how home values actually work in these mountains, and how to get a real number for yours.</p>
     <ul class="hv-perks">
-      <li><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> A real market analysis, not a guess</li>
-      <li><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> Based on recent local sales</li>
-      <li><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> No cost, no obligation</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg> A real market analysis, not a guess</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg> Based on recent local sales</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg> No cost, no obligation</li>
     </ul>
-    <a href="#valuation-form" class="hv-cta-btn">Get my free valuation</a>
+    <a href="#valuation-form" class="btn btn-primary btn-lg hv-cta-btn">Get my free valuation</a>
   </div>
 
   <div class="hv-content">
@@ -208,12 +196,12 @@
       <h3 class="hv-card-title">Tell me about your home</h3>
       <p class="hv-card-sub">Everything here is optional. The more you share, the more accurate I can be.</p>
       <div class="hv-grid">
-        <div class="hv-field full"><label>Property address <span class="opt">(optional)</span></label><input type="text" name="address" placeholder="123 Mountain View Rd, Waynesville"></div>
-        <div class="hv-field"><label>Bedrooms <span class="opt">(optional)</span></label><select name="beds"><option value="">Select</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6+</option></select></div>
-        <div class="hv-field"><label>Bathrooms <span class="opt">(optional)</span></label><select name="baths"><option value="">Select</option><option>1</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4+</option></select></div>
-        <div class="hv-field"><label>Stories <span class="opt">(optional)</span></label><select name="stories"><option value="">Select</option><option>1</option><option>1.5</option><option>2</option><option>3+</option></select></div>
-        <div class="hv-field"><label>Basement <span class="opt">(optional)</span></label><select name="basement"><option value="">Select</option><option>None</option><option>Unfinished</option><option>Partially finished</option><option>Finished</option></select></div>
-        <div class="hv-field full"><label>Acreage <span class="opt">(optional)</span></label><input type="text" name="acres" inputmode="decimal" placeholder="e.g. 0.5, 2, 10"></div>
+        <div class="hv-field field full"><label class="field-label" for="hv-address">Property address <span class="opt">(optional)</span></label><input class="input" id="hv-address" type="text" name="address" autocomplete="street-address" placeholder="123 Mountain View Rd, Waynesville"></div>
+        <div class="hv-field field"><label class="field-label" for="hv-beds">Bedrooms <span class="opt">(optional)</span></label><select class="select" id="hv-beds" name="beds"><option value="">Select</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6+</option></select></div>
+        <div class="hv-field field"><label class="field-label" for="hv-baths">Bathrooms <span class="opt">(optional)</span></label><select class="select" id="hv-baths" name="baths"><option value="">Select</option><option>1</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4+</option></select></div>
+        <div class="hv-field field"><label class="field-label" for="hv-stories">Stories <span class="opt">(optional)</span></label><select class="select" id="hv-stories" name="stories"><option value="">Select</option><option>1</option><option>1.5</option><option>2</option><option>3+</option></select></div>
+        <div class="hv-field field"><label class="field-label" for="hv-basement">Basement <span class="opt">(optional)</span></label><select class="select" id="hv-basement" name="basement"><option value="">Select</option><option>None</option><option>Unfinished</option><option>Partially finished</option><option>Finished</option></select></div>
+        <div class="hv-field field full"><label class="field-label" for="hv-acres">Acreage <span class="opt">(optional)</span></label><input class="input" id="hv-acres" type="text" name="acres" inputmode="decimal" placeholder="e.g. 0.5, 2, 10"></div>
       </div>
     </div>
 
@@ -222,65 +210,65 @@
       <p class="hv-card-sub">Slide each one. There are no wrong answers, this just helps me understand your home before we talk.</p>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Overall condition</div>
+        <div class="hv-slider-q" id="hvq-condition">Overall condition</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/condition-1.jpg')"><span>1 · Needs work</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="condition" oninput="hvUpdate(this)"><div class="hv-val" id="val-condition">3 · Average</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/condition-5.jpg')"><span>5 · Like new</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/condition-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · Needs work</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="condition" aria-labelledby="hvq-condition" aria-describedby="val-condition" oninput="hvUpdate(this)"><div class="hv-val" id="val-condition">3 · Average</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/condition-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Like new</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Fit and finish</div>
+        <div class="hv-slider-q" id="hvq-finish">Fit and finish</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/finish-1.jpg')"><span>1 · Builder basic</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="finish" oninput="hvUpdate(this)"><div class="hv-val" id="val-finish">3 · Average</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/finish-5.jpg')"><span>5 · Luxury</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/finish-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · Builder basic</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="finish" aria-labelledby="hvq-finish" aria-describedby="val-finish" oninput="hvUpdate(this)"><div class="hv-val" id="val-finish">3 · Average</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/finish-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Luxury</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Kitchen</div>
+        <div class="hv-slider-q" id="hvq-kitchen">Kitchen</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/kitchen-1.jpg')"><span>1 · Original</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="kitchen" oninput="hvUpdate(this)"><div class="hv-val" id="val-kitchen">3 · Average</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/kitchen-5.jpg')"><span>5 · Renovated</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/kitchen-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · Original</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="kitchen" aria-labelledby="hvq-kitchen" aria-describedby="val-kitchen" oninput="hvUpdate(this)"><div class="hv-val" id="val-kitchen">3 · Average</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/kitchen-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Renovated</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">View</div>
+        <div class="hv-slider-q" id="hvq-view">View</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/view-1.jpg')"><span>1 · None</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="view" oninput="hvUpdate(this)"><div class="hv-val" id="val-view">3 · Partial</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/view-5.jpg')"><span>5 · Long-range</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/view-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · None</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="view" aria-labelledby="hvq-view" aria-describedby="val-view" oninput="hvUpdate(this)"><div class="hv-val" id="val-view">3 · Partial</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/view-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Long-range</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Outdoor living</div>
+        <div class="hv-slider-q" id="hvq-outdoor">Outdoor living</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/outdoor-1.jpg')"><span>1 · None</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="outdoor" oninput="hvUpdate(this)"><div class="hv-val" id="val-outdoor">3 · Average</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/outdoor-5.jpg')"><span>5 · Resort-style</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/outdoor-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · None</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="outdoor" aria-labelledby="hvq-outdoor" aria-describedby="val-outdoor" oninput="hvUpdate(this)"><div class="hv-val" id="val-outdoor">3 · Average</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/outdoor-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Resort-style</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Privacy and setting</div>
+        <div class="hv-slider-q" id="hvq-privacy">Privacy and setting</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/privacy-1.jpg')"><span>1 · Close neighbors</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="privacy" oninput="hvUpdate(this)"><div class="hv-val" id="val-privacy">3 · Average</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/privacy-5.jpg')"><span>5 · Secluded</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/privacy-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · Close neighbors</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="3" data-cat="privacy" aria-labelledby="hvq-privacy" aria-describedby="val-privacy" oninput="hvUpdate(this)"><div class="hv-val" id="val-privacy">3 · Average</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/privacy-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Secluded</span></div></div>
         </div>
       </div>
 
       <div class="hv-slider">
-        <div class="hv-slider-q">Waterfront</div>
+        <div class="hv-slider-q" id="hvq-waterfront">Waterfront</div>
         <div class="hv-scale">
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/waterfront-1.jpg')"><span>1 · None</span></div></div>
-          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="1" data-cat="waterfront" oninput="hvUpdate(this)"><div class="hv-val" id="val-waterfront">1 · None</div></div>
-          <div class="hv-anchor"><div class="hv-anchor-img" style="background-image:url('images/valuation/waterfront-5.jpg')"><span>5 · Lake / river</span></div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/waterfront-1.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>1 · None</span></div></div>
+          <div class="hv-slide-mid"><input type="range" class="hv-range" min="1" max="5" step="1" value="1" data-cat="waterfront" aria-labelledby="hvq-waterfront" aria-describedby="val-waterfront" oninput="hvUpdate(this)"><div class="hv-val" id="val-waterfront">1 · None</div></div>
+          <div class="hv-anchor"><div class="hv-anchor-img"><img src="images/valuation/waterfront-5.jpg" alt="" width="500" height="375" loading="lazy" decoding="async"><span>5 · Lake / river</span></div></div>
         </div>
       </div>
     </div>
@@ -288,19 +276,19 @@
     <div class="hv-card">
       <h3 class="hv-card-title">Anything else I should know?</h3>
       <p class="hv-card-sub">Optional. The details a website never captures are often what matter most.</p>
-      <div class="hv-field full"><label>Other important details <span class="opt">(optional)</span></label><textarea name="details" rows="4" placeholder="Recent updates like a new roof, HVAC, or windows. Special features. Anything you think affects the value that a website would never know about."></textarea></div>
+      <div class="hv-field field full"><label class="field-label" for="hv-details">Other important details <span class="opt">(optional)</span></label><textarea class="textarea" id="hv-details" name="details" rows="4" placeholder="Recent updates like a new roof, HVAC, or windows. Special features. Anything you think affects the value that a website would never know about."></textarea></div>
     </div>
 
     <div class="hv-card">
       <h3 class="hv-card-title">Where should I send it?</h3>
       <p class="hv-card-sub">I'll review your home and send your valuation, usually within one business day.</p>
-      <div id="hvError" class="hv-error"></div>
+      <div id="hvError" class="hv-error" role="alert"></div>
       <div class="hv-grid">
-        <div class="hv-field"><label>Name</label><input type="text" name="name" placeholder="Jane Smith" required></div>
-        <div class="hv-field"><label>Email</label><input type="email" name="email" placeholder="jane@example.com" required></div>
-        <div class="hv-field full"><label>Phone <span class="opt">(optional)</span></label><input type="tel" name="phone" placeholder="(828) 555-0123"></div>
+        <div class="hv-field field"><label class="field-label" for="hv-name">Name</label><input class="input" id="hv-name" type="text" name="name" autocomplete="name" placeholder="Jane Smith" required></div>
+        <div class="hv-field field"><label class="field-label" for="hv-email">Email</label><input class="input" id="hv-email" type="email" name="email" autocomplete="email" placeholder="jane@example.com" required></div>
+        <div class="hv-field field full"><label class="field-label" for="hv-phone">Phone <span class="opt">(optional)</span></label><input class="input" id="hv-phone" type="tel" name="phone" autocomplete="tel" placeholder="(828) 555-0123"></div>
       </div>
-      <button type="submit" class="hv-submit">Get My Free Valuation</button>
+      <button type="submit" class="btn btn-primary btn-lg btn-block hv-submit">Get My Free Valuation</button>
       <p class="hv-fineprint">Your information is never sold or rented. Cory uses it only to prepare your valuation and follow up, as described in the <a href="/privacy/">Privacy Policy</a>. This is a comparative market analysis (an opinion of value), not a formal appraisal.</p>
     </div>
 
@@ -322,26 +310,43 @@
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-brand">
-      <div class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw"></div>
-      <p>Your trusted guide to real estate across Western North Carolina. From mountain homes to peaceful acreage, honest guidance and real results.</p>
+      <div class="nav-logo">
+        <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy">
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+      </div>
+      <p>Real estate across Western North Carolina, from mountain homes to acreage. Straight answers and local knowledge.</p>
       <div class="footer-social">
-        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" aria-label="Facebook"><svg viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
-        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" aria-label="Instagram"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
-        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" fill="none"/></svg></a>
-        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Cory Coleman on Google"><svg viewBox="0 0 24 24"><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg></a>
-        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review" title="Leave a Google review"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
+        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
+        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><path d="M9.75 15.02l5.75-3.27-5.75-3.27v6.54z"/></svg></a>
+        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Google Business Profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></a>
+        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
       </div>
     </div>
-    <div class="footer-col"><h4>Quick Links</h4><a href="index.html#about">About</a><a href="index.html#areas">Communities</a><a href="index.html#listings">Properties</a><a href="index.html#contact">Contact</a></div>
-    <div class="footer-col"><h4>Communities</h4><a href="towns/waynesville.html">Waynesville</a><a href="towns/sylva.html">Sylva</a><a href="towns/bryson-city.html">Bryson City</a><a href="towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="about-cory-coleman.html">About</a><a href="index.html#areas">Communities</a><a href="index.html#listings">Properties</a><a href="index.html#testimonials">Reviews</a><a href="index.html#contact">Contact</a><a href="what-is-my-home-worth-western-nc.html">Home value</a></div>
+    <div class="footer-col"><h4>Communities</h4><a href="towns/waynesville.html">Waynesville</a><a href="towns/sylva.html">Sylva</a><a href="towns/maggie-valley.html">Maggie Valley</a><a href="towns/bryson-city.html">Bryson City</a><a href="towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="towns/franklin.html">Franklin</a><a href="towns/dillsboro.html">Dillsboro</a><a href="towns/cullowhee.html">Cullowhee</a><a href="blog/">Blog</a><a href="events.html">Events</a></div>
   </div>
-  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo"> Keller Williams Great Smokies. All rights reserved.</p></div>
+
+  <div class="footer-nap">
+    <span>Cory Coleman, Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a></span>
+    <span class="footer-legal"><a href="privacy/">Privacy Policy</a><a href="data-deletion/">Data deletion</a><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></span>
+  </div>
+  <div class="fair-housing">
+    <div class="fair-housing-inner">
+      <svg class="fair-housing-logo" viewBox="0 0 24 24" width="28" height="28" aria-label="Equal Housing Opportunity"><path d="M12 3L2 12h3v9h14v-9h3L12 3zm0 2.84L19 12h-2v7H7v-7H5l7-6.16z" fill="currentColor"/><rect x="9" y="14" width="6" height="1.5" fill="currentColor"/><rect x="9" y="17" width="6" height="1.5" fill="currentColor"/></svg>
+      <div class="fair-housing-text">
+        <strong>Equal Housing Opportunity.</strong> Cory Coleman and Keller Williams Great Smokies fully support the principles of the Fair Housing Act. We do not discriminate on the basis of race, color, religion, national origin, sex, disability, or familial status.
+      </div>
+    </div>
+  </div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
 </footer>
 
 <script>
 // Minimal self-contained behavior (no app.js/MLS needed on this page).
-(function(){ try{ var s=localStorage.getItem('cc-theme'); if(s) document.documentElement.setAttribute('data-theme', s); }catch(e){} })();
-function toggleTheme(){ var d=document.documentElement; var n=d.getAttribute('data-theme')==='dark'?'light':'dark'; d.setAttribute('data-theme', n); try{localStorage.setItem('cc-theme', n);}catch(e){} }
+// Theme restore and toggleTheme come from the head script and shared.js.
 
 var HV_DESC = {
   condition:['Needs work','Below average','Average','Well maintained','Like new'],
@@ -451,5 +456,6 @@ function hvSubmit(e){
   return false;
 }
 </script>
+<script defer src="shared.js?v=113"></script>
 </body>
 </html>

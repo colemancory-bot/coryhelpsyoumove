@@ -2,7 +2,18 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('cc-theme') || localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'light') document.getElementById('themeColor').setAttribute('content', '#F8F6F1');
+    } catch (e) {}
+  })();
+</script>
 <title>Privacy Policy | Cory Coleman Real Estate</title>
 <meta name="description" content="Privacy policy for coryhelpsyoumove.com. Learn how we collect, use, and protect your personal information when using our real estate services.">
 <link rel="canonical" href="https://coryhelpsyoumove.com/privacy/">
@@ -30,133 +41,91 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
-<style>
-/* ── THEME ── */
-:root,[data-theme="dark"]{
-  --bg:#0C0B09;--bg-warm:#141210;--card-bg:#1A1815;--surface:#211F1B;
-  --border:rgba(196,176,140,0.12);--border-hover:rgba(196,176,140,0.3);
-  --gold:#C4B08C;--gold-light:#D4C4A0;--gold-dark:#A08A60;
-  --cream:#F5F0E8;--text-muted:rgba(245,240,232,0.55);--text-body:rgba(245,240,232,0.75);
-  --nav-bg:rgba(12,11,9,0.92);
-}
-[data-theme="light"]{
-  --bg:#F8F6F1;--bg-warm:#F0EDE6;--card-bg:#FFFFFF;--surface:#EBE7DF;
-  --border:rgba(120,100,70,0.12);--border-hover:rgba(120,100,70,0.25);
-  --gold:#8B7748;--gold-light:#A08A58;--gold-dark:#6B5A38;
-  --cream:#1A1815;--text-muted:rgba(26,24,21,0.5);--text-body:rgba(26,24,21,0.7);
-  --nav-bg:rgba(248,246,241,0.92);
-}
-
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Outfit','Helvetica Neue',sans-serif;background:var(--bg);color:var(--cream);line-height:1.7;overflow-x:hidden;transition:background 0.5s,color 0.5s}
-a{color:var(--gold);text-decoration:none}
-a:hover{color:var(--gold-light)}
-::selection{background:var(--gold);color:var(--bg)}
-
-/* ── NAV ── */
-.nav{position:fixed;top:0;left:0;right:0;z-index:1000;padding:1rem 3rem;display:flex;align-items:center;justify-content:space-between;background:var(--nav-bg);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--border)}
-.nav-logo{display:flex;align-items:center;gap:1.25rem;text-decoration:none;color:var(--cream)}
-.nav-logo-name{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.5rem;font-weight:300;letter-spacing:0.05em}
-.nav-logo-name span{color:var(--gold)}
-.nav-logo-sub{font-size:0.5rem;letter-spacing:0.25em;text-transform:uppercase;color:var(--text-muted);font-family:'Outfit',sans-serif}
-.nav-links{display:flex;align-items:center;gap:2rem}
-.nav-links a{font-size:0.7rem;font-weight:400;letter-spacing:0.18em;text-transform:uppercase;color:var(--text-muted);transition:color 0.3s}
-.nav-links a:hover,.nav-links a.active{color:var(--gold)}
-.nav-right{display:flex;align-items:center;gap:1.5rem}
-.nav-phone{display:flex;align-items:center;gap:0.4rem;font-size:0.78rem;color:var(--text-body);letter-spacing:0.06em;text-decoration:none}
-.nav-phone svg{width:16px;height:16px;fill:none;stroke:var(--gold);stroke-width:2}
-.theme-toggle{cursor:pointer;font-size:1rem;padding:4px 8px;border-radius:20px;border:1px solid var(--border);transition:all 0.3s}
-.theme-toggle:hover{border-color:var(--gold)}
-[data-theme="dark"] .t-sun{display:none}
-[data-theme="light"] .t-moon{display:none}
-.nav-logo-text{display:flex;flex-direction:column;line-height:1.1;gap:0.15rem}
-.nav-divider{width:1px;height:36px;background:var(--border);flex-shrink:0}
-.nav-kw{height:44px;width:auto;opacity:0.85;transition:opacity 0.3s}
-.nav-kw:hover{opacity:1}
-[data-theme="light"] .nav-kw{filter:invert(1)}
-.nav-toggle{display:none;flex-direction:column;gap:5px;padding:5px;cursor:pointer;border:none;background:none}
-.nav-toggle span{width:22px;height:1.5px;background:var(--cream);transition:all 0.3s}
-.mobile-menu{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--nav-bg);backdrop-filter:blur(20px);z-index:999;flex-direction:column;align-items:center;justify-content:center;gap:2rem;opacity:0;pointer-events:none;transition:opacity 0.4s}
-.mobile-menu.open{opacity:1;pointer-events:all}
-.mobile-menu a{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.8rem;font-weight:300;color:var(--cream);text-decoration:none;letter-spacing:0.05em}
-.mobile-menu a:hover{color:var(--gold)}
-@media(max-width:900px){
-  .nav-links{display:none}
-  .nav-kw{display:none}
-  .nav-divider{display:none}
-  .nav-toggle{display:flex}
-  .mobile-menu{display:flex}
-}
-
-/* ── CONTENT ── */
-.policy-hero{padding:140px 20px 40px;text-align:center;max-width:800px;margin:0 auto}
-.policy-hero .section-label{font-size:0.65rem;letter-spacing:0.35em;text-transform:uppercase;color:var(--gold);margin-bottom:16px;font-weight:500}
-.policy-hero h1{font-family:'Cormorant Garamond',Georgia,serif;font-size:2.8rem;font-weight:300;line-height:1.15;margin-bottom:16px}
-.policy-hero p{color:var(--text-muted);font-size:0.9rem}
-.policy-content{max-width:740px;margin:0 auto;padding:0 20px 80px}
-.policy-content h2{font-family:'Cormorant Garamond',Georgia,serif;font-size:1.5rem;font-weight:400;margin:2.5rem 0 0.75rem;color:var(--cream);border-bottom:1px solid var(--border);padding-bottom:0.5rem}
-.policy-content h3{font-size:0.95rem;font-weight:600;margin:1.5rem 0 0.5rem;color:var(--gold)}
-.policy-content p{color:var(--text-body);font-size:0.92rem;margin-bottom:1rem;line-height:1.8}
-.policy-content ul{color:var(--text-body);font-size:0.92rem;margin:0 0 1rem 1.5rem;line-height:1.8}
-.policy-content li{margin-bottom:0.35rem}
-.policy-content strong{color:var(--cream)}
-
-/* ── FOOTER ── */
-.policy-footer{border-top:1px solid var(--border);padding:40px 20px;text-align:center}
-.policy-footer p{color:var(--text-muted);font-size:0.85rem;margin-bottom:8px}
-.policy-footer a{color:var(--gold)}
-
-@media(max-width:600px){
-  .policy-hero h1{font-size:2rem}
-  .nav{padding:1rem 1.25rem}
-}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="../styles.css?v=113">
+<link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
+<script defer src="../motion.js?v=113"></script>
+<script defer src="../shared.js?v=113"></script>
 </head>
 <body>
 
-<!-- ═══ NAV ═══ -->
-<nav class="nav" id="nav">
-  <a href="index.html" class="nav-logo">
-    <div class="nav-logo-text">
-      <div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div>
-      <div class="nav-logo-sub">Real Estate</div>
-    </div>
-    <div class="nav-divider"></div>
-    <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies" class="nav-kw">
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="../index.html" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text">
+      <span class="nav-logo-name">Cory Coleman</span>
+      <span class="nav-logo-sub">Real Estate</span>
+    </span>
   </a>
-  <div class="nav-links">
-    <a href="index.html#about">About</a>
-    <a href="index.html#areas">Areas</a>
-    <a href="index.html#listings">Properties</a>
-    <a href="events.html">Events</a>
-    <a href="blog/">Blog</a>
-    <a href="index.html#contact">Contact</a>
+
+  <div class="nav-center">
+    <a href="../index.html#listings">Search homes</a>
+    <a href="../index.html#areas">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html">Home value</a>
+    <a href="../blog/">Blog</a>
+    <a href="../events.html">Events</a>
+    <a href="../about-cory-coleman.html">About</a>
   </div>
+
+  <a href="../index.html#listings" class="search-pill nav-search" aria-label="Search homes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+
   <div class="nav-right">
-    <div class="theme-toggle" onclick="toggleTheme()"><span class="t-sun">&#9728;</span><span class="t-moon">&#9789;</span></div>
-    <a href="tel:8285066413" class="nav-phone"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>(828) 506-6413</a>
-    <button class="nav-toggle" id="navToggle" onclick="document.getElementById('mobileMenu').classList.toggle('open');this.classList.toggle('active')"><span></span><span></span><span></span></button>
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span>
+      <span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
+    <a href="tel:8285066413" class="nav-phone">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+      (828) 506-6413
+    </a>
+    <a href="../index.html#chat" class="nav-chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <span class="nav-chat-label">Chat bot</span>
+    </a>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
   </div>
 </nav>
-<div class="mobile-menu" id="mobileMenu">
-  <a href="index.html#about" onclick="closeMobileMenu()">About</a>
-  <a href="index.html#areas" onclick="closeMobileMenu()">Areas</a>
-  <a href="index.html#listings" onclick="closeMobileMenu()">Properties</a>
-  <a href="events.html" onclick="closeMobileMenu()">Events</a>
-  <a href="blog/" onclick="closeMobileMenu()">Blog</a>
-  <a href="index.html#contact" onclick="closeMobileMenu()">Contact</a>
-</div>
 
-<!-- ═══ HERO ═══ -->
-<div class="policy-hero">
-  <div class="section-label">Legal</div>
-  <h1>Privacy Policy</h1>
-  <p>Last updated: June 3, 2026</p>
-</div>
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="../index.html#listings" onclick="closeMobile()">Search homes</a>
+    <a href="../index.html#areas" onclick="closeMobile()">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home value</a>
+    <a href="../blog/" onclick="closeMobile()">Blog</a>
+    <a href="../events.html" onclick="closeMobile()">Events</a>
+    <a href="../about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
 
-<!-- ═══ CONTENT ═══ -->
-<div class="policy-content">
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <a class="btn btn-secondary" href="../index.html#contact" onclick="closeMobile()">Talk to Cory</a>
+  </div>
+
+  <div class="mobile-menu-divider"></div>
+
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
+  </div>
+</div>
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
+</header>
+
+<main id="main" class="page-top policy">
+  <header class="policy-hero">
+    <p class="eyebrow">Legal</p>
+    <h1 class="t-h1">Privacy Policy</h1>
+    <p>Last updated: June 3, 2026</p>
+  </header>
+
+  <div class="policy-content prose">
 
   <h2>Introduction</h2>
   <p>This privacy policy explains how Cory Coleman, licensed real estate agent with Keller Williams Great Smokies ("we," "us," or "our"), collects, uses, and protects your personal information when you visit <strong>coryhelpsyoumove.com</strong> (the "Site") or use our real estate services.</p>
@@ -238,18 +207,61 @@ a:hover{color:var(--gold-light)}
     <li><strong>Phone:</strong> <a href="tel:8285066413">(828) 506-6413</a></li>
     <li><strong>Office:</strong> 96 W Sylva Shopping Area, Sylva, NC 28779</li>
   </ul>
+  </div>
+</main>
 
-</div>
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <div class="nav-logo">
+        <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy">
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+      </div>
+      <p>Real estate across Western North Carolina, from mountain homes to acreage. Straight answers and local knowledge.</p>
+      <div class="footer-social">
+        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
+        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><path d="M9.75 15.02l5.75-3.27-5.75-3.27v6.54z"/></svg></a>
+        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Google Business Profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></a>
+        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
+      </div>
+    </div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="../about-cory-coleman.html">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../index.html#testimonials">Reviews</a><a href="../index.html#contact">Contact</a><a href="../what-is-my-home-worth-western-nc.html">Home value</a></div>
+    <div class="footer-col"><h4>Communities</h4><a href="../towns/waynesville.html">Waynesville</a><a href="../towns/sylva.html">Sylva</a><a href="../towns/maggie-valley.html">Maggie Valley</a><a href="../towns/bryson-city.html">Bryson City</a><a href="../towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a><a href="../blog/">Blog</a><a href="../events.html">Events</a></div>
+  </div>
 
-<!-- ═══ FOOTER ═══ -->
-<div class="policy-footer">
-  <p>&copy; 2026 Cory Coleman &middot; Keller Williams Great Smokies &middot; <a href="index.html">Back to Home</a></p>
-</div>
+  <div class="footer-nap">
+    <span>Cory Coleman, Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a></span>
+    <span class="footer-legal"><a href="../privacy/">Privacy Policy</a><a href="../data-deletion/">Data deletion</a><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></span>
+  </div>
 
-<script>
-function toggleTheme(){var t=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',t);try{localStorage.setItem('cc-theme',t)}catch(e){}}
-function closeMobileMenu(){var m=document.getElementById('mobileMenu');var t=document.getElementById('navToggle');if(m)m.classList.remove('open');if(t)t.classList.remove('active')}
-try{var saved=localStorage.getItem('cc-theme');if(saved)document.documentElement.setAttribute('data-theme',saved)}catch(e){}
-</script>
+  <div class="idx-disclaimer">
+    <p class="idx-source">Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
+    <p>Some IDX listings have been excluded from this website.</p>
+    <p>Based on information submitted to the MLS GRID as of <span id="idxGridTimestamp">the last data refresh</span>. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.</p>
+    <p>IDX information is provided exclusively for consumers' personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing. Data is deemed reliable but is not guaranteed accurate by the MLS.</p>
+    <p>Properties displayed may be listed or sold by various participants in the MLS. &copy; 2026 Carolina Smokies Association of Realtors. &copy; 2026 Canopy MLS. All rights reserved.</p>
+  </div>
+  <div class="idx-dmca">
+    <p class="idx-dmca-title">DMCA Notice</p>
+    <p>The Digital Millennium Copyright Act of 1998, 17 U.S.C. &sect; 512 (the &ldquo;DMCA&rdquo;) provides recourse for copyright owners who believe that material appearing on the Internet infringes their rights under U.S. copyright law. If you believe in good faith that any content or material made available in connection with our website or services infringes your copyright, you (or your agent) may send us a notice requesting that the content or material be removed, or access to it blocked. Notices must be sent in writing by email to: coryhelpsyoumove@gmail.com.</p>
+    <p>The DMCA requires that your notice of alleged copyright infringement include the following information: (1) description of the copyrighted work that is the subject of claimed infringement; (2) description of the alleged infringing content and information sufficient to permit us to locate the content; (3) contact information for you, including your address, telephone number and email address; (4) a statement by you that you have a good faith belief that the content in the manner complained of is not authorized by the copyright owner, or its agent, or by the operation of any law; (5) a statement by you, signed under penalty of perjury, that the information in the notification is accurate and that you have the authority to enforce the copyrights that are claimed to be infringed; and (6) a physical or electronic signature of the copyright owner or a person authorized to act on the copyright owner's behalf. Failure to include all of the above information may result in the delay of the processing of your complaint.</p>
+  </div>
+  <div class="idx-scraping-notice">
+    <p>Any use or search of data on this website, other than by a consumer looking to purchase real estate, is prohibited.</p>
+  </div>
+  <div class="fair-housing">
+    <div class="fair-housing-inner">
+      <svg class="fair-housing-logo" viewBox="0 0 24 24" width="28" height="28" aria-label="Equal Housing Opportunity"><path d="M12 3L2 12h3v9h14v-9h3L12 3zm0 2.84L19 12h-2v7H7v-7H5l7-6.16z" fill="currentColor"/><rect x="9" y="14" width="6" height="1.5" fill="currentColor"/><rect x="9" y="17" width="6" height="1.5" fill="currentColor"/></svg>
+      <div class="fair-housing-text">
+        <strong>Equal Housing Opportunity.</strong> Cory Coleman and Keller Williams Great Smokies fully support the principles of the Fair Housing Act. We do not discriminate on the basis of race, color, religion, national origin, sex, disability, or familial status.
+      </div>
+    </div>
+  </div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
+</footer>
+
 </body>
 </html>

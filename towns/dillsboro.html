@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Google Analytics 4 -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-FRXENGTEZF"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-FRXENGTEZF');</script>
@@ -58,85 +58,194 @@
   ]
 }
 </script>
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<script>(function(){try{var t=localStorage.getItem('cc-theme')||localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(t==='light')document.getElementById('themeColor').setAttribute('content','#F8F6F1');}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet">
-<link rel="stylesheet" href="../styles.css?v=109">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="preload" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css" as="style" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css"></noscript>
+<link rel="stylesheet" href="../styles.css?v=113">
 <link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
-<meta name="theme-color" content="#0C0B09" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F8F6F1" media="(prefers-color-scheme: light)">
+<noscript><style>.idx-loading{display:none}</style></noscript>
+<script defer src="../motion.js?v=113"></script>
 </head>
 <body>
-<div class="grain"></div>
-
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-<nav class="nav" id="nav">
-  <a href="../index.html" class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw"></a>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="../index.html" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text">
+      <span class="nav-logo-name">Cory Coleman</span>
+      <span class="nav-logo-sub">Real Estate</span>
+    </span>
+  </a>
+
   <div class="nav-center">
-    <a href="../index.html#about">About</a>
+    <a href="../index.html#listings">Search homes</a>
     <a href="../index.html#areas">Areas</a>
-    <a href="../index.html#listings">Properties</a>
-    <a href="../index.html#services">Services</a>
-    <a href="../index.html#testimonials">Reviews</a>
-    <a href="../events.html">Events</a>
+    <a href="../what-is-my-home-worth-western-nc.html">Home value</a>
     <a href="../blog/">Blog</a>
-    <a href="../index.html#contact">Contact</a>
+    <a href="../events.html">Events</a>
+    <a href="../about-cory-coleman.html">About</a>
   </div>
+
+  <a href="../index.html#listings" class="search-pill nav-search" aria-label="Search homes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+
   <div class="nav-right">
-    <div class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle light/dark mode">
-      <span class="t-sun">☀</span>
-      <span class="t-moon">☽</span>
-    </div>
-    <div class="nav-acct" id="navAcct" onclick="openAcctModal()">
-      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span>
+      <span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
+    <button type="button" class="nav-acct" id="navAcct" onclick="openAcctModal()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
       <span id="navAcctLabel">Sign In</span>
-    </div>
+    </button>
     <a href="tel:8285066413" class="nav-phone">
-      <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
       (828) 506-6413
     </a>
-    <button class="nav-toggle" id="navToggle"><span></span><span></span><span></span></button>
+    <button type="button" class="nav-chat" id="navChat" onclick="toggleChat()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <span class="nav-chat-label">Chat bot</span>
+      <span class="nav-chat-dot" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
   </div>
 </nav>
-<div class="mobile-menu" id="mobileMenu">
-  <a href="../index.html#about" onclick="closeMobile()">About</a>
-  <a href="../index.html#areas" onclick="closeMobile()">Areas</a>
-  <a href="../index.html#listings" onclick="closeMobile()">Properties</a>
-  <a href="../index.html#services" onclick="closeMobile()">Services</a>
-  <a href="../index.html#testimonials" onclick="closeMobile()">Reviews</a>
-  <a href="../events.html" onclick="closeMobile()">Events</a>
-  <a href="../blog/" onclick="closeMobile()">Blog</a>
-  <a href="../index.html#contact" onclick="closeMobile()">Contact</a>
-  <div class="theme-toggle" onclick="toggleTheme()" style="margin-top:1rem"><span class="t-sun">☀</span><span class="t-moon">☽</span></div>
-</div>
-</header>
 
-<main>
-<div class="page-hero">
-  <img src="../images/area-dillsboro.webp" alt="Dillsboro NC real estate homes for sale Jackson County Western North Carolina" loading="eager">
-  <div class="page-hero-overlay"></div>
-  <div class="page-hero-content">
-    <div class="section-label">Dillsboro Real Estate</div>
-    <h1>Dillsboro, <em>North Carolina</em></h1>
-    <p class="page-sub">A tiny artisan village with an outsized charm — pottery, trains, and the Tuckasegee River.</p>
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
+
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="../index.html#listings" onclick="closeMobile()">Search homes</a>
+    <a href="../index.html#areas" onclick="closeMobile()">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home value</a>
+    <a href="../blog/" onclick="closeMobile()">Blog</a>
+    <a href="../events.html" onclick="closeMobile()">Events</a>
+    <a href="../about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
+
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <button type="button" class="btn btn-secondary" onclick="closeMobile();toggleChat()">Talk to Cory</button>
+  </div>
+
+  <div class="mobile-menu-divider"></div>
+
+  <div class="mobile-acct-section" id="mobileAcctGuest">
+    <div class="mobile-acct-badge">Account</div>
+
+    <div id="mobileLoginFields">
+      <p class="mobile-acct-title">Sign In</p>
+      <div class="acct-oauth-btns">
+        <button type="button" class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Google</button>
+        <button type="button" class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Facebook</button>
+      </div>
+      <div class="acct-or">or sign in with email</div>
+      <div class="mobile-acct-error" id="mobileLoginError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-field"><input type="email" id="mobileLoginEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" aria-label="Email address"></div>
+      <div class="mobile-acct-field"><input type="password" id="mobileLoginPass" placeholder="Password" autocomplete="current-password" aria-label="Password"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileLogin()">Sign In</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+      <button type="button" class="mobile-acct-create" onclick="toggleMobileSignup()">Create a free account</button>
+    </div>
+
+    <div id="mobileSignupFields" style="display:none">
+      <p class="mobile-acct-title">Create Free Account</p>
+      <div class="acct-oauth-btns">
+        <button type="button" class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Google</button>
+        <button type="button" class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Facebook</button>
+      </div>
+      <div class="acct-or">or sign up with email</div>
+      <div class="mobile-acct-error" id="mobileSignupError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-field"><input type="email" id="mobileSignupEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" aria-label="Email address"></div>
+      <div class="mobile-acct-field"><input type="password" id="mobileSignupPass" placeholder="Create a password" minlength="6" autocomplete="new-password" aria-label="Create a password"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileSignup()">Continue</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+      <button type="button" class="mobile-acct-toggle" onclick="toggleMobileSignup()">Already have an account? <strong>Sign in</strong></button>
+    </div>
+
+    <div id="mobileCompleteFields" style="display:none">
+      <div class="acct-modal-badge">Almost there</div>
+      <p class="mobile-acct-title">Complete Your Account</p>
+      <div class="mobile-acct-email-badge" id="mobileCompleteEmail"></div>
+      <div class="mobile-acct-error" id="mobileCompleteError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-pair">
+        <div class="mobile-acct-field"><input type="text" id="mobileCompleteFirst" placeholder="First name" autocomplete="given-name" aria-label="First name"></div>
+        <div class="mobile-acct-field"><input type="text" id="mobileCompleteLast" placeholder="Last name (optional)" autocomplete="family-name" aria-label="Last name"></div>
+      </div>
+      <div class="mobile-acct-field"><input type="tel" id="mobileCompletePhone" placeholder="Phone (optional)" autocomplete="tel" aria-label="Phone"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileCompleteSignup()">Finish</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+    </div>
+  </div>
+
+  <div class="mobile-acct-section mobile-acct-user" id="mobileAcctUser" style="display:none">
+    <div class="mobile-acct-avatar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </div>
+    <p class="mobile-acct-title" id="mobileUserName">My Account</p>
+    <div class="mobile-acct-email" id="mobileUserEmail"></div>
+    <div class="mobile-acct-tools">
+      <button type="button" onclick="closeMobile();openAcctModal()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+        My Account
+      </button>
+      <button type="button" onclick="closeMobile();openAfford()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        Affordability
+      </button>
+      <button type="button" onclick="closeMobile();openQA()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Local Q&amp;A
+      </button>
+    </div>
+    <button type="button" class="mobile-admin-btn" id="mobileMenuAdmin" onclick="closeMobile();openAdmin()" style="display:none">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-2.82 1.18V21a2 2 0 01-4 0v-.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68 1.65 1.65 0 0010 3.17V3a2 2 0 014 0v.09a1.65 1.65 0 002.82 1.18l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09A1.65 1.65 0 0019.4 15z"/></svg>
+      Admin Dashboard
+    </button>
+    <button type="button" class="mobile-signout-btn" onclick="signOutAcct()">Sign Out</button>
+  </div>
+
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
   </div>
 </div>
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
+</header>
+
+<main id="main" class="page-main page-top">
+<section class="page-hero">
+  <div class="page-hero-content">
+    <p class="eyebrow page-eyebrow">Dillsboro Real Estate</p>
+    <h1>Dillsboro, <em>North Carolina</em></h1>
+    <p class="page-sub">A tiny artisan village with an outsized charm: pottery, trains, and the Tuckasegee River.</p>
+    <div class="page-hero-actions"><a class="btn btn-primary btn-lg" href="#listings">See homes for sale</a></div>
+  </div>
+  <figure class="page-hero-media"><img src="../images/area-dillsboro.webp" alt="Dillsboro NC real estate homes for sale Jackson County Western North Carolina" width="800" height="600" loading="eager" fetchpriority="high"></figure>
+  <div class="page-stats">
+    <div class="page-stat"><div class="page-stat-num">1,980'</div><div class="page-stat-label">Elevation</div></div>
+    <div class="page-stat"><div class="page-stat-num">Riverfront</div><div class="page-stat-label">Tuckasegee River</div></div>
+    <div class="page-stat"><div class="page-stat-num">2 min</div><div class="page-stat-label">To Sylva</div></div>
+  </div>
+</section>
 <article class="page-body">
 <h2>Why People Love <em>Dillsboro</em></h2>
         <p>Dillsboro is one of Western North Carolina's most enchanting small villages. With a population of just a few hundred, it punches far above its weight in character and charm. The village is built along the Tuckasegee River and the historic railroad tracks, and its handful of blocks are packed with artisan studios, pottery shops, antique stores, and cozy restaurants.</p>
         <p>The town's creative spirit is its defining trait. Artists, potters, and craftspeople have called Dillsboro home for decades, giving the village an authentic, unhurried atmosphere that feels worlds away from the bustle of larger towns. The Tuckasegee River flows right through the heart of Dillsboro, providing opportunities for tubing, kayaking, and fly fishing steps from Front Street.</p>
 
-        <div class="page-stats">
-          <div class="page-stat"><div class="page-stat-num">1,980'</div><div class="page-stat-label">Elevation</div></div>
-          <div class="page-stat"><div class="page-stat-num">Riverfront</div><div class="page-stat-label">Tuckasegee River</div></div>
-          <div class="page-stat"><div class="page-stat-num">2 min</div><div class="page-stat-label">To Sylva</div></div>
-        </div>
 
         <h2>Real Estate in <em>Dillsboro</em></h2>
-        <p>Dillsboro real estate is limited by the village's small size, which makes properties here desirable. Homes range from charming historic cottages near the river to mountain properties in the surrounding hillsides. Many buyers are drawn to Dillsboro for its quiet, artistic atmosphere and its proximity to Sylva's amenities just minutes away.</p>
-        <p>Prices in the immediate village tend to reflect the scarcity and charm — expect $300K–$550K for homes near the river or downtown. The broader Dillsboro/Webster area offers more options and value, with properties from $250K–$450K. Riverfront parcels and unique properties command a premium.</p>
+        <p>Dillsboro real estate is limited by the village's small size, which makes properties here desirable. Homes range from charming historic cottages near the river to mountain properties in the surrounding hillsides. Many buyers are drawn to Dillsboro for its small-village, artistic atmosphere and its proximity to Sylva's amenities just minutes away.</p>
+        <p>Prices in the immediate village tend to reflect the scarcity and charm. Expect $300K to $550K for homes near the river or downtown. The broader Dillsboro/Webster area offers more options and value, with properties from $250K to $450K. Riverfront parcels and unique properties command a premium.</p>
 
         <h2>Things to Do</h2>
         <ul>
@@ -148,21 +257,22 @@
           <li>Walk to Sylva for additional shopping and dining</li>
         </ul>
         
+    <section class="tp-listings" id="listings">
     <h2>Homes & Land for Sale in <em>Dillsboro</em></h2>
     <p class="page-listings-sub">Featured listings in Dillsboro and Jackson County. Contact Cory for the most up-to-date inventory.</p>
-    <div class="featured-grid" id="tp-featured-dillsboro"></div>
+    <div class="featured-grid tp-featured" id="tp-featured-dillsboro" aria-busy="true"><div class="idx-loading" role="status"><div class="featured-cards"><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div></div><span class="sr-only">Loading live listings</span></div></div>
 
-    <div class="tp-search" style="margin-top:3rem">
+    <div class="tp-search">
       <div class="tp-search-title">Search All Dillsboro Properties</div>
       <div class="tp-search-sub">Filter homes, cabins, and land by type, price, size, and restrictions</div>
       <div class="tp-search-bar">
-        <div class="tp-search-field"><label>Property Type</label><select id="tps-type-dillsboro"><option value="">All Types</option><option value="Single Family">Single Family</option><option value="Cabin">Cabin</option><option value="Land">Land</option></select></div>
-        <div class="tp-search-field"><label>Bedrooms</label><select id="tps-beds-dillsboro"><option value="">Any</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>
-        <div class="tp-search-field"><label>Bathrooms</label><select id="tps-baths-dillsboro"><option value="">Any</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>
-        <div class="tp-search-field tp-restrict-gated" onclick="if(!_acctLoggedIn){event.preventDefault();event.stopPropagation();openAcctModal();}"><label>Restrictions</label><select id="tps-restrict-dillsboro" class="tp-restrict-select" disabled><option value="">Any</option><option value="unrestricted">Unrestricted</option><option value="restricted">Restrictions</option></select><div class="restrict-lock-overlay"><span>Create account to filter</span></div></div>
+        <div class="tp-search-field field"><label class="field-label" for="tps-type-dillsboro">Property Type</label><select id="tps-type-dillsboro" class="select"><option value="">All Types</option><option value="Single Family">Single Family</option><option value="Cabin">Cabin</option><option value="Land">Land</option></select></div>
+        <div class="tp-search-field field"><label class="field-label" for="tps-beds-dillsboro">Bedrooms</label><select id="tps-beds-dillsboro" class="select"><option value="">Any</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>
+        <div class="tp-search-field field"><label class="field-label" for="tps-baths-dillsboro">Bathrooms</label><select id="tps-baths-dillsboro" class="select"><option value="">Any</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option></select></div>
+        <div class="tp-search-field field"><label class="field-label" for="tps-restrict-dillsboro">Restrictions</label><select id="tps-restrict-dillsboro" class="select tp-restrict-select"><option value="">Any</option><option value="unrestricted">Unrestricted</option><option value="restricted">Restrictions</option></select></div>
       </div>
-      <div style="margin-top:0.75rem">
-        <div class="tp-search-field"><label>Price Range</label>
+      <div class="tp-search-price">
+        <div class="tp-search-field field"><span class="field-label" id="psl-dillsboro">Price Range</span>
           <div class="ps-wrap" id="ps-dillsboro">
             <div class="ps-display" id="psd-dillsboro"></div>
             <div class="ps-track" id="pst-dillsboro"><div class="ps-fill" id="psf-dillsboro"></div><div class="ps-thumb idle" id="psa-dillsboro"></div><div class="ps-thumb idle" id="psb-dillsboro"></div></div>
@@ -171,62 +281,48 @@
           <input type="hidden" id="tps-price-dillsboro" value="">
         </div>
       </div>
-      <button class="tp-search-btn" onclick="openSearchResults({location:'Dillsboro'})" style="margin-top:0.75rem;width:100%;justify-content:center"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg> Search Dillsboro Properties</button>
+      <button type="button" class="btn btn-primary btn-lg btn-block tp-search-btn" onclick="openSearchResults({location:'Dillsboro'})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg> Search Dillsboro Properties</button>
     </div>
-    <div id="tps-results-info-dillsboro"></div>
-    <div class="featured-grid" id="tps-grid-dillsboro"></div>
-    <section class="town-faq">
-      <div class="section-label">Common Questions</div>
+    <div class="tp-results-info" id="tps-results-info-dillsboro" aria-live="polite"></div>
+    <div class="featured-grid tp-results" id="tps-grid-dillsboro" aria-busy="true"><div class="idx-loading" role="status"><div class="featured-cards"><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div><div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div></div><span class="sr-only">Loading live listings</span></div></div>
+    </section>
+    <section class="town-faq cv-auto">
+      <p class="section-label">Common Questions</p>
       <h2 class="section-title">Frequently Asked Questions About <em>Dillsboro</em> Real Estate</h2>
       <div class="faq-list">
-        <details class="faq-item"><summary>What is the real estate market like in Dillsboro?</summary><p>Dillsboro is a small artisan village with limited inventory — typically only 5-15 active listings at any given time. Properties range from historic homes in the walkable village center to larger parcels in the surrounding Jackson County hills. The small supply means homes can move quickly. Browse <a href="../blog/unrestricted-land-western-nc.html">land and property options in Jackson County</a>. Contact Cory Coleman to be notified when new Dillsboro listings come on the market.</p></details>
-        <details class="faq-item"><summary>How close is Dillsboro to Sylva?</summary><p>Dillsboro is immediately adjacent to Sylva — the two towns share a border along the Tuckasegee River. Downtown Dillsboro is less than 2 miles from downtown Sylva, about a 5-minute drive. Residents have easy access to Sylva's grocery stores, healthcare facilities, and other services while enjoying Dillsboro's smaller village character.</p></details>
-        <details class="faq-item"><summary>What is downtown Dillsboro known for?</summary><p>Downtown Dillsboro is a walkable village centered around artisan shops, galleries, pottery studios, and restaurants. The town sits along the Tuckasegee River and was historically a stop on the Great Smoky Mountains Railroad excursion route. Several heritage buildings have been converted into shops and dining establishments.</p></details>
-        <details class="faq-item"><summary>What are property taxes in Dillsboro?</summary><p>Dillsboro is in Jackson County. The county property tax rate is approximately $0.34 per $100 of assessed value. Properties within Dillsboro town limits pay an additional municipal tax. For current rates, visit the <a href="https://www.jacksonnc.org/tax-office" target="_blank" rel="noopener">Jackson County Tax Office</a>.</p></details>
-        <details class="faq-item"><summary>Is the Tuckasegee River accessible from Dillsboro?</summary><p>Yes, the Tuckasegee River runs directly through Dillsboro and offers opportunities for kayaking, tubing, and fly fishing. Several river access points are within or near town. The Tuckasegee is a popular year-round trout fishing destination and is regularly stocked by the NC Wildlife Resources Commission.</p></details>
-        <details class="faq-item"><summary>Are there investment opportunities in Dillsboro?</summary><p>Dillsboro's tourist traffic and artisan village character create potential for short-term rental and commercial investment. However, inventory is limited and local zoning regulations apply. Learn <a href="../blog/mountain-towns-guide.html">what makes Dillsboro unique among WNC towns</a>. Any buyer considering investment property should verify current zoning, rental regulations, and any deed restrictions with Jackson County and the Town of Dillsboro before purchasing.</p></details>
+        <details class="faq-item accordion"><summary>What is the real estate market like in Dillsboro?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Dillsboro is a small artisan village with limited inventory, typically only 5-15 active listings at any given time. Properties range from historic homes in the walkable village center to larger parcels in the surrounding Jackson County hills. The small supply means homes can move quickly. Browse <a href="../blog/unrestricted-land-western-nc.html">land and property options in Jackson County</a>. Contact Cory Coleman to be notified when new Dillsboro listings come on the market.</p></div></details>
+        <details class="faq-item accordion"><summary>How close is Dillsboro to Sylva?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Dillsboro is immediately adjacent to Sylva. The two towns share a border along the Tuckasegee River. Downtown Dillsboro is less than 2 miles from downtown Sylva, about a 5-minute drive. Residents have easy access to Sylva's grocery stores, healthcare facilities, and other services while enjoying Dillsboro's smaller village character.</p></div></details>
+        <details class="faq-item accordion"><summary>What is downtown Dillsboro known for?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Downtown Dillsboro is a walkable village centered around artisan shops, galleries, pottery studios, and restaurants. The town sits along the Tuckasegee River and was historically a stop on the Great Smoky Mountains Railroad excursion route. Several heritage buildings have been converted into shops and dining establishments.</p></div></details>
+        <details class="faq-item accordion"><summary>What are property taxes in Dillsboro?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Dillsboro is in Jackson County. The county property tax rate is approximately $0.34 per $100 of assessed value. Properties within Dillsboro town limits pay an additional municipal tax. For current rates, visit the <a href="https://www.jacksonnc.org/tax-office" target="_blank" rel="noopener">Jackson County Tax Office</a>.</p></div></details>
+        <details class="faq-item accordion"><summary>Is the Tuckasegee River accessible from Dillsboro?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Yes, the Tuckasegee River runs directly through Dillsboro and offers opportunities for kayaking, tubing, and fly fishing. Several river access points are within or near town. The Tuckasegee is a popular year-round trout fishing destination and is regularly stocked by the NC Wildlife Resources Commission.</p></div></details>
+        <details class="faq-item accordion"><summary>Are there investment opportunities in Dillsboro?<svg class="accordion-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body"><p>Dillsboro's tourist traffic and artisan village character create potential for short-term rental and commercial investment. However, inventory is limited and local zoning regulations apply. Learn <a href="../blog/mountain-towns-guide.html">what makes Dillsboro unique among WNC towns</a>. Any buyer considering investment property should verify current zoning, rental regulations, and any deed restrictions with Jackson County and the Town of Dillsboro before purchasing.</p></div></details>
       </div>
     </section>
-    <section class="town-listings" style="max-width:1100px;margin:0 auto;padding:1rem 1.5rem 0">
-      <div class="section-label">Browse Listings</div>
+    <section class="town-listings">
+      <p class="section-label">Browse Listings</p>
       <h2 class="section-title">Popular <em>Dillsboro</em> Searches</h2>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem;margin-top:1.75rem">
-        <a href="../jackson-county-nc-land-for-sale.html" class="reveal" style="display:block;padding:1.4rem 1.5rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none">
-          <span style="display:block;font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gold)">Land</span>
-          <span style="display:block;margin-top:0.5rem;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.25rem;font-weight:400;color:var(--cream)">Jackson County Land for Sale</span>
-        </a>
-        <a href="../homes-for-sale-sylva-nc-under-300k.html" class="reveal" style="display:block;padding:1.4rem 1.5rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none">
-          <span style="display:block;font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gold)">Nearby</span>
-          <span style="display:block;margin-top:0.5rem;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.25rem;font-weight:400;color:var(--cream)">Sylva Homes Under $300K</span>
-        </a>
+      <div class="link-cards">
+        <a href="../jackson-county-nc-land-for-sale.html" class="card link-card reveal"><span class="link-card-label">Land</span><span class="link-card-title">Jackson County Land for Sale</span><svg class="link-card-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+        <a href="../homes-for-sale-sylva-nc-under-300k.html" class="card link-card reveal"><span class="link-card-label">Nearby</span><span class="link-card-title">Sylva Homes Under $300K</span><svg class="link-card-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
       </div>
     </section>
 
-    <section class="town-guides" style="max-width:1100px;margin:0 auto;padding:1rem 1.5rem 0">
-      <div class="section-label">Helpful Guides</div>
+    <section class="town-guides">
+      <p class="section-label">Helpful Guides</p>
       <h2 class="section-title">Thinking About a Move, or a <em>Sale</em>?</h2>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem;margin-top:1.75rem">
-        <a href="../blog/moving-to-western-north-carolina.html" class="reveal" style="display:block;padding:1.4rem 1.5rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none">
-          <span style="display:block;font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gold)">Relocation Guide</span>
-          <span style="display:block;margin-top:0.5rem;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.25rem;font-weight:400;color:var(--cream)">Moving to Western North Carolina</span>
-        </a>
-        <a href="../what-is-my-home-worth-western-nc.html" class="reveal" style="display:block;padding:1.4rem 1.5rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none">
-          <span style="display:block;font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gold)">Home Valuation</span>
-          <span style="display:block;margin-top:0.5rem;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.25rem;font-weight:400;color:var(--cream)">What's My Home Worth?</span>
-        </a>
-        <a href="../blog/best-time-to-sell-house-western-nc.html" class="reveal" style="display:block;padding:1.4rem 1.5rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none">
-          <span style="display:block;font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--gold)">Seller Guide</span>
-          <span style="display:block;margin-top:0.5rem;font-family:'Cormorant Garamond',Georgia,serif;font-size:1.25rem;font-weight:400;color:var(--cream)">Best Time to Sell in the WNC Mountains</span>
-        </a>
+      <div class="link-cards">
+        <a href="../blog/moving-to-western-north-carolina.html" class="card link-card reveal"><span class="link-card-label">Relocation Guide</span><span class="link-card-title">Moving to Western North Carolina</span><svg class="link-card-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+        <a href="../what-is-my-home-worth-western-nc.html" class="card link-card reveal"><span class="link-card-label">Home Valuation</span><span class="link-card-title">What's My Home Worth?</span><svg class="link-card-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+        <a href="../blog/best-time-to-sell-house-western-nc.html" class="card link-card reveal"><span class="link-card-label">Seller Guide</span><span class="link-card-title">Best Time to Sell in the WNC Mountains</span><svg class="link-card-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
       </div>
     </section>
 
     <div class="page-cta">
       <h3>Ready to Explore <em>Dillsboro</em>?</h3>
-      <p>Whether you're buying, selling, or just exploring — Cory knows Dillsboro inside and out.</p>
-      <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap">
-        <a href="tel:8285066413" class="btn-primary"><span>Call (828) 506-6413</span></a>
-        <a href="../index.html#contact" class="btn-secondary"><span>Send a Message</span></a>
+      <p>Whether you're buying, selling, or just exploring, Cory knows Dillsboro inside and out.</p>
+      <div class="page-cta-actions">
+        <a href="tel:8285066413" class="btn btn-primary"><span>Call (828) 506-6413</span></a>
+        <a href="../index.html#contact" class="btn btn-secondary"><span>Send a Message</span></a>
       </div>
     </div>
 </article>
@@ -235,26 +331,63 @@
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-brand">
-      <div class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw"></div>
-      <p>Your trusted guide to real estate across Western North Carolina. From mountain homes to peaceful acreage — honest guidance and real results.</p>
+      <div class="nav-logo">
+        <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy">
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+      </div>
+      <p>Real estate across Western North Carolina, from mountain homes to acreage. Straight answers and local knowledge.</p>
       <div class="footer-social">
-        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" aria-label="Facebook"><svg viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
-        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" aria-label="Instagram"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
-        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" fill="none"/></svg></a><a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Cory Coleman on Google"><svg viewBox="0 0 24 24"><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg></a><a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review" title="Leave a Google review"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
+        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
+        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><path d="M9.75 15.02l5.75-3.27-5.75-3.27v6.54z"/></svg></a>
+        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Google Business Profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></a>
+        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
       </div>
     </div>
-    <div class="footer-col"><h4>Quick Links</h4><a href="../index.html#about">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../index.html#testimonials">Reviews</a><a href="../index.html#contact">Contact</a></div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="../about-cory-coleman.html">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../index.html#testimonials">Reviews</a><a href="../index.html#contact">Contact</a><a href="../what-is-my-home-worth-western-nc.html">Home value</a></div>
     <div class="footer-col"><h4>Communities</h4><a href="../towns/waynesville.html">Waynesville</a><a href="../towns/sylva.html">Sylva</a><a href="../towns/maggie-valley.html">Maggie Valley</a><a href="../towns/bryson-city.html">Bryson City</a><a href="../towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
-    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a><a href="../blog/">Blog</a><a href="../events.html">Events</a></div>
   </div>
-  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo"> Keller Williams Great Smokies. All rights reserved.</p></div>
+
+  <div class="footer-nap">
+    <span>Cory Coleman, Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a></span>
+    <span class="footer-legal"><a href="../privacy/">Privacy Policy</a><a href="../data-deletion/">Data deletion</a><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></span>
+  </div>
+
+  <div class="idx-disclaimer">
+    <p class="idx-source">Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
+    <p>Some IDX listings have been excluded from this website.</p>
+    <p>Based on information submitted to the MLS GRID as of <span id="idxGridTimestamp">the last data refresh</span>. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.</p>
+    <p>IDX information is provided exclusively for consumers' personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing. Data is deemed reliable but is not guaranteed accurate by the MLS.</p>
+    <p>Properties displayed may be listed or sold by various participants in the MLS. &copy; 2026 Carolina Smokies Association of Realtors. &copy; 2026 Canopy MLS. All rights reserved.</p>
+    <p class="idx-timestamp" id="idxTimestamp">Data last updated: loading...</p>
+  </div>
+  <div class="idx-dmca">
+    <p class="idx-dmca-title">DMCA Notice</p>
+    <p>The Digital Millennium Copyright Act of 1998, 17 U.S.C. &sect; 512 (the &ldquo;DMCA&rdquo;) provides recourse for copyright owners who believe that material appearing on the Internet infringes their rights under U.S. copyright law. If you believe in good faith that any content or material made available in connection with our website or services infringes your copyright, you (or your agent) may send us a notice requesting that the content or material be removed, or access to it blocked. Notices must be sent in writing by email to: coryhelpsyoumove@gmail.com.</p>
+    <p>The DMCA requires that your notice of alleged copyright infringement include the following information: (1) description of the copyrighted work that is the subject of claimed infringement; (2) description of the alleged infringing content and information sufficient to permit us to locate the content; (3) contact information for you, including your address, telephone number and email address; (4) a statement by you that you have a good faith belief that the content in the manner complained of is not authorized by the copyright owner, or its agent, or by the operation of any law; (5) a statement by you, signed under penalty of perjury, that the information in the notification is accurate and that you have the authority to enforce the copyrights that are claimed to be infringed; and (6) a physical or electronic signature of the copyright owner or a person authorized to act on the copyright owner's behalf. Failure to include all of the above information may result in the delay of the processing of your complaint.</p>
+  </div>
+  <div class="idx-scraping-notice">
+    <p>Any use or search of data on this website, other than by a consumer looking to purchase real estate, is prohibited.</p>
+  </div>
+  <div class="fair-housing">
+    <div class="fair-housing-inner">
+      <svg class="fair-housing-logo" viewBox="0 0 24 24" width="28" height="28" aria-label="Equal Housing Opportunity"><path d="M12 3L2 12h3v9h14v-9h3L12 3zm0 2.84L19 12h-2v7H7v-7H5l7-6.16z" fill="currentColor"/><rect x="9" y="14" width="6" height="1.5" fill="currentColor"/><rect x="9" y="17" width="6" height="1.5" fill="currentColor"/></svg>
+      <div class="fair-housing-text">
+        <strong>Equal Housing Opportunity.</strong> Cory Coleman and Keller Williams Great Smokies fully support the principles of the Fair Housing Act. We do not discriminate on the basis of race, color, religion, national origin, sex, disability, or familial status.
+      </div>
+    </div>
+  </div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
 </footer>
 
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
-<script defer src="../shared.js"></script>
+<script defer src="../shared.js?v=113"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script defer src="../app.js?v=112"></script>
+<script defer src="../overlays.js?v=113"></script>
+<script defer src="../app.js?v=113"></script>
 </body>
 </html>

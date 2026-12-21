@@ -122,30 +122,42 @@ function _clearProfileCache(){ _profileCache=null; }
   g.style.backgroundImage = 'url(' + c.toDataURL('image/png') + ')';
 })();
 
-// ═══ CTRL+P INTERCEPT — Custom print for logged-in users ═══
+// ═══ CTRL+P: print the sheet for what is on screen ═══
+// Listing open: the property sheet. Compare table open: the comparison sheet.
+// Anywhere else the browser prints the page with css/print.css. Open to
+// everyone, signed in or not. Printing from the browser menu is handled by the
+// beforeprint listener in the PRINTED SHEETS section.
 window.addEventListener('keydown', function(e){
-  if((e.ctrlKey || e.metaKey) && e.key === 'p'){
-    var propOverlay = document.getElementById('propOverlay');
-    if(propOverlay && propOverlay.classList.contains('active')){
-      if(_acctLoggedIn){
-        e.preventDefault();
-        propShare('print');
-      } else {
-        // Not logged in — block custom print, let browser do its default (which won't look as nice)
-        // Or we could block entirely and prompt account creation:
-        e.preventDefault();
-        openAcctModal();
-      }
-    }
+  if(!(e.ctrlKey || e.metaKey) || e.altKey || String(e.key).toLowerCase() !== 'p') return;
+  if(_propOverlayOpen()){
+    e.preventDefault();
+    propShare('print');
+  } else if(_compareTableOpen()){
+    e.preventDefault();
+    printComparison();
   }
 });
 
 // ═══ THEME TOGGLE ═══
+// Motion.theme crossfades the switch (fine pointers; touch switches at once).
+// A View Transition runs its update a frame later, so wrappers of this function
+// (the search map colours: toggleTheme = function(){ _orig(); read data-theme })
+// are run again from inside that update, where the new theme is already applied.
+// Called inside a Motion.theme update (the chrome snippet's onclick wraps it),
+// it applies straight away.
+var _themeApplying = false;
 function toggleTheme(){
-  const html=document.documentElement;
-  const current=html.getAttribute('data-theme');
-  const next=current==='dark'?'light':'dark';
+  var html=document.documentElement;
+  if(!_themeApplying && !html.classList.contains('theme-vt') && window.Motion && Motion.theme){
+    var outer = toggleTheme; // the outermost wrapper, so its work also runs after the change
+    Motion.theme(function(){ _themeApplying = true; try{ outer(); } finally { _themeApplying = false; } });
+    return;
+  }
+  var next=html.getAttribute('data-theme')==='light'?'dark':'light';
   html.setAttribute('data-theme',next);
+  // Browser chrome colour follows the page background token.
+  var tc=document.getElementById('themeColor');
+  if(tc){ var bg=getComputedStyle(html).getPropertyValue('--bg').trim(); if(bg) tc.setAttribute('content',bg); }
   try{localStorage.setItem('cc-theme',next);localStorage.setItem('cc-theme-seen','1')}catch(e){}
   // Hide tooltip on first use
   var tip=document.getElementById('themeTooltip');
@@ -161,6 +173,8 @@ document.addEventListener('DOMContentLoaded', function(){
         var tip=document.getElementById('themeTooltip');
         if(tip){
           tip.classList.add('show');
+          // Once per visitor: showing it counts as seen, so it never repeats on later pages
+          try{localStorage.setItem('cc-theme-seen','1')}catch(e){}
           // Auto-hide after 8 seconds
           setTimeout(function(){tip.classList.remove('show')},8000);
         }
@@ -187,7 +201,8 @@ document.addEventListener('DOMContentLoaded', function(){
 
 // ═══ NAV ═══
 const nav=document.getElementById('nav');
-if(nav){var _navTick=false;window.addEventListener('scroll',function(){if(_navTick)return;_navTick=true;requestAnimationFrame(function(){nav.classList.toggle('scrolled',window.scrollY>50);_navTick=false})},{passive:true})}
+// Solid material after 8px of scroll; one class write per change, read in rAF.
+if(nav){var _navTick=false,_navOn=null;var _navPaint=function(){_navTick=false;var on=window.scrollY>8;if(on!==_navOn){_navOn=on;nav.classList.toggle('scrolled',on)}};_navPaint();window.addEventListener('scroll',function(){if(_navTick)return;_navTick=true;requestAnimationFrame(_navPaint)},{passive:true})}
 var _navToggle=document.getElementById('navToggle');
 if(_navToggle) _navToggle.addEventListener('click',function(){var mm=document.getElementById('mobileMenu');if(mm){var opening=!mm.classList.contains('open');mm.classList.toggle('open');if(mm.classList.contains('open')){_lockScroll()}else{_unlockScroll()}if(opening){history.pushState({page:'menu'},'','#menu')}else{if(history.state&&history.state.page==='menu')history.back()}}});
 function closeMobile(fromPopstate){var mm=document.getElementById('mobileMenu');if(mm&&mm.classList.contains('open')){mm.classList.remove('open');_unlockScroll();if(!fromPopstate&&history.state&&history.state.page==='menu')history.back()}}
@@ -197,14 +212,29 @@ var _scrollLockY=0;
 function _scrollLockTouch(e){
   // Allow scrolling inside any active overlay or panel with scrollable content
   var t=e.target;
-  var ids=['chatPanel','mobileMenu','srListPanel','compareOverlay','propOverlay','colOverlay','affordOverlay','qaOverlay','acctModalInner'];
+  var ids=['chatPanel','mobileMenu','srListPanel','searchOverlay','srdDrawer','compareOverlay','propOverlay','colOverlay','affordOverlay','qaOverlay','acctModalInner','showingSheet'];
   for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]);if(el&&el.contains(t))return;}
   // Also allow scrolling inside page overlays (town/blog pages opened inline)
   if(t.closest&&t.closest('.page-overlay'))return;
   e.preventDefault();
 }
-function _lockScroll(){
+// soft: for a layer that covers the whole screen (the listing view, the search
+// view). Only the root stops scrolling; the page keeps its scroll position, so
+// nothing under the layer is laid out again and no scroll event fires (that
+// event wakes analytics' scroll-depth listener: a long task inside the motion).
+// Unlocking puts the page back only if something moved it meanwhile.
+var _scrollSoft=false;
+function _lockScroll(soft){
   if(document.body.style.position==='fixed')return;
+  if(soft){
+    if(_scrollSoft)return;
+    _scrollSoft=true;
+    _scrollLockY=window.pageYOffset||document.documentElement.scrollTop;
+    document.documentElement.style.overflow='hidden';
+    document.addEventListener('touchmove',_scrollLockTouch,{passive:false});
+    return;
+  }
+  _scrollSoft=false;
   _scrollLockY=window.pageYOffset||document.documentElement.scrollTop;
   document.documentElement.style.overflow='hidden';
   document.documentElement.style.height='100%';
@@ -217,6 +247,18 @@ function _lockScroll(){
   document.addEventListener('touchmove',_scrollLockTouch,{passive:false});
 }
 function _unlockScroll(){
+  if(_scrollSoft&&document.body.style.position!=='fixed'){
+    _scrollSoft=false;
+    document.documentElement.style.overflow='';
+    document.removeEventListener('touchmove',_scrollLockTouch,{passive:false});
+    if((window.pageYOffset||document.documentElement.scrollTop)!==_scrollLockY){
+      document.documentElement.style.scrollBehavior='auto';
+      window.scrollTo(0,_scrollLockY);
+      requestAnimationFrame(function(){document.documentElement.style.scrollBehavior='';});
+    }
+    return;
+  }
+  _scrollSoft=false;
   if(document.body.style.position!=='fixed')return;
   var y=_scrollLockY;
   document.documentElement.style.overflow='';
@@ -236,8 +278,10 @@ function _unlockScroll(){
 // ═══ REGISTRATION GATE ═══
 var _pendingProp = null; // {listing, townName} stored when unregistered user clicks a property
 var _smartSignupInProgress = false; // true during smart login→signup probe to prevent onAuthStateChange race
-var _guestViewCount = 0; // Track property detail views for guest users
-try { _guestViewCount = parseInt(sessionStorage.getItem('cc_guest_views') || '0', 10); } catch(e) {}
+// Listings opened this browser session, by anyone. Nothing is gated on it: the
+// exit-intent popup only waits until a visitor has looked at one home.
+var _lvViewsThisSession = 0;
+try { _lvViewsThisSession = parseInt(sessionStorage.getItem('cc_listing_views') || '0', 10) || 0; } catch(e) {}
 
 // ═══ MOBILE MENU INLINE AUTH ═══
 function toggleMobileSignup(){
@@ -350,285 +394,57 @@ async function mobileSignup(){
 function hideMobileCta(){var el=document.getElementById('mobileCta');if(el)el.classList.add('hidden')}
 function showMobileCta(){var el=document.getElementById('mobileCta');if(el)el.classList.remove('hidden')}
 
-// ═══ TOWN PAGE DETECTION & OVERLAY INJECTION ═══
-var _isTownPage = !document.getElementById('propOverlay') && !document.getElementById('featuredGrid');
+// ═══ TOWN PAGE DETECTION ═══
+// All overlay and chat markup (property, lightbox, account, search + mobile
+// filter drawer, compare, popups, chat) comes from overlays.js, which every page
+// loads right before app.js, so #propOverlay always exists by the time this runs.
+// Town and landing pages are the pages without the homepage's #featuredGrid.
+var _isTownPage = !document.getElementById('featuredGrid');
 if(_isTownPage){
-(function(){
-  // Inject all overlay HTML that town pages need but don't have in their static HTML.
-  // This enables the property overlay, lightbox, search, compare, account modal, and chat
-  // to work directly on town pages without redirecting to index.html.
-  var html = '';
-
-  // --- Property Detail Overlay ---
-  html += '<div class="prop-overlay" id="propOverlay">' +
-    '<div class="prop-demo-banner" id="propDemoBanner" style="display:none"><span class="demo-banner-icon">\u26A0</span> Sample listings shown for demonstration purposes only. These properties are not real.</div>' +
-    '<button class="prop-close" onclick="closeProp()">&times;</button>' +
-    '<div class="prop-theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode"><span class="prop-toggle-sun">☀</span><span class="prop-toggle-moon">☽</span></div>' +
-    '<div class="prop-hero-wrap"><div class="prop-hero" id="propHeroZone">' +
-      '<div class="prop-hero-img" id="propHeroImg"></div>' +
-      '<img id="propHeroSeo" src="" alt="Property listing photo" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">' +
-      '<div class="prop-nav prop-nav-left" onclick="propImgNav(-1)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>' +
-      '<div class="prop-nav prop-nav-right" onclick="propImgNav(1)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>' +
-      '<div class="prop-hero-expand" onclick="openLightbox()"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg> View Photos</div>' +
-      '<div class="prop-hero-counter" id="propHeroCounter"></div>' +
-      '<div class="prop-hero-content"><div class="prop-hero-status active-status" id="propStatus">Active Listing</div><div class="prop-demo-notice" id="propDemoNotice" style="display:none">Sample Listing — Demo Data</div><div class="prop-thumbs" id="propThumbs"></div></div>' +
-    '</div></div>' +
-    '<div class="prop-info-bar"><div class="prop-info-bar-inner">' +
-      '<div class="prop-info-left"><div class="prop-hero-price" id="propPrice"></div><div class="prop-hero-addr" id="propAddr"></div><div class="prop-hero-city" id="propCity"></div><div class="prop-listing-broker" id="propListingBroker"></div></div>' +
-      '<div class="prop-info-right">' +
-        '<div class="prop-admin-mls" id="propAdminMls" style="display:none"></div>' +
-        '<div class="prop-info-scroll-hint" id="propScrollHint"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M19 12l-7 7-7-7" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>Scroll for details</span></div>' +
-        '<button class="prop-fav-btn" id="propFavBtn" onclick="toggleFavProp()"><svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg><span id="propFavLabel">Save</span></button>' +
-        '<button class="prop-share-topbar" id="propShareBtn" onclick="propShare(navigator.share?\'native\':\'copy\')"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share</span></button>' +
-        '<button class="prop-info-print-btn" id="propInfoPrintBtn" onclick="propShare(\'print\')"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Print</span></button>' +
-      '</div>' +
-    '</div></div>' +
-    '<div class="prop-content-area" id="propContentArea">' +
-      '<div class="prop-stats" id="propStats"></div>' +
-      '<div class="prop-body"><div class="prop-main">' +
-        '<div class="prop-section-label">Property Overview</div>' +
-        '<h2 class="prop-section-title" id="propTitle"></h2>' +
-        '<p class="prop-desc" id="propDesc1"></p><p class="prop-desc" id="propDesc2"></p>' +
-        '<div class="prop-section-label" style="margin-top:2.5rem">Property Details</div>' +
-        '<div class="prop-features" id="propFeatures"></div>' +
-        '<div class="corys-take-gated gated-wrap locked" id="gatedCorysTake" onclick="onGatedClick()">' +
-          '<div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><path d="M12 22s-8-4.5-8-11.8A8 8 0 0112 2a8 8 0 018 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/></svg><div class="gated-prompt-text"><strong>Unlock Cory\'s Market Insights</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div>' +
-          '<div class="gated-content"><div class="corys-take" id="corysTake" style="display:none"><div class="corys-take-pin"><svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="6" r="4" fill="#C4B08C" stroke="none"/><path d="M12 10v10" stroke="#C4B08C" stroke-width="2" fill="none"/></svg></div><div class="corys-take-header"><div class="corys-take-label">From the Broker</div><div class="corys-take-title">Cory\'s Take</div></div><div class="corys-take-insights" id="corysTakeInsights"></div><div class="corys-take-sig">&mdash; Cory Coleman, Keller Williams Great Smokies</div></div></div>' +
-        '</div>' +
-        '<div class="prop-section-label" style="margin-top:2.5rem">Property Highlights</div>' +
-        '<div class="prop-highlights" id="propHighlights"></div>' +
-        '<div class="gated-wrap locked" id="gatedNeighborhood" onclick="onGatedClick()"><div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><div class="gated-prompt-text"><strong>Unlock Neighborhood Details</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div><div class="gated-content"><div class="prop-section-label" style="margin-top:2.5rem">Neighborhood Details</div><div class="neighborhood-dive" id="neighborhoodDive"></div></div></div>' +
-        '<div class="gated-wrap locked" id="gatedDistances" onclick="onGatedClick()"><div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><div class="gated-prompt-text"><strong>Unlock Drive Times</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div><div class="gated-content"><div class="prop-section-label" style="margin-top:2.5rem">Distances & Drive Times</div><div class="prop-distances" id="propDistances"></div></div></div>' +
-        '<div class="prop-section-label" style="margin-top:2.5rem">Location</div>' +
-        '<div class="prop-map" id="propMapContainer"></div>' +
-        '<div class="prop-listing-broker" id="propListingBroker"></div>' +
-        '<div class="prop-admin-notes" id="propAdminNotes" style="display:none"><div class="prop-section-label" style="margin-top:2rem">Agent Notes <span class="admin-badge">Admin Only</span></div><div class="prop-admin-field" id="propPrivateRemarks"></div><div class="prop-admin-field" id="propShowingInstructions"></div><div class="prop-admin-field" id="propDirections"></div><div class="prop-admin-field" id="propBuyerAgent"></div><div class="prop-admin-field" id="propListAgentContact"></div></div>' +
-      '</div>' +
-      '<div class="prop-sidebar">' +
-        '<div class="prop-agent"><div class="prop-agent-header"><div class="prop-agent-avatar">CC</div><div><div class="prop-agent-name">Cory Coleman</div><div class="prop-agent-brokerage">Keller Williams Great Smokies</div></div></div>' +
-          '<a href="tel:8285066413" class="prop-agent-cta primary"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>Call Cory</a>' +
-          '<a href="sms:8285066413" class="prop-agent-cta secondary"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>Text About This Property</a>' +
-          '<a href="mailto:cory@coryhelpsyoumove.com" class="prop-agent-cta secondary"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg>Email Inquiry</a>' +
-          '<a href="tel:8285066413" class="prop-agent-phone"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>(828) 506-6413</a>' +
-          '<button class="prop-showing-btn" id="propShowingBtn" onclick="openShowingRequest()"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Request a Showing</button>' +
-        '</div>' +
-        '<div class="prop-notes-wrap" id="propNotesWrap" style="display:none"><div class="prop-notes-header"><svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><div class="prop-notes-title">Your Notes</div></div><textarea class="prop-notes-ta" id="propNotesTA" placeholder="Jot down thoughts, questions, or things to look for at the showing..."></textarea><div class="prop-notes-hint"><svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Notes appear on your printed property sheet</div></div>' +
-        '<div class="prop-ask-cory" id="propAskCory" style="display:none"><div class="prop-notes-header"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg><div class="prop-notes-title">Ask Cory</div></div><div id="propQuestionsList"></div><textarea class="prop-notes-ta" id="propQuestionTA" placeholder="Have a question about this property? Ask Cory directly..."></textarea><button class="prop-ask-send" onclick="submitPropertyQuestion()">Send Question</button></div>' +
-        '<div class="gated-wrap locked" id="gatedCalc" onclick="onGatedClick()"><div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg><div class="gated-prompt-text"><strong>Unlock Mortgage Estimates</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div><div class="gated-content"><div class="prop-calc"><div class="prop-calc-title">Estimated Payment</div><div class="prop-calc-row"><span class="prop-calc-label">Purchase Price</span><span class="prop-calc-val" id="calcPrice"></span></div><div class="prop-calc-row"><span class="prop-calc-label">Down Payment (20%)</span><span class="prop-calc-val" id="calcDown"></span></div><div class="prop-calc-row"><span class="prop-calc-label">Loan Amount</span><span class="prop-calc-val" id="calcLoan"></span></div><div class="prop-calc-row"><span class="prop-calc-label">Interest Rate</span><span class="prop-calc-val">6.75%</span></div><div class="prop-calc-row"><span class="prop-calc-label">Loan Term</span><span class="prop-calc-val">30 years</span></div><div class="prop-calc-total"><span class="prop-calc-label">Est. Monthly</span><span class="prop-calc-val" id="calcMonthly"></span></div><div class="prop-calc-note">Estimate only. Does not include taxes, insurance, or HOA. Contact a lender for an accurate pre-approval.</div></div></div></div>' +
-        '<div class="prop-share"><button class="prop-share-btn" onclick="propShare(\'copy\')"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy Link</button><button class="prop-share-btn" onclick="propShare(\'email\')"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg> Email</button><button class="prop-share-btn" onclick="propShare(\'sms\')"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg> Text</button><button class="prop-share-btn gated-print-btn" id="propPrintBtn" onclick="propShare(\'print\')"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Print</button></div>' +
-      '</div>' +
-    '</div></div>' +
-    '<div class="corys-suggestions" id="corysSuggestions" style="display:none"><div class="corys-suggestions-inner"><div class="corys-take-label">Personalized for You</div><div class="prop-section-title" style="margin-bottom:0.5rem">Cory\'s <em>Suggestions</em></div><div class="corys-suggestions-reason" id="corysSuggestionsReason"></div><div class="corys-suggestions-grid" id="corysSuggestionsGrid"></div></div></div>' +
-    '<div class="print-page" id="printPage"><div class="print-hero-row"><div class="print-hero-left"><img class="print-page-thumb" id="printThumb" src="" alt="Property photo"></div><div class="print-hero-right"><div class="print-page-price" id="printPrice"></div><div class="print-page-addr" id="printAddr"></div><div class="print-page-city" id="printCity"></div><div class="print-page-date" id="printDate"></div><div class="print-page-stats" id="printStats"></div></div></div><div class="print-section-label">Property Overview</div><div class="print-page-desc" id="printDesc"></div><div class="print-section-label">Property Details</div><div class="print-page-details" id="printDetails"></div><div class="print-corys-take" id="printCorysTake" style="display:none"><div class="print-section-label">Cory\'s Take</div><div class="print-corys-take-insights" id="printCorysTakeInsights"></div></div><div class="print-neighborhood" id="printNeighborhood" style="display:none"><div class="print-section-label">Neighborhood Details</div><div class="print-nd-grid" id="printNdGrid"></div><div class="print-nd-amenities" id="printNdAmenities"></div></div><div class="print-distances" id="printDistances" style="display:none"><div class="print-section-label">Distances &amp; Drive Times</div><div class="print-dist-grid" id="printDistGrid"></div></div><div class="print-qa" id="printQA" style="display:none"><div class="print-section-label" style="border-left:none;padding-left:0;margin-top:0">Questions &amp; Answers</div><div id="printQAList"></div></div><div class="print-bottom-row"><div class="print-notes-section"><div class="print-notes-title">Your Notes</div><div class="print-notes-content" id="printYourNotes"></div></div><div class="print-notepad-section"><div class="print-notepad-title">Additional Notes</div><div class="print-notepad-lines"><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div><div class="print-line"></div></div></div></div><div class="print-page-footer">Cory Coleman | Keller Williams Great Smokies | (828) 506-6413 | coryhelpsyoumove.com</div></div>' +
-  '</div>';
-
-  // --- Fullscreen Lightbox ---
-  html += '<div class="prop-lightbox" id="propLightbox" onclick="closeLightbox(event)">' +
-    '<button class="prop-lightbox-close" onclick="closeLightbox()">&times;</button>' +
-    '<div class="prop-lb-nav prop-lb-prev" onclick="event.stopPropagation();lbNav(-1)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>' +
-    '<div class="prop-lb-nav prop-lb-next" onclick="event.stopPropagation();lbNav(1)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>' +
-    '<img id="propLbImg" src="" alt="Property photo fullscreen">' +
-    '<div class="prop-lb-count" id="propLbCount"></div>' +
-  '</div>';
-
-  // --- Account Modal ---
-  html += '<div class="acct-modal-bg" id="acctModal" onclick="if(event.target===this)closeAcctModal()"><div class="acct-modal" id="acctModalInner">' +
-    '<button class="acct-modal-close" onclick="closeAcctModal()">&times;</button>' +
-    '<div id="acctLoginView"><div class="acct-modal-badge">Welcome Back</div><h3>Sign In</h3><div class="acct-modal-sub">Access your saved favorites, searches, and full property details.</div>' +
-    '<div class="acct-oauth-btns"><button class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Continue with Google</button><button class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Continue with Facebook</button></div>' +
-    '<div class="acct-or">&mdash; or sign in with email &mdash;</div>' +
-    '<div class="acct-error" id="acctLoginError" style="display:none"></div><div class="acct-field"><label>Email Address</label><input type="email" id="acctLoginEmail" placeholder="john@example.com" required></div><div class="acct-field"><label>Password</label><input type="password" id="acctLoginPass" placeholder="Your password" required></div><button class="acct-submit" onclick="loginAcct()">Sign In</button><div class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information stays with me &mdash; I never sell or share it with third parties.</div><div class="acct-or">&mdash; or &mdash;</div><button class="acct-create-btn" onclick="showAcctSignup()">Create a Free Account</button></div>' +
-    '<div id="acctFormView" style="display:none"><div class="acct-modal-badge">Free Account</div><h3>Unlock <em>Full Details</em></h3><div class="acct-modal-sub">Unlock mortgage calculators, restriction details, saved favorites, and more &mdash; completely free.</div>' +
-    '<div class="acct-oauth-btns"><button class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Continue with Google</button><button class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Continue with Facebook</button></div>' +
-    '<div class="acct-or">&mdash; or sign up with email &mdash;</div>' +
-    '<div class="acct-error" id="acctSignupError" style="display:none"></div><div class="acct-field"><label>Email Address</label><input type="email" id="acctEmail" placeholder="john@example.com" required></div><div class="acct-field"><label>Password</label><input type="password" id="acctPass" placeholder="Create a password" required minlength="6"><div class="acct-pass-note">Minimum 6 characters</div></div><button class="acct-submit" onclick="submitAcct()">Continue</button><div class="acct-or">&mdash; or &mdash;</div><div class="acct-login-link" onclick="showAcctLogin()">Already have an account? <strong>Sign in</strong></div></div>' +
-    '<div id="acctCompleteView" style="display:none"><div class="acct-modal-badge">Almost There</div><h3>Complete Your <em>Account</em></h3><div class="acct-modal-sub">Just one more detail to unlock full property access.</div>' +
-    '<div class="acct-complete-email" id="acctCompleteEmail"></div>' +
-    '<div class="acct-error" id="acctCompleteError" style="display:none"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem"><div class="acct-field"><label>First Name</label><input type="text" id="acctCompleteFirst" placeholder="John" required></div><div class="acct-field"><label>Last Name <span class="acct-optional">(optional)</span></label><input type="text" id="acctCompleteLast" placeholder="Smith"></div></div><div class="acct-field" style="margin-top:0.75rem"><label>Phone <span class="acct-optional">(optional)</span></label><input type="tel" id="acctCompletePhone" placeholder="(828) 555-1234"></div><button class="acct-submit" onclick="completeAcctSetup()">Get Free Access</button><div class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information stays with me &mdash; I never sell or share it with third parties.</div></div>' +
-    '<div id="acctSuccessView" style="display:none"><div class="acct-success"><svg class="acct-success-icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg><h3>Welcome!</h3><p>Your free account is ready. You now have full access to property details, mortgage estimates, and can save your favorites.</p></div></div>' +
-    '<div id="acctPhoneView" style="display:none"><div class="acct-success"><svg class="acct-success-icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg><h3>Welcome, <span id="acctPhoneName"></span>!</h3><p>Your account is ready. Want to add your number so Cory can reach out directly?</p></div><div class="acct-field"><input type="tel" id="acctPhoneInput" placeholder="(828) 555-1234"></div><button class="acct-submit" onclick="saveOAuthPhone()">Save</button><div style="text-align:center;margin-top:0.75rem"><button class="acct-skip-btn" onclick="skipOAuthPhone()" style="background:none;border:none;color:var(--text-muted);font-size:0.8rem;cursor:pointer;text-decoration:underline">Skip for now</button></div></div>' +
-    '<div id="acctDashView" style="display:none"><div style="text-align:center;margin-bottom:1rem"><svg viewBox="0 0 24 24" style="width:40px;height:40px;stroke:var(--gold);fill:none;stroke-width:1.5"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><h3 id="acctDashName" style="margin:0.5rem 0 0;color:var(--text)">My Account</h3><p id="acctDashEmail" style="margin:0;font-size:0.85rem;color:var(--text-muted)"></p></div>' +
-      '<div class="acct-dash-tools"><button onclick="closeAcctModal();openAfford()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>Affordability</button><button onclick="closeAcctModal();openCol()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>Cost of Living</button><button onclick="closeAcctModal();openQA()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Local Q&A</button></div>' +
-      '<div style="margin:1rem 0"><h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Saved Searches</h4><div id="acctSavedSearches" style="max-height:200px;overflow-y:auto"></div></div><div style="margin:1rem 0"><h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Favorites</h4><p id="acctFavCount" style="font-size:0.85rem;color:var(--text-muted)"></p><button onclick="closeAcctModal();openCompare()" style="margin-top:0.5rem;padding:0.55rem 1rem;border:1px solid var(--gold);background:transparent;color:var(--gold);font-family:\'Outfit\',sans-serif;font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;transition:all 0.3s;width:100%" id="acctCompareBtn">Compare Favorites</button></div>' +
-      '<div style="margin:1rem 0"><h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Recently Viewed</h4><div id="acctViewingHistory" style="max-height:200px;overflow-y:auto"><p style="font-size:0.85rem;color:var(--text-muted)">No properties viewed yet</p></div></div>' +
-      '<div style="margin:1rem 0"><h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">My Journey</h4><div id="acctTimeline" style="max-height:250px;overflow-y:auto"><p style="font-size:0.85rem;color:var(--text-muted)">No activity yet</p></div></div>' +
-      '<div style="margin:1rem 0"><h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Cory\'s Suggestions</h4><div id="acctSuggestionsPreview" style="max-height:300px;overflow-y:auto"><p style="font-size:0.85rem;color:var(--text-muted)">Save at least 2 properties to unlock personalized suggestions.</p></div></div>' +
-      '<div id="acctAdminBtn" style="display:none;margin:1rem 0"><button onclick="closeAcctModal();openAdmin()" style="width:100%;padding:0.65rem;border-radius:8px;border:1px solid var(--gold);background:rgba(196,176,140,0.1);color:var(--gold);cursor:pointer;font-size:0.82rem;font-weight:500">Open Admin Dashboard</button></div>' +
-      '<div style="display:flex;gap:0.5rem;margin-top:1.2rem"><button onclick="closeAcctModal()" style="flex:1;padding:0.65rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;font-size:0.85rem">Close</button><button onclick="signOutAcct()" style="flex:1;padding:0.65rem;border-radius:8px;border:none;background:#c0392b;color:#fff;cursor:pointer;font-size:0.85rem">Sign Out</button></div></div>' +
-  '</div></div>';
-
-  // --- Search Results Overlay ---
-  html += '<div class="search-overlay" id="searchOverlay">' +
-    '<div class="sr-topbar"><div class="sr-topbar-left"><button class="sr-back" onclick="closeSearch()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Properties in <em id="srRegion">Western NC</em></div><div class="sr-count" id="srCount">0 listings</div></div></div><div class="sr-topbar-right"><button class="theme-toggle" onclick="toggleTheme()" style="width:36px;height:36px;font-size:0.85rem" aria-label="Toggle theme"><span class="prop-toggle-sun" style="display:none">☀</span><span class="prop-toggle-moon">☽</span></button></div></div>' +
-    '<div class="sr-filters" id="srFilters">' +
-      '<div class="sr-filter-chip sr-multi-chip" id="srfLocation" onclick="toggleLocDropdown(event)"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="sr-multi-label" id="srfLocLabel">All Areas</span><svg class="sr-multi-arrow" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><div class="sr-multi-dropdown" id="srfLocDropdown" onclick="event.stopPropagation()"><label class="sr-multi-option"><input type="checkbox" value="Waynesville" onchange="srLocChanged()"><span>Waynesville</span></label><label class="sr-multi-option"><input type="checkbox" value="Sylva" onchange="srLocChanged()"><span>Sylva</span></label><label class="sr-multi-option"><input type="checkbox" value="Maggie Valley" onchange="srLocChanged()"><span>Maggie Valley</span></label><label class="sr-multi-option"><input type="checkbox" value="Bryson City" onchange="srLocChanged()"><span>Bryson City</span></label><label class="sr-multi-option"><input type="checkbox" value="Cashiers" onchange="srLocChanged()"><span>Cashiers / Highlands</span></label><label class="sr-multi-option"><input type="checkbox" value="Franklin" onchange="srLocChanged()"><span>Franklin</span></label><label class="sr-multi-option"><input type="checkbox" value="Dillsboro" onchange="srLocChanged()"><span>Dillsboro</span></label><label class="sr-multi-option"><input type="checkbox" value="Cullowhee" onchange="srLocChanged()"><span>Cullowhee</span></label><label class="sr-multi-option"><input type="checkbox" value="Asheville" onchange="srLocChanged()"><span>Asheville / Buncombe</span></label></div></div>' +
-      '<div class="sr-filter-chip" id="srfType"><svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><select id="srfTypeSelect" onchange="srApplyFilters()"><option value="">All Types</option><option value="Single Family">Single Family</option><option value="Cabin">Cabin</option><option value="Multi-Family">Multi-Family</option><option value="Land">Land</option></select></div>' +
-      '<div class="sr-filter-chip" id="srfPrice"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg><select id="srfPriceSelect" onchange="srApplyFilters()"><option value="">Any Price</option><option value="0-200000">Under $200K</option><option value="200000-400000">$200K – $400K</option><option value="400000-700000">$400K – $700K</option><option value="700000-1000000">$700K – $1M</option><option value="1000000-99999999">$1M+</option></select></div>' +
-      '<div class="sr-filter-chip" id="srfBeds"><select id="srfBedsSelect" onchange="srApplyFilters()"><option value="">Any Beds</option><option value="2">2+ Beds</option><option value="3">3+ Beds</option><option value="4">4+ Beds</option><option value="5">5+ Beds</option></select></div>' +
-      '<div class="sr-filter-chip" id="srfBaths"><select id="srfBathsSelect" onchange="srApplyFilters()"><option value="">Any Baths</option><option value="1">1+ Bath</option><option value="2">2+ Baths</option><option value="3">3+ Baths</option><option value="4">4+ Baths</option></select></div>' +
-      '<div class="sr-filter-chip" id="srfLot"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 3v18"/></svg><select id="srfLotSelect" onchange="srApplyFilters()"><option value="">Any Lot Size</option><option value="0-0.5">Under 1/2 Acre</option><option value="0.5-1">1/2 to 1 Acre</option><option value="1-3">1 to 3 Acres</option><option value="3-5">3 to 5 Acres</option><option value="5-10">5 to 10 Acres</option><option value="10-25">10 to 25 Acres</option><option value="25-">25+ Acres</option></select></div>' +
-      '<div class="sr-filter-chip sr-restrict-gated" id="srfRestrict" onclick="if(!_acctLoggedIn){event.preventDefault();event.stopPropagation();openAcctModal();}"><select id="srfRestrictSelect" onchange="srApplyFilters()" class="sr-restrict-select" disabled><option value="">Any Restrictions</option><option value="unrestricted">Unrestricted</option><option value="restricted">Restrictions</option></select><div class="restrict-lock-overlay" id="srRestrictOverlay"><span>Create account to filter</span></div></div>' +
-      '<button class="sr-filter-clear" id="srfClear" onclick="srClearFilters()">Clear All</button>' +
-    '</div>' +
-    '<div class="sr-body" id="srBody"><div class="sr-map-panel" id="srMapPanel"><div class="sr-map-loading" id="srMapLoading"><span>Loading Map...</span></div><div id="srMap" style="height:100%;width:100%"></div><div class="sr-map-vignette"></div><div class="sr-map-overlay"></div><div class="sr-map-brand"><div class="sr-map-brand-text">Western North Carolina</div><div class="sr-map-brand-sub">Cory Coleman Real Estate</div></div></div><div class="sr-list-panel" id="srListPanel"><div class="sr-sort"><span>Sort by</span><select id="srSort" onchange="srApplyFilters()"><option value="relevance">Best Match</option><option value="daysOnMarket-asc">Newest</option><option value="price-asc">Price: Low to High</option><option value="price-desc">Price: High to Low</option><option value="priceSqft-asc">Price/SqFt</option><option value="priceAcre-asc">Price/Acre</option><option value="beds-desc">Most Bedrooms</option><option value="sqft-desc">Largest</option></select></div><div class="sr-cards" id="srCards"></div></div></div>' +
-    '<button class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()"><svg viewBox="0 0 24 24" id="srToggleIcon"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><span id="srToggleLabel">Show Map</span></button>' +
-  '</div>';
-
-  // --- Compare Overlay ---
-  html += '<div class="compare-overlay" id="compareOverlay">' +
-    '<div class="compare-topbar"><div class="compare-topbar-left"><button class="sr-back" onclick="closeCompare()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="compare-title">Compare <em>Properties</em></div><div class="compare-count" id="compareCount">Select properties to compare</div></div></div><div class="compare-topbar-right"><button class="theme-toggle" onclick="toggleTheme()" style="width:36px;height:36px;font-size:0.85rem" aria-label="Toggle theme"><span class="prop-toggle-sun" style="display:none">☀</span><span class="prop-toggle-moon">☽</span></button></div></div>' +
-    '<div class="compare-select" id="compareSelect"><div class="compare-select-header"><div class="prop-section-label">Your Favorites</div><h2 class="prop-section-title">Choose Properties to <em>Compare</em></h2><p class="compare-select-sub">Select 2 to 10 saved properties, then hit Compare.</p></div><div class="compare-fav-grid" id="compareFavGrid"></div><div class="compare-select-actions"><button class="compare-go-btn" id="compareGoBtn" onclick="runCompare()" disabled>Compare Selected (0)</button></div></div>' +
-    '<div class="compare-table-wrap" id="compareTableWrap" style="display:none"><div class="compare-table-actions"><button class="compare-back-btn" onclick="showCompareSelect()">&#8592; Change Selection</button></div><div class="compare-table-scroll"><table class="compare-table" id="compareTable"><thead id="compareHead"></thead><tbody id="compareBody"></tbody></table></div></div>' +
-  '</div>';
-
-  // --- Admin Dashboard Overlay ---
-  html += '<div class="admin-overlay" id="adminOverlay">' +
-    '<div class="admin-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeAdmin()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Admin <em>Dashboard</em></div></div></div></div>' +
-    '<div class="admin-body"><div class="admin-nav" id="adminNav"></div><div class="admin-content" id="adminContent"></div></div>' +
-  '</div>';
-
-  // --- Affordability Calculator Overlay ---
-  html += '<div class="afford-overlay" id="affordOverlay">' +
-    '<div class="afford-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeAfford()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">What Can I <em>Afford?</em></div></div></div></div>' +
-    '<div class="afford-body"><div class="afford-inputs" id="affordInputs"></div><div class="afford-results" id="affordResults"></div></div>' +
-  '</div>';
-
-  // --- Cost of Living Overlay ---
-  html += '<div class="col-overlay" id="colOverlay">' +
-    '<div class="col-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeCol()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Cost of <em>Living</em></div></div></div></div>' +
-    '<div class="col-body" id="colBody"></div>' +
-  '</div>';
-
-  // --- Q&A Library Overlay ---
-  html += '<div class="qa-overlay" id="qaOverlay">' +
-    '<div class="qa-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeQA()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Local Expert <em>Q&A</em></div></div></div></div>' +
-    '<div class="qa-body" id="qaBody"></div>' +
-  '</div>';
-
-  // --- Notification Panel ---
-  html += '<div class="notif-panel" id="notifPanel" style="display:none"><div class="notif-header"><span>Notifications</span><button onclick="markAllNotifsRead()" style="background:none;border:none;color:var(--gold);cursor:pointer;font-size:0.72rem">Mark all read</button></div><div class="notif-list" id="notifList"></div></div>';
-
-  // --- Chat Widget ---
-  html += '<div class="chat-preview" id="chatPreview"><div class="chat-preview-header"><div class="chat-preview-hinfo"><div class="chat-av">CC</div><div><div class="chat-hname">Cory\'s Assistant</div><div class="chat-hstatus">Online now</div></div></div><button class="chat-hbtn" id="chatPreviewClose" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div class="chat-preview-body"><div class="msg assistant"><div class="msg-bubble">Hey! I\'m Cory\'s assistant. Skip the dropdowns and filters, just tell me what you\'re looking for and I\'ll find it. What are you searching for?</div></div><div class="quick-actions" id="previewChips"><button class="chip" data-preview-chip>I\'m looking to buy</button><button class="chip" data-preview-chip>I want to sell</button><button class="chip" data-preview-chip>Tell me about the area</button></div></div><div class="chat-preview-input"><div class="chat-input-wrap"><input type="text" class="chat-input" id="chatPreviewInput" placeholder="Type a message..." maxlength="500"><button class="chat-send" id="chatPreviewSend"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div></div></div>' +
-    '<button class="chat-trigger" id="chatTrigger" onclick="toggleChat()"><div class="chat-trigger-av">CC</div><div class="chat-trigger-label"><span class="chat-trigger-name">Chat with Cory</span><span class="chat-trigger-status">Online Now</span></div><div class="chat-trigger-dot"></div><svg id="triggerIcon" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" fill="none"/></svg><div class="chat-badge" id="chatBadge">1</div></button>' +
-    '<div class="chat-panel" id="chatPanel"><div class="chat-header" id="chatHeader"><div class="chat-hinfo"><div class="chat-av">CC</div><div><div class="chat-hname">Cory\'s Assistant</div><div class="chat-hstatus">Online now</div></div></div><div style="display:flex;gap:0.4rem"><button class="chat-hbtn" onclick="clearChat()" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="chat-hbtn" onclick="minimizeChat()" title="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="chat-hbtn" onclick="toggleChat()" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div></div><div class="chat-messages" id="chatMessages"></div><div class="chat-input-area"><input type="text" class="chat-hp" id="chatHp" tabindex="-1" autocomplete="off"><div class="chat-input-wrap"><textarea class="chat-input" id="chatInput" placeholder="Type your message..." rows="1" maxlength="500"></textarea><button class="chat-send" id="chatSend" onclick="sendMessage()"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div><div class="chat-powered">Powered by AI &middot; Cory Coleman Realty</div></div></div>';
-
-  // Inject all HTML into the page
-  document.body.insertAdjacentHTML('beforeend', html);
-
-  // Inject mobile filter drawer (for town pages — index.html uses _srdInjectDrawer below)
-  (function(){
-    var srFilters = document.getElementById('srFilters');
-    if(!srFilters) return;
-    if(document.getElementById('srdBar')) return; // already injected
-    var drawerHTML =
-      '<div class="srd-bar" id="srdBar">' +
-        '<span class="srd-bar-count" id="srdBarCount"></span>' +
-        '<span class="srd-bar-summary" id="srdBarSummary"></span>' +
-        '<button class="srd-bar-btn" onclick="srdOpen()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="1.5" fill="currentColor"/><circle cx="16" cy="12" r="1.5" fill="currentColor"/><circle cx="10" cy="18" r="1.5" fill="currentColor"/></svg> Filters <span class="srd-badge" id="srdBadge"></span></button>' +
-      '</div>' +
-      '<div class="srd-overlay" id="srdOverlay" onclick="srdClose()"></div>' +
-      '<div class="srd-drawer" id="srdDrawer">' +
-        '<div class="srd-handle"></div>' +
-        '<div class="srd-header"><span class="srd-title">Filters</span><button class="srd-close" onclick="srdClose()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
-        '<div class="srd-content">' +
-          '<div class="srd-section"><div class="srd-section-label">Areas</div><div class="srd-area-grid" id="srdAreas">' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Waynesville"><span>Waynesville</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Sylva"><span>Sylva</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Maggie Valley"><span>Maggie Valley</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Bryson City"><span>Bryson City</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Cashiers"><span>Cashiers / Highlands</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Franklin"><span>Franklin</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Dillsboro"><span>Dillsboro</span></label>' +
-            '<label class="srd-area-pill"><input type="checkbox" value="Cullowhee"><span>Cullowhee</span></label>' +
-          '</div></div>' +
-          '<div class="srd-section"><div class="srd-section-label">Property Type</div><div class="srd-pill-row" id="srdType">' +
-            '<button class="srd-pill active" data-val="">All</button>' +
-            '<button class="srd-pill" data-val="Single Family">Single Family</button>' +
-            '<button class="srd-pill" data-val="Cabin">Cabin</button>' +
-            '<button class="srd-pill" data-val="Multi-Family">Multi-Family</button>' +
-            '<button class="srd-pill" data-val="Land">Land</button>' +
-          '</div></div>' +
-          '<div class="srd-section"><div class="srd-section-label">Price Range</div>' +
-            '<div class="hp-pop-slider ps-wrap" id="ps-srd"><div class="ps-display" id="psd-srd"></div><div class="ps-track" id="pst-srd"><div class="ps-fill" id="psf-srd"></div><div class="ps-thumb idle" id="psa-srd"></div><div class="ps-thumb idle" id="psb-srd"></div></div><div class="ps-ticks"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div></div>' +
-            '<input type="hidden" id="tps-price-srd" value="">' +
-            '<div class="srd-presets">' +
-              '<button class="srd-preset" onclick="srdPricePreset(0,200000,this)">Under $200K</button>' +
-              '<button class="srd-preset" onclick="srdPricePreset(200000,400000,this)">$200K-$400K</button>' +
-              '<button class="srd-preset" onclick="srdPricePreset(400000,700000,this)">$400K-$700K</button>' +
-              '<button class="srd-preset" onclick="srdPricePreset(700000,1000000,this)">$700K-$1M</button>' +
-              '<button class="srd-preset" onclick="srdPricePreset(1000000,99999999,this)">$1M+</button>' +
-              '<button class="srd-preset" onclick="srdPricePreset(0,0,this)" style="color:var(--text-muted)">Reset</button>' +
-            '</div>' +
-          '</div>' +
-          '<div class="srd-section"><div class="srd-section-label">Bedrooms</div><div class="srd-pill-row" id="srdBeds">' +
-            '<button class="srd-pill active" data-val="">Any</button>' +
-            '<button class="srd-pill" data-val="2">2+</button>' +
-            '<button class="srd-pill" data-val="3">3+</button>' +
-            '<button class="srd-pill" data-val="4">4+</button>' +
-            '<button class="srd-pill" data-val="5">5+</button>' +
-          '</div></div>' +
-          '<div class="srd-section"><div class="srd-section-label">Bathrooms</div><div class="srd-pill-row" id="srdBaths">' +
-            '<button class="srd-pill active" data-val="">Any</button>' +
-            '<button class="srd-pill" data-val="1">1+</button>' +
-            '<button class="srd-pill" data-val="2">2+</button>' +
-            '<button class="srd-pill" data-val="3">3+</button>' +
-            '<button class="srd-pill" data-val="4">4+</button>' +
-          '</div></div>' +
-          '<div class="srd-section srd-restrict-section" id="srdRestrictSection"><div class="srd-section-label">Restrictions</div><div class="srd-pill-row" id="srdRestrict">' +
-            '<button class="srd-pill active" data-val="">Any</button>' +
-            '<button class="srd-pill" data-val="unrestricted">Unrestricted</button>' +
-            '<button class="srd-pill" data-val="restricted">Restrictions</button>' +
-          '</div><div class="srd-restrict-lock" id="srdRestrictLock" onclick="openAcctModal()"><span>Create account to filter</span></div></div>' +
-        '</div>' +
-        '<div class="srd-footer"><button class="srd-reset" onclick="srdReset()">Reset All</button><button class="srd-apply" id="srdApplyBtn" onclick="srdApply()">Apply</button></div>' +
-      '</div>';
-    srFilters.insertAdjacentHTML('afterend', drawerHTML);
-  })();
-
-  // Now that chat elements exist, re-bind listeners
-  var ct = document.getElementById('chatTrigger');
-  if(ct){ ct.addEventListener('click', toggleChat); ct.classList.add('compact'); }
-  bindPreviewListeners();
-
-  // Re-bind chatInput listeners
-  var ci = document.getElementById('chatInput');
-  if(ci){
-    ci.addEventListener('keydown', function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}});
-    ci.addEventListener('input', function(){ci.style.height='auto';ci.style.height=Math.min(ci.scrollHeight,100)+'px'});
-  }
-})();
+  // No #areas section to scroll past here, so the chat trigger starts compact.
+  var _townChatTrigger = document.getElementById('chatTrigger');
+  if(_townChatTrigger) _townChatTrigger.classList.add('compact');
 }
 
 // ═══ INJECT NAV EXTRAS (chat button, notification bell + admin link) ═══
 (function(){
   var navAcct = document.getElementById('navAcct');
   if(!navAcct) return;
-  // Nav chat button (inject if missing — town/blog pages don't have it)
+  // Nav chat button (inject if missing; the chrome snippet already has it).
+  // Same place and label as the snippet: after the phone link, before the menu.
   if(!document.getElementById('navChat')){
     var chatBtn = document.createElement('button');
+    chatBtn.type = 'button';
     chatBtn.className = 'nav-chat';
     chatBtn.id = 'navChat';
-    chatBtn.title = 'Chat with Cory';
     chatBtn.onclick = function(){ toggleChat(); };
-    chatBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg><span class="nav-chat-label">Chat</span><span class="nav-chat-dot"></span>';
-    navAcct.parentNode.insertBefore(chatBtn, navAcct);
+    chatBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg><span class="nav-chat-label">Chat bot</span><span class="nav-chat-dot" aria-hidden="true"></span>';
+    var navTog = document.getElementById('navToggle');
+    if(navTog && navTog.parentNode === navAcct.parentNode) navAcct.parentNode.insertBefore(chatBtn, navTog);
+    else navAcct.parentNode.insertBefore(chatBtn, navAcct);
   }
-  // Notification bell (before account button)
+  // Notification bell (before account button). A real button, so keyboards reach it.
   if(!document.getElementById('navNotifBell')){
-    var bell = document.createElement('div');
+    var bell = document.createElement('button');
+    bell.type = 'button';
     bell.className = 'nav-notif';
     bell.id = 'navNotifBell';
+    bell.setAttribute('aria-label', 'Notifications');
     bell.style.display = 'none';
-    bell.innerHTML = '<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="notif-badge" id="notifBadge" style="display:none">0</span>';
+    bell.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="notif-badge" id="notifBadge" style="display:none">0</span>';
     bell.onclick = function(){ toggleNotifPanel(); };
+    // A div, so give it button semantics and keyboard activation
+    bell.setAttribute('role', 'button'); bell.tabIndex = 0; bell.setAttribute('aria-label', 'Notifications');
+    bell.onkeydown = function(e){ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleNotifPanel(); } };
     navAcct.parentNode.insertBefore(bell, navAcct);
   }
   // Admin dashboard link (before notification bell)
   if(!document.getElementById('navAdminLink')){
-    var link = document.createElement('div');
+    var link = document.createElement('button');
+    link.type = 'button';
     link.className = 'nav-admin-link';
     link.id = 'navAdminLink';
+    link.setAttribute('aria-label', 'Admin dashboard');
     link.style.display = 'none';
     link.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>';
     link.title = 'Admin Dashboard';
@@ -640,10 +456,12 @@ if(_isTownPage){
 })();
 
 // ═══ SCROLL REVEAL ═══
-const obs=new IntersectionObserver(entries=>{entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('vis');obs.unobserve(e.target)}})},{threshold:0.1,rootMargin:'0px 0px -40px 0px'});
-document.querySelectorAll('.reveal').forEach(el=>obs.observe(el));
-// Fallback: if elements haven't revealed after 2s, force them visible
-setTimeout(()=>{document.querySelectorAll('.reveal:not(.vis)').forEach(el=>el.classList.add('vis'))},2000);
+// motion.js (Motion.reveal) reveals .reveal sections once as they scroll in,
+// leaves anything already on screen alone, and watches for sections added
+// later. Without motion.js nothing is hidden (the hiding needs html.js, which
+// motion.js sets). obs stays as a no-op for older callers of obs.observe().
+var obs = { observe: function(){}, unobserve: function(){} };
+if(window.Motion && Motion.reveal) Motion.reveal(document.body);
 
 // ═══ COMPACT CHAT TRIGGER ON SCROLL (homepage only) ═══
 (function(){
@@ -851,20 +669,8 @@ var SIMPLYRETS = {
         }
       });
 
-      // Re-render featured
-      var grid = document.getElementById('featuredGrid');
-      if(grid) {
-        grid.innerHTML = '';
-        LISTINGS.slice(0,6).forEach(function(l,i){
-          var c=document.createElement('div');c.className='f-card reveal vis';
-          var feats=_cardFeats(l);
-          var hpStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
-          var imgInner = l.photo ? '<img src="'+l.photo+'" alt="'+l.address+'" loading="lazy">' : '<div style="width:100%;aspect-ratio:16/10;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.7rem;letter-spacing:0.08em;text-transform:uppercase">Photos Coming Soon</div>';
-          c.innerHTML='<div class="f-card-img">'+imgInner+'<div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+hpStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div></div>';
-          c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||''},l.city,this)}catch(err){console.error(err)}};
-          grid.appendChild(c);
-        });
-      }
+      // Re-render featured (one renderer for every feed: the home .lcard grid)
+      if(document.getElementById('featuredGrid')) renderFeatured();
 
       // Update town page nav with new towns
       SIMPLYRETS._updateTownNav();
@@ -1018,6 +824,8 @@ var MLS_GRID = {
       status: status,
       restrictions: restrict,
       restrictionsList: _meaningfulRestrictions,
+      hoaFee: (row.association_fee === null || row.association_fee === undefined || row.association_fee === '') ? null : (parseFloat(row.association_fee) || 0),
+      hoaFreq: row.association_fee_frequency || '',
       photo: null, // Set from media query
       photos: [],
       lat: row.latitude && parseFloat(row.latitude) > 34.8 && parseFloat(row.latitude) < 36.0 ? parseFloat(row.latitude) : null,
@@ -1327,7 +1135,7 @@ var MLS_GRID = {
     if(!_sb) {
       console.error('[MLS Grid] Supabase client not available — cannot load listings');
       var _fg = document.getElementById('featuredGrid');
-      if(_fg) { var _ld = _fg.querySelector('.idx-loading'); if(_ld) _ld.innerHTML = '<div style="margin-bottom:0.8rem;font-size:1.8rem;">&#x26A0;</div>Unable to connect to listing database.<div style="margin-top:0.5rem;font-size:0.85rem;opacity:0.6;">Please refresh the page or try again later.</div>'; }
+      if(_fg) _homeFeaturedState('error');
       return Promise.resolve();
     }
     _log('[MLS Grid] Loading listings from Supabase...');
@@ -1357,7 +1165,7 @@ var MLS_GRID = {
     var listingsPromise = MLS_GRID._fetchAll('mls_listings',
       'listing_id,listing_key,address_group_key,list_price,full_address,city,property_type,property_sub_type,' +
       'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,' +
-      'standard_status,association_fee,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
+      'standard_status,association_fee,association_fee_frequency,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
       'public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date', [
       { method: 'eq', args: ['mlg_can_view', true] },
       { method: 'eq', args: ['is_winner', true] },
@@ -1384,7 +1192,7 @@ var MLS_GRID = {
         if(!listingRows || !listingRows.length) {
           _warn('[MLS Grid] No listings found');
           var _fg2 = document.getElementById('featuredGrid');
-          if(_fg2) { var _ld2 = _fg2.querySelector('.idx-loading'); if(_ld2) _ld2.innerHTML = '<div style="margin-bottom:0.8rem;font-size:1.8rem;">&#x1F3E0;</div>No active listings found at this time.<div style="margin-top:0.5rem;font-size:0.85rem;opacity:0.6;">Please check back soon.</div>'; }
+          if(_fg2) _homeFeaturedState('empty');
           return;
         }
         _log('[MLS Grid] Received ' + listingRows.length + ' listings');
@@ -1534,7 +1342,7 @@ var MLS_GRID = {
       }).catch(function(err){
         console.error('[MLS Grid] Failed to load:', err.message || err);
         var _fg = document.getElementById('featuredGrid');
-        if(_fg) { var _ld = _fg.querySelector('.idx-loading'); if(_ld) _ld.innerHTML = '<div style="margin-bottom:0.8rem;font-size:1.8rem;">&#x26A0;</div>Unable to load listings. Please refresh the page.<div style="margin-top:0.5rem;font-size:0.85rem;opacity:0.6;">' + (err.message || 'Connection error') + '</div>'; }
+        if(_fg) _homeFeaturedState('error');
         // Resolve the ready gate even on failure, otherwise the search button
         // spinner would spin forever. Mark ready=true so subsequent clicks
         // don't re-enter the wait path — the user will get an empty overlay,
@@ -1655,7 +1463,7 @@ function _formatSqft(l) {
     var parts = l.sqftRange.replace(/,/g,'').split(/\s*[-–—]\s*/);
     if(parts.length === 2) {
       var lo = parseInt(parts[0]), hi = parseInt(parts[1]);
-      if(!isNaN(lo) && !isNaN(hi)) return lo.toLocaleString() + '–' + hi.toLocaleString();
+      if(!isNaN(lo) && !isNaN(hi)) return lo.toLocaleString() + ' to ' + hi.toLocaleString();
     }
     return l.sqftRange; // Return raw value if we can't parse it
   }
@@ -1702,58 +1510,168 @@ function _formatMlsNums(l) {
 }
 
 // Helper: generate heart icon HTML for a property card (defined early so all card renderers can use it)
+// Kit heart (.lcard-heart): aria-pressed carries the saved state; .saved stays for
+// older styles. Address and city ride in data attributes (no quoting in onclick).
 function cardFavHtml(address, city) {
-  var key = (address + '|' + (city||'')).toLowerCase();
-  var saved = (typeof _favProps!=='undefined' && _favProps[key]) ? ' saved' : '';
-  return '<button class="card-fav-heart'+saved+'" data-key="'+key+'" onclick="toggleCardFav(event,\''+address.replace(/'/g,"\\'")+'\',\''+city.replace(/'/g,"\\'")+'\')"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>';
+  address = address || ''; city = city || '';
+  var key = (address + '|' + city).toLowerCase();
+  var on = !!(typeof _favProps!=='undefined' && _favProps[key]);
+  return '<button type="button" class="lcard-heart card-fav-heart'+(on?' saved':'')+'" data-key="'+_hEsc(key)+'" data-addr="'+_hEsc(address)+'" data-city="'+_hEsc(city)+'" aria-pressed="'+on+'" aria-label="'+_hEsc('Save '+(address||'this home'))+'" onclick="toggleCardFav(event,this.getAttribute(\'data-addr\'),this.getAttribute(\'data-city\'))"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></button>';
 }
 
-function renderFeatured(){
-  const grid=document.getElementById('featuredGrid');
-  if(!grid) return;
-  grid.innerHTML = ''; // Clear loading state / previous cards
-  LISTINGS.slice(0,6).forEach(function(l,i){
-    const c=document.createElement('div');c.className='f-card reveal';
-    const feats=_cardFeats(l);
-    var brokerParts=[];if(l.listAgent)brokerParts.push(l.listAgent);if(l.listOffice)brokerParts.push(l.listOffice);
-    var mlsNums = _formatMlsNums(l);
-    var brokerHtml=brokerParts.length?'<div class="f-card-office">Listed by '+brokerParts.join(' &bull; ')+(mlsNums?' | '+mlsNums:'')+'</div>':'';
-    var isDemo = l.mlsId && l.mlsId.toString().indexOf('DEMO') === 0;
-    var rfStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
-    c.innerHTML='<div class="f-card-img"><img src="'+l.photo+'" alt="'+l.address+'" loading="lazy"><div class="f-card-badge '+(l.type==='Land'?'land':'')+'">'+l.type+'</div>'+(isDemo?'<div class="f-card-demo-badge">DEMO</div>':'')+rfStatus+cardFavHtml(l.address,l.city)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+l.city+', NC</div><div class="f-card-features">'+feats+'</div>'+brokerHtml+'</div>';
-    c.onclick=function(){try{openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city)}catch(err){console.error(err)}};
-    grid.appendChild(c);
-  });
-  document.querySelectorAll('.f-card.reveal').forEach(function(el){obs.observe(el)});
+// ═══ HOME: FEATURED LISTINGS (kit .lcard) ═══
+// #featuredGrid holds a skeleton (.idx-loading, in the HTML) and, once data
+// lands, .featured-cards. MLS_GRID may call renderFeatured() up to three times
+// (warm cache, fast paint, full load); identical data does nothing.
+function _hEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+var _HOME_SKEL_CARD = '<div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>';
+function _homeSkeletonHtml(n){
+  var cards = ''; for(var i = 0; i < (n || 3); i++) cards += _HOME_SKEL_CARD;
+  return '<div class="idx-loading" role="status"><div class="featured-cards">' + cards + '</div><span class="sr-only">Loading live listings</span></div>';
 }
+function _homeRestrictLine(l){
+  // Only when the MLS says something. Shown to everyone, signed in or not.
+  var known = (l.restrictions && l.restrictions !== 'unknown') || typeof l.hoaFee === 'number' || (l.restrictionsList && l.restrictionsList.length);
+  if(!known) return '';
+  var f = hoaFacts(l), r = f.restrictions.value, txt;
+  txt = r === 'Yes' ? 'Restrictions: Yes' : r === 'No' ? 'Restrictions: No, verify with the deed' : 'Restrictions: not stated, ask Cory';
+  if(/\$/.test(f.hoaFee.value)) txt += '. HOA ' + f.hoaFee.value;
+  else if(f.hoa.value === 'Yes') txt += '. HOA: yes';
+  else if(f.hoa.value === 'No') txt += '. No HOA';
+  return '<span class="lcard-restrict">' + _hEsc(txt) + '</span>';
+}
+function _homeCardHtml(l, i){
+  var isDemo = l.mlsId && l.mlsId.toString().indexOf('DEMO') === 0;
+  var st = l.status || 'Active';
+  var dom = typeof l.daysOnMarket === 'number' ? l.daysOnMarket : (typeof l.days === 'number' ? l.days : null);
+  var badge = isDemo ? '<span class="lcard-badge">Sample listing</span>'
+    : (st === 'Under Contract' || st === 'Pending' || st === 'Active Under Contract') ? '<span class="lcard-badge">' + _hEsc(st === 'Pending' ? 'Pending' : 'Under contract') + '</span>'
+    : (dom !== null && dom <= 7) ? '<span class="lcard-badge is-new">New</span>' : '';
+  var place = (l.address || '') + ', ' + (l.city || '') + ', NC';
+  var media = l.photo
+    ? '<img src="' + _hEsc(l.photo) + '" alt="' + _hEsc('Photo of ' + place) + '" loading="lazy" decoding="async" width="800" height="600">'
+    : '<span class="lcard-nophoto">Photo coming soon</span>';
+  var facts = [];
+  if(l.type === 'Land'){ facts.push('Land'); if(l.lot) facts.push(l.lot); }
+  else {
+    if(l.beds) facts.push(l.beds + ' bd');
+    if(l.baths) facts.push(l.baths + ' ba');
+    if(_hasSqftData(l)) facts.push(_formatSqft(l) + ' sq ft');
+    if(l.lot) facts.push(l.lot);
+  }
+  var by = []; if(l.listAgent) by.push(l.listAgent); if(l.listOffice) by.push(l.listOffice);
+  var mls = _formatMlsNums(l);
+  var attrib = (by.length ? 'Listed by ' + by.join(', ') : '') + (mls ? (by.length ? '. ' : '') + mls : '');
+  var id = l.mlsId || ((l.address || '') + ' ' + (l.city || '') + ' nc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return '<article class="lcard" data-i="' + i + '">' +
+    '<div class="lcard-media">' + media + badge + '</div>' +
+    cardFavHtml(l.address || '', l.city || '') +
+    '<a class="lcard-link" href="?listing=' + encodeURIComponent(id) + '">' +
+      '<span class="lcard-price">$' + Number(l.price || 0).toLocaleString('en-US') + '</span>' +
+      '<span class="lcard-addr">' + _hEsc(place) + '</span>' +
+      (facts.length ? '<span class="lcard-facts">' + facts.map(function(f){ return '<span>' + _hEsc(f) + '</span>'; }).join('') + '</span>' : '') +
+      _homeRestrictLine(l) +
+      (attrib ? '<span class="lcard-attrib">' + _hEsc(attrib) + '</span>' : '') +
+    '</a></article>';
+}
+function _homeOpenFeatured(l, card){
+  // The whole listing object, so the listing view and print get every field (HOA, restrictions list, listingKey...).
+  var o=Object.assign({}, l); if(!o.restrictions) o.restrictions='unknown'; if(!o.status) o.status='Active';
+  try{openProp(o,l.city,card)}catch(err){console.error(err)}
+}
+function renderFeatured(){
+  var grid = document.getElementById('featuredGrid');
+  if(!grid) return;
+  var items = LISTINGS.slice(0,6);
+  var sig = (_acctLoggedIn ? 'u|' : 'g|') + items.map(function(l){ return [l.mlsId, l.address, l.price, l.status, l.photo, l.restrictions, l.hoaFee].join('~'); }).join('|');
+  if(grid._sig === sig) return;
+  grid._sig = sig;
+  grid._items = items;
+  var sk = grid.querySelector('.idx-loading');
+  var list = grid.querySelector('.featured-cards.is-live');
+  if(!list){ list = document.createElement('div'); list.className = 'featured-cards is-live'; list.hidden = true; grid.appendChild(list); }
+  if(!items.length){ _homeFeaturedState('empty'); return; }
+  var stateBox = grid.querySelector('.featured-state');
+  if(stateBox) stateBox.hidden = true;
+  list.innerHTML = items.map(_homeCardHtml).join('');
+  if(!grid._wired){
+    grid._wired = true;
+    grid.addEventListener('click', function(e){
+      var card = e.target.closest('.lcard[data-i]');
+      if(!card || e.target.closest('button')) return; // the heart handles itself
+      var link = e.target.closest('a.lcard-link');
+      if(link && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return; // new tab keeps the deep link
+      e.preventDefault();
+      var l = (grid._items || [])[+card.getAttribute('data-i')];
+      if(l) _homeOpenFeatured(l, card);
+    });
+  }
+  // Data arriving: skeleton crossfades to the cards (Motion.swap, 160ms).
+  // A later refresh with different data fades the new cards in the same way.
+  if(window.Motion) Motion.swap(sk && !sk.hidden ? sk : null, list);
+  else { if(sk) sk.hidden = true; list.hidden = false; }
+  grid.removeAttribute('aria-busy');
+}
+// Featured empty / error: kit .empty in place of the skeleton, crossfaded.
+function _homeFeaturedState(kind, detail){
+  var grid = document.getElementById('featuredGrid'); if(!grid) return;
+  // Cards already on screen (warm cache or fast paint) stay; this is for a grid
+  // that never got data.
+  var live = grid.querySelector('.featured-cards.is-live');
+  if(live && !live.hidden && live.children.length) return;
+  var msg = kind === 'empty'
+    ? {t: 'No listings to show right now', p: 'New homes and land come on often. Check back soon, or ask Cory what is coming up.'}
+    : {t: 'Listings did not load', p: 'Refresh the page to try again. ' + (detail ? _hEsc(detail) : 'The listing service may be busy.')};
+  var box = grid.querySelector('.featured-state');
+  if(!box){ box = document.createElement('div'); box.className = 'empty featured-state'; box.setAttribute('role', 'status'); box.hidden = true; grid.appendChild(box); }
+  box.innerHTML = '<p class="empty-title">' + msg.t + '</p><p class="empty-text">' + msg.p + '</p><button type="button" class="btn btn-secondary btn-sm" onclick="toggleChat()">Ask Cory</button>';
+  var sk = grid.querySelector('.idx-loading');
+  var list = grid.querySelector('.featured-cards.is-live');
+  if(list) list.hidden = true;
+  if(window.Motion) Motion.swap(sk && !sk.hidden ? sk : null, box); else { if(sk) sk.hidden = true; box.hidden = false; }
+  grid.removeAttribute('aria-busy');
+  grid._sig = kind;
+}
+// Account changes re-render the cards so the hearts match the saves, and keep
+// the phone tab bar's saved count current.
+if(typeof updateAcctUI === 'function'){
+  var _homeUpdateAcctUI = updateAcctUI;
+  updateAcctUI = function(){ var r = _homeUpdateAcctUI.apply(this, arguments); if(document.getElementById('featuredGrid') && LISTINGS.length) renderFeatured(); _homeSyncTabbar(); return r; };
+}
+function _homeSyncTabbar(){
+  var c = document.querySelector('.tabbar .tabbar-count'); if(!c) return;
+  var n = (typeof _favProps !== 'undefined' && _favProps) ? Object.keys(_favProps).filter(function(k){ return _favProps[k]; }).length : 0;
+  var txt = n ? String(n) : '';
+  if(c.textContent !== txt) c.textContent = txt;
+}
+// A heart tap anywhere (cards, search, listing) updates the count after its handler ran.
+document.addEventListener('click', function(e){
+  if(e.target.closest && e.target.closest('.card-fav-heart, .lcard-heart, [data-fav]')) setTimeout(_homeSyncTabbar, 0);
+}, true);
 // Only render hardcoded demo data if MLS_GRID is OFF — otherwise wait for live data
 if(!MLS_GRID.enabled) {
   renderFeatured();
-  // ═══ DEMO DATA BANNER ═══
+  // Sample-data note: a quiet line above the cards (the old fixed banner read
+  // the nav height on every scroll). MLS code removes #demoBanner by id.
   (function(){
-    if(document.getElementById('demoBanner'))return;
-    var banner=document.createElement('div');
-    banner.id='demoBanner';
-    banner.className='demo-banner';
-    banner.innerHTML='<div class="demo-banner-inner"><span class="demo-banner-icon">\u26A0</span> <span>Sample listings shown for demonstration purposes only. These properties are not real.</span></div>';
-    document.body.appendChild(banner);
-    var nav=document.querySelector('.nav');
-    function positionBanner(){
-      if(!nav)return;
-      banner.style.top=nav.offsetHeight+'px';
-    }
-    positionBanner();
-    window.addEventListener('scroll',positionBanner);
-    window.addEventListener('resize',positionBanner);
+    var fg = document.getElementById('featuredGrid');
+    if(!fg || document.getElementById('demoBanner')) return;
+    var note = document.createElement('p');
+    note.id = 'demoBanner';
+    note.className = 'featured-demo-note';
+    note.textContent = 'Sample listings shown for demonstration only. These properties are not real.';
+    fg.parentNode.insertBefore(note, fg);
   })();
 } else {
   // MLS_GRID is enabled — show loading state and clear what's available now
   // Note: TOWN_LISTINGS and ALL_LISTINGS are defined later in the file (var hoisting),
   // so we only clear LISTINGS here. MLS_GRID.init() clears/replaces all three arrays.
   LISTINGS.length = 0;
-  var _loadingHtml = '<div class="idx-loading" style="grid-column:1/-1;text-align:center;padding:3rem 1rem;color:var(--gold);font-family:var(--font-body);font-size:1.1rem;"><div style="margin-bottom:0.8rem;font-size:1.8rem;">&#x1F3E0;</div>Loading live listings from MLS...<div style="margin-top:0.5rem;font-size:0.85rem;opacity:0.6;">Connecting to Carolina Smokies MLS</div></div>';
+  // Kit skeleton cards (shimmer runs only while on screen, motion.js). The home
+  // grid already ships one in its HTML; town grids get it here.
+  var _loadingHtml = _homeSkeletonHtml(3);
   var _fg = document.getElementById('featuredGrid');
-  if(_fg) _fg.innerHTML = _loadingHtml;
+  if(_fg && !_fg.querySelector('.idx-loading')) _fg.insertAdjacentHTML('afterbegin', _loadingHtml);
   // Also show loading on town page grids (search + featured)
   document.querySelectorAll('[id^="tps-grid-"]').forEach(function(el){ el.innerHTML = _loadingHtml; });
   document.querySelectorAll('[id^="tp-featured-"]').forEach(function(el){ el.innerHTML = _loadingHtml; });
@@ -2037,6 +1955,9 @@ var _chatPreviewDismissed = (_savedChatState && _savedChatState.previewDismissed
 
 function toggleChat(){
   var cp=document.getElementById('chatPanel');if(!cp)return;
+  // Read the width before any class changes: reading it after them forces a
+  // style pass inside the press frame.
+  var vw=window.innerWidth;
 
   // Always hide preview when toggling
   var cprev=document.getElementById('chatPreview');
@@ -2044,44 +1965,48 @@ function toggleChat(){
   var cb2=document.getElementById('chatBadge');
   if(cb2) cb2.classList.remove('show');
 
-  // If minimized → fully close (second close)
-  if(_chatMinimized){
-    _chatMinimized = false;
-    chatOpen = false;
-    cp.classList.remove('minimized','open');
-    cp.style.height='';cp.style.maxHeight='';cp.style.top='';cp.style.bottom='';cp.style.transform='';cp.style.transition='';
-    _kbOpen=false;
-    var ct=document.getElementById('chatTrigger');if(ct)ct.classList.remove('open');
-    var nc=document.getElementById('navChat');if(nc)nc.classList.remove('open');
-    _unlockScroll();
-    showMobileCta();
+  // Open (or minimized) → close, on every width. The panel's CSS transition
+  // retargets, so a second tap mid-flight reverses it.
+  if(chatOpen || _chatMinimized){
+    _closeChat();
+    if(history.state&&history.state.page==='chat')history.back();
     return;
   }
 
-  // If open (full size) → close on mobile, minimize on desktop
-  if(chatOpen){
-    if(window.innerWidth <= 1024){
-      // Mobile: close fully instead of minimize
-      _closeChat();
-      if(history.state&&history.state.page==='chat')history.back();
-    } else {
-      minimizeChat();
-    }
-    return;
-  }
-
-  // If closed → open
+  // If closed → open. The press frame only flips classes (CSS moves the panel);
+  // building messages, focus and the scroll lock come after.
   chatOpen = true;
+  _chatOpenedAt = (window.performance && performance.now) ? performance.now() : 0;
+  _chatReturnFocus = document.activeElement;
   hideMobileCta();
-  if(window.innerWidth <= 1024) _lockScroll();
   cp.classList.add('open');
   var ct=document.getElementById('chatTrigger');if(ct)ct.classList.add('open');
   var nc=document.getElementById('navChat');if(nc)nc.classList.add('open');
-  var cm=document.getElementById('chatMessages');if(cm&&!cm.children.length){ if(!_restoreChatMessages()) addInitMsg(); }
+  _chatClearUnread();
+  requestAnimationFrame(function(){
+    if(!chatOpen) return;
+    var cm=document.getElementById('chatMessages');if(cm&&!cm.children.length){ if(!_restoreChatMessages()) addInitMsg(); }
+  });
+  _chatGrowSoon(); // the composer refits to this width once the open has started
+  // Phone sheet: lock the page behind once the sheet has settled.
+  if(vw < 768) setTimeout(function(){ if(chatOpen) _lockScroll(); }, 380);
   // Auto-focus input: preventScroll stops browser from shifting the background
   var ci=document.getElementById('chatInput');
-  if(ci)setTimeout(()=>ci.focus({preventScroll:true}), window.innerWidth<=1024 ? 500 : 300);
-  if(window.innerWidth <= 1024) history.pushState({page:'chat'},'','#chat');
+  if(ci)setTimeout(function(){ if(chatOpen) ci.focus({preventScroll:true}); }, vw<=1024 ? 500 : 300);
+  if(vw <= 1024) history.pushState({page:'chat'},'','#chat');
+}
+var _chatOpenedAt = 0, _chatReturnFocus = null, _chatNoAnim = false, _chatUnlockT = 0;
+// True while another overlay owns the page scroll lock or the phone CTA bar.
+function _chatUnderOverlay(){
+  return !!document.querySelector('#propOverlay.active, #searchOverlay.active, #compareOverlay.active, .page-overlay.active, #mobileMenu.open, #srdOverlay.open');
+}
+function _chatClearUnread(){
+  var nc=document.getElementById('navChat');if(nc)nc.classList.remove('has-unread');
+  var mc=document.getElementById('mobileCta');if(mc)mc.classList.remove('has-unread');
+}
+function _chatMarkUnread(){
+  var nc=document.getElementById('navChat');if(nc)nc.classList.add('has-unread');
+  var mc=document.getElementById('mobileCta');if(mc)mc.classList.add('has-unread');
 }
 function _closeChat(){
   chatOpen=false;_chatMinimized=false;
@@ -2089,9 +2014,47 @@ function _closeChat(){
   if(cp){cp.classList.remove('minimized','open');cp.style.height='';cp.style.maxHeight='';cp.style.top='';cp.style.bottom='';cp.style.transform='';cp.style.transition='';_kbOpen=false;}
   var ct=document.getElementById('chatTrigger');if(ct)ct.classList.remove('open');
   var nc=document.getElementById('navChat');if(nc)nc.classList.remove('open');
-  _unlockScroll();
-  showMobileCta();
+  // A listing, search or menu under the chat keeps its own lock and bar state.
+  if(!_chatUnderOverlay()){
+    showMobileCta();
+    // Unlocking the page scroll lays out the whole page; it waits until the
+    // panel has slid away (the slide is a compositor transition, 240ms).
+    clearTimeout(_chatUnlockT);
+    _chatUnlockT = setTimeout(function(){ if(!chatOpen && !_chatUnderOverlay()) _unlockScroll(); }, 260);
+  }
+  if(cp && cp.contains(document.activeElement)){
+    var rf=_chatReturnFocus;
+    // Focus goes back once the slide has started: focus() forces a style
+    // pass, which would hold back the first frame of the close.
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){
+      if(chatOpen) return;
+      if(rf && rf.isConnected && rf.focus) rf.focus({preventScroll:true});
+      else if(cp.contains(document.activeElement)) document.activeElement.blur();
+    }); });
+  }
+  _chatReturnFocus=null;
 }
+// Arriving with #chat (the header "Chat bot" link on pages without app.js)
+// opens the chat. The hash is dropped first: toggleChat() pushes its own #chat
+// entry on phones and tablets, so Back closes the chat, then leaves the page.
+function _chatOpenFromHash(){
+  if(window.location.hash !== '#chat' || chatOpen) return;
+  try { history.replaceState(history.state, '', window.location.pathname + window.location.search); } catch(e) {}
+  toggleChat();
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _chatOpenFromHash);
+else setTimeout(_chatOpenFromHash, 0);
+// Escape inside the chat closes it at once (keyboard actions do not animate).
+document.addEventListener('keydown', function(e){
+  if(e.key!=='Escape' || !chatOpen) return;
+  var cp=document.getElementById('chatPanel');
+  if(!cp || !cp.contains(document.activeElement)) return;
+  e.preventDefault(); e.stopPropagation();
+  var sc=cp.nextElementSibling;
+  cp.classList.add('no-motion'); if(sc) sc.classList.add('no-motion');
+  toggleChat();
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ cp.classList.remove('no-motion'); if(sc) sc.classList.remove('no-motion'); }); });
+}, true);
 
 function minimizeChat(){
   var cp=document.getElementById('chatPanel');if(!cp)return;
@@ -2109,7 +2072,9 @@ function minimizeChat(){
 
 // --- Resize chat panel when mobile keyboard opens/closes ---
 // Uses transform instead of top/bottom to avoid layout reflow (which steals input
-// focus and dismisses the keyboard). Transform is GPU-composited and animates smoothly.
+// focus and dismisses the keyboard). Position and size are set at once, with
+// no transition: the keyboard is what moves, and height is a layout property
+// that must not animate. _closeChat clears these inline styles.
 var _chatResizeTimer=null;
 var _kbOpen=false;
 if(window.visualViewport){
@@ -2121,26 +2086,23 @@ if(window.visualViewport){
       var vv=window.visualViewport;
       var keyboardOpen = vv.height < window.innerHeight * 0.85;
       if(keyboardOpen){
-        // Keyboard open — shift panel up with transform (no reflow)
+        // Keyboard open: sit the panel on top of it, instantly
         var kbHeight = window.innerHeight - vv.height - vv.offsetTop;
         var panelH = vv.height - 24;
-        if(!_kbOpen){
-          // First frame: enable smooth transition
-          cp.style.transition = 'transform 0.25s ease-out, height 0.25s ease-out, max-height 0.25s ease-out';
-          _kbOpen = true;
-        }
-        cp.style.transform = 'translateY(-' + kbHeight + 'px) scale(1)';
+        _kbOpen = true;
+        cp.style.transition = 'none'; // stops the sheet's own transform transition picking this up
+        cp.style.transform = 'translateY(-' + kbHeight + 'px)';
         cp.style.height = panelH + 'px';
         cp.style.maxHeight = panelH + 'px';
       } else if(_kbOpen) {
-        // Keyboard closed — animate back
+        // Keyboard closed: back to the resting sheet, instantly
         _kbOpen = false;
-        cp.style.transition = 'transform 0.25s ease-out, height 0.25s ease-out, max-height 0.25s ease-out';
+        cp.style.transition = 'none';
         cp.style.transform = '';
         cp.style.height = '';
         cp.style.maxHeight = '';
-        // Reset transition after animation completes
-        setTimeout(function(){ if(cp && !_kbOpen) cp.style.transition = ''; }, 300);
+        // Hand transitions back to the CSS once that frame has been drawn
+        requestAnimationFrame(function(){ requestAnimationFrame(function(){ if(cp && !_kbOpen) cp.style.transition = ''; }); });
       }
       // Scroll messages to bottom
       var cm=document.getElementById('chatMessages');
@@ -2164,11 +2126,17 @@ function openChatFromPreview(text){
 
   // 2. Open full chat panel
   chatOpen = true;
+  _chatOpenedAt = (window.performance && performance.now) ? performance.now() : 0;
+  _chatReturnFocus = document.activeElement;
   var cp=document.getElementById('chatPanel');
   if(cp){ cp.classList.add('open'); cp.classList.remove('minimized'); _chatMinimized = false; }
   var ct=document.getElementById('chatTrigger');if(ct){ ct.classList.add('open'); ct.classList.add('compact'); }
+  var nc=document.getElementById('navChat');if(nc)nc.classList.add('open');
+  _chatClearUnread();
 
-  // 3. Restore previous conversation or add greeting if chat is empty
+  // 3. Restore previous conversation or add greeting if chat is empty (the
+  // frame after the press, so the open starts first)
+  requestAnimationFrame(function(){
   var cm=document.getElementById('chatMessages');
   if(cm && !cm.children.length){
     if(!_restoreChatMessages()){
@@ -2184,6 +2152,7 @@ function openChatFromPreview(text){
       _saveChatState();
     }
   }
+  });
 
   // 4. Inject user message and send
   var inp=document.getElementById('chatInput');
@@ -2193,7 +2162,7 @@ function openChatFromPreview(text){
   }
 }
 
-// --- Bind preview widget listeners (reusable for town page injection) ---
+// --- Bind chat preview widget listeners (the chat markup comes from overlays.js) ---
 function bindPreviewListeners(){
   var closeBtn=document.getElementById('chatPreviewClose');
   if(closeBtn) closeBtn.addEventListener('click', function(){
@@ -2232,8 +2201,11 @@ bindPreviewListeners();
 
 function addMsg(role,text,chips){
   const c=document.getElementById('chatMessages');if(!c)return;var w=document.createElement('div');
-  w.className='msg '+role;w.innerHTML='<div class="msg-bubble">'+text+'</div>';c.appendChild(w);
-  if(chips){const cw=document.createElement('div');cw.className='quick-actions';chips.forEach(ch=>{const b=document.createElement('button');b.className='chip';b.textContent=ch;b.onclick=()=>{document.getElementById('chatInput').value=ch;sendMessage();cw.remove()};cw.appendChild(b)});c.appendChild(cw)}
+  // A message that arrives while the open panel is settled rises in; restored
+  // history and the greeting built during the open do not move.
+  var _arrive=chatOpen&&!_chatNoAnim&&_chatOpenedAt&&((window.performance?performance.now():0)-_chatOpenedAt>400);
+  w.className='msg '+role+(_arrive?' is-new':'');w.innerHTML='<div class="msg-bubble">'+text+'</div>';c.appendChild(w);
+  if(chips){const cw=document.createElement('div');cw.className='quick-actions'+(_arrive?' is-new':'');chips.forEach(ch=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=ch;b.onclick=()=>{document.getElementById('chatInput').value=ch;sendMessage();cw.remove()};cw.appendChild(b)});c.appendChild(cw)}
   c.scrollTop=c.scrollHeight;
 }
 
@@ -2257,6 +2229,8 @@ function _restoreChatMessages(){
   var cm = document.getElementById('chatMessages');
   if(!cm || !convHistory.length) return false;
   cm.innerHTML = '';
+  _chatNoAnim = true;
+  try {
   for(var i=0; i<convHistory.length; i++){
     var m = convHistory[i];
     if(m.content === 'Greeted visitor.'){
@@ -2271,6 +2245,7 @@ function _restoreChatMessages(){
       addMsg(m.role, html);
     }
   }
+  } finally { _chatNoAnim = false; }
   cm.scrollTop = cm.scrollHeight;
   return true;
 }
@@ -2289,7 +2264,7 @@ async function sendMessage(){
 
   // Length check
   if(txt.length > CHAT_MAX_LENGTH){
-    addMsg('assistant','That message is a bit long — could you shorten it up?');
+    addMsg('assistant','That message is a bit long. Could you shorten it up?');
     return;
   }
 
@@ -2350,9 +2325,10 @@ async function sendMessage(){
         else chips.push('Save Search (create account)');
         var c = document.getElementById('chatMessages');
         var cw = document.createElement('div');
-        cw.className='quick-actions';
+        cw.className='quick-actions is-new';
         chips.forEach(function(ch){
           var b = document.createElement('button');
+          b.type='button';
           b.className='chip';
           b.textContent=ch;
           b.onclick=function(){
@@ -2361,9 +2337,9 @@ async function sendMessage(){
               toggleChat();
             } else if(ch === 'Save This Search' && _acctLoggedIn){
               saveSearchFromChat(searchFilters);
-              b.textContent='Saved!';b.style.background='var(--green)';b.disabled=true;
+              b.textContent='Saved';b.setAttribute('aria-pressed','true');b.disabled=true;
             } else {
-              openAcctModal();
+              openAcctModal('search');
               window._pendingSaveSearch = searchFilters;
             }
             if(ch === 'View Results') cw.remove();
@@ -2421,10 +2397,41 @@ updateAcctUI = function() {
 
 function clearChat(){convHistory=[];_chatLimits.exchangeCount=0;_chatLeadPushed=false;_clearChatState();var cm=document.getElementById('chatMessages');if(cm)cm.innerHTML='';addInitMsg()}
 
+// Composer height: fits the text up to the CSS max-height (read once), then
+// scrolls with a thin bar (.is-capped); .is-multi gives the taller box a
+// smaller radius. Runs on input, after every value set in code (the value
+// setter below covers _lvAsk, the preview, chips and sendMessage clearing it)
+// and when the chat opens (the panel is narrower on desktop than on phones).
+var _chatInpMax = 0, _chatGrowQ = 0;
+function _chatGrow(){
+  _chatGrowQ = 0;
+  var ta = document.getElementById('chatInput');
+  if(!ta || ta.tagName !== 'TEXTAREA') return;
+  if(!_chatInpMax) _chatInpMax = parseFloat(getComputedStyle(ta).maxHeight) || 120;
+  ta.classList.remove('is-capped');
+  ta.style.height = 'auto';
+  var one = ta.offsetHeight, need = ta.scrollHeight + one - ta.clientHeight;
+  ta.style.height = Math.min(need, _chatInpMax) + 'px';
+  ta.classList.toggle('is-capped', need > _chatInpMax + 1);
+  ta.classList.toggle('is-multi', need > one + 4);
+}
+// After the next frame, so a value set in a press frame adds no layout to it.
+function _chatGrowSoon(){
+  if(_chatGrowQ) return;
+  _chatGrowQ = 1;
+  requestAnimationFrame(function(){ setTimeout(function(){ if(_chatGrowQ) _chatGrow(); }, 0); });
+  setTimeout(function(){ if(_chatGrowQ) _chatGrow(); }, 150); // background tab: no frames
+}
 const chatInp=document.getElementById('chatInput');
 if(chatInp){
   chatInp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}});
-  chatInp.addEventListener('input',()=>{chatInp.style.height='auto';chatInp.style.height=Math.min(chatInp.scrollHeight,100)+'px'});
+  chatInp.addEventListener('input',_chatGrow);
+  var _chatValDesc = chatInp.tagName === 'TEXTAREA' && Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  if(_chatValDesc && _chatValDesc.get && _chatValDesc.set) Object.defineProperty(chatInp, 'value', {
+    configurable: true,
+    get: function(){ return _chatValDesc.get.call(this); },
+    set: function(v){ _chatValDesc.set.call(this, v); _chatGrowSoon(); }
+  });
 }
 
 // ═══ COMMUNITY EVENTS (Preview for main page) ═══
@@ -2445,8 +2452,12 @@ var EVENTS = {
       });
   },
   _clear: function() {
+    // Empty / error: kit .empty in place of the skeletons, faded in.
     var g = document.getElementById('eventsPreviewGrid');
-    if (g) g.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:32px;grid-column:1/-1">Events coming soon — check back for festivals, markets, and more!</p>';
+    if (!g) return;
+    g.innerHTML = '<div class="empty ep-empty" role="status"><p class="empty-title">New events are on the way</p><p class="empty-text">Festivals, farmers markets and more get posted here as they are announced.</p><a class="btn btn-secondary btn-sm" href="events.html">See events and things to do</a></div>';
+    g.removeAttribute('aria-busy');
+    if (window.Motion) Motion.swap(null, g);
   },
   renderPreview: function() {
     var grid = document.getElementById('eventsPreviewGrid');
@@ -2463,19 +2474,23 @@ var EVENTS = {
         if (h > 12) h -= 12; if (h === 0) h = 12;
         timeStr = h + ':' + p[1] + ' ' + ap;
       }
+      // Kit row card: date tile, title, place and time, category (four pieces).
       var featured = evt.is_featured ? ' featured-ep' : '';
-      html += '<a href="events.html" class="ep-card' + featured + '"><div class="ep-card-inner">';
-      html += '<div class="ep-date"><span class="ep-month">' + months[d.getMonth()] + '</span><span class="ep-day">' + d.getDate() + '</span><span class="ep-dow">' + days[d.getDay()] + '</span></div>';
-      html += '<div class="ep-info"><h3>' + evt.title + '</h3>';
-      html += '<div class="ep-meta">';
-      if (evt.town_display) html += '<span><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>' + evt.town_display + '</span>';
-      if (timeStr) html += '<span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>' + timeStr + '</span>';
-      html += '</div>';
-      html += '<span class="ep-tag">' + evt.category + '</span>';
-      html += '</div></div></a>';
+      html += '<a href="events.html" class="ep-card' + featured + '">';
+      html += '<span class="ep-date" aria-hidden="true"><span class="ep-month">' + months[d.getMonth()] + '</span><span class="ep-day">' + d.getDate() + '</span><span class="ep-dow">' + days[d.getDay()] + '</span></span>';
+      html += '<div class="ep-info"><h3 class="ep-title"><span class="sr-only">' + days[d.getDay()] + ' ' + months[d.getMonth()] + ' ' + d.getDate() + ': </span>' + _hEsc(evt.title) + '</h3>';
+      var meta = [];
+      if (evt.town_display) meta.push(_hEsc(evt.town_display));
+      if (timeStr) meta.push(timeStr);
+      if (meta.length) html += '<span class="ep-meta">' + meta.map(function(m){ return '<span>' + m + '</span>'; }).join('') + '</span>';
+      if (evt.category) html += '<span class="ep-tag">' + _hEsc(evt.category) + '</span>';
+      html += '</div><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>';
     });
     grid.innerHTML = html;
-    if (cta) cta.style.display = '';
+    grid.removeAttribute('aria-busy');
+    // Data arriving: cards fade in over the skeletons (160ms).
+    if (window.Motion) Motion.swap(null, grid);
+    if (cta) cta.hidden = false;
   },
   generateSchema: function() {
     EVENTS.data.forEach(function(evt) {
@@ -2493,44 +2508,62 @@ var EVENTS = {
 
 // ═══ HERO IDX SEARCH ═══
 let searchType='buy';
-function setSearchType(type,btn){
+// Buy / Land / Sell segmented control. The indicator slides (Motion.indicator,
+// measured once at load); the find panel and the sell form swap with a 160ms
+// fade (Motion.swap). Keyboard presses switch instantly. No layout reads here.
+function setSearchType(type,btn,ev){
+  var prev=searchType;
   searchType=type;
-  document.querySelectorAll('.hs-tab').forEach(t=>t.classList.remove('active'));
-  btn.classList.add('active');
-  const searchBar=document.getElementById('heroSearchBar');
-  const sellForm=document.getElementById('heroSellForm');
-  const bedField=document.getElementById('hsBedField');
-  const bathField=document.getElementById('hsBathField');
-  const restrictField=document.getElementById('hsRestrictField');
-  const note=document.getElementById('hsNote');
-  const searchBtn=document.getElementById('hsSearchBtn');
-  const textRow=document.getElementById('heroSearchText');
+  var instant=!!(ev && ev.detail===0);
+  document.querySelectorAll('.hs-tab').forEach(function(t){
+    var on=t===btn;
+    t.classList.toggle('active',on);
+    t.setAttribute('aria-pressed',on?'true':'false');
+  });
+  var seg=btn && btn.closest('.seg');
+  if(seg && window.Motion) Motion.indicator(seg,btn,{instant:instant});
+  var findPanel=document.getElementById('hsFind');
+  var sellForm=document.getElementById('heroSellForm');
+  var bedField=document.getElementById('hsBedField');
+  var bathField=document.getElementById('hsBathField');
+  var note=document.getElementById('hsNote');
+  var typeSel=document.getElementById('hsType');
 
   if(type==='sell'){
-    searchBar.style.display='none';
-    sellForm.style.display='';
-    if(textRow) textRow.style.display='none';
-    note.textContent='Get a complimentary market analysis for your WNC property';
-  }else{
-    searchBar.style.display='';
-    sellForm.style.display='none';
-    if(textRow) textRow.style.display='';
-    restrictField.style.display='';
-    if(type==='land'){
-      bedField.style.display='none';
-      bathField.style.display='none';
-      note.textContent='Searching land and acreage across 8+ WNC counties';
-      document.getElementById('hsType').value='land';
-    }else{
-      bedField.style.display='';
-      bathField.style.display='';
-      note.textContent='Searching homes, cabins, and land across 8+ WNC counties';
-      document.getElementById('hsType').value='';
+    if(prev!=='sell'){
+      _hsClosePopovers();
+      if(window.Motion && !instant) Motion.swap(findPanel,sellForm);
+      else { if(findPanel) findPanel.hidden=true; if(sellForm) sellForm.hidden=false; }
     }
+    if(note) note.textContent='Get a complimentary market analysis for your WNC property';
+    return;
   }
+  if(prev==='sell'){
+    if(window.Motion && !instant) Motion.swap(sellForm,findPanel);
+    else { if(sellForm) sellForm.hidden=true; if(findPanel) findPanel.hidden=false; }
+  }
+  if(type==='land'){
+    if(bedField) bedField.hidden=true;
+    if(bathField) bathField.hidden=true;
+    if(note) note.textContent='Searching land and acreage across 8+ WNC counties';
+    if(typeSel) typeSel.value='land';
+  }else{
+    if(bedField) bedField.hidden=false;
+    if(bathField) bathField.hidden=false;
+    if(note) note.textContent='Searching homes, cabins, and land across 8+ WNC counties';
+    if(typeSel && typeSel.value==='land') typeSel.value='';
+  }
+  _hsChipState(typeSel);
 }
 
-// ── Hero location multi-select ──
+// Filter chips read gold when they hold a value (kit .chip.is-on).
+function _hsChipState(sel){
+  if(!sel) return;
+  var chip=sel.closest('.chip');
+  if(chip) chip.classList.toggle('is-on',!!sel.value);
+}
+
+// ── Hero location multi-select (kit popover, scales from the chip) ──
 function getHsSelectedAreas() {
   var checks = document.querySelectorAll('#hsLocDropdown input[type="checkbox"]:checked');
   var areas = [];
@@ -2543,62 +2576,27 @@ function updateHsLocLabel() {
   if(!label) return;
   if(areas.length === 0) label.textContent = 'All of Western NC';
   else if(areas.length === 1) label.textContent = AREA_LABELS[areas[0]] || areas[0];
-  else label.textContent = areas.length + ' Areas';
+  else label.textContent = areas.length + ' areas';
+  var chip = document.getElementById('hsLocField');
+  if(chip) chip.classList.toggle('is-on', areas.length > 0);
+}
+var _hsLocPop = null;
+function _hsLocApi(){
+  if(_hsLocPop || !window.Motion) return _hsLocPop;
+  var dd = document.getElementById('hsLocDropdown'), field = document.getElementById('hsLocField');
+  if(dd && field) _hsLocPop = Motion.popover(dd, field, {placement: 'bottom-start', focus: 'input'});
+  return _hsLocPop;
 }
 function toggleHsLocDropdown(e) {
-  var dd = document.getElementById('hsLocDropdown');
-  var field = document.getElementById('hsLocField');
-  if(!dd) return;
-  var isOpen = dd.classList.contains('open');
-  document.querySelectorAll('.sr-multi-dropdown.open').forEach(function(d){ d.classList.remove('open'); });
-  if(!isOpen) {
-    // Portal: move dropdown to body to escape stacking contexts
-    var rect = field.getBoundingClientRect();
-    dd.style.position = 'fixed';
-    dd.style.top = (rect.bottom + 4) + 'px';
-    dd.style.left = rect.left + 'px';
-    dd.style.minWidth = Math.max(rect.width, 220) + 'px';
-    dd.style.zIndex = '99999';
-    // Cap max-height so dropdown doesn't go off screen
-    var maxH = window.innerHeight - rect.bottom - 12;
-    if(maxH < 200) maxH = 200;
-    dd.style.maxHeight = maxH + 'px';
-    document.body.appendChild(dd);
-    dd.classList.add('open');
-    setTimeout(function(){
-      document.addEventListener('click', _closeHsLocDropdown);
-      window.addEventListener('scroll', _closeHsLocOnScroll, true);
-    }, 0);
-  }
+  var api = _hsLocApi();
+  if(api) api.toggle();
 }
-function _closeHsLocOnScroll() {
-  // Close dropdown when page scrolls (not dropdown internal scroll)
-  _forceCloseHsLoc();
-}
-function _forceCloseHsLoc() {
-  var dd = document.getElementById('hsLocDropdown');
-  var field = document.getElementById('hsLocField');
-  if(dd && dd.classList.contains('open')) {
-    dd.classList.remove('open');
-    if(field) field.appendChild(dd);
-    dd.style.position = '';
-    dd.style.top = '';
-    dd.style.left = '';
-    dd.style.minWidth = '';
-    dd.style.zIndex = '';
-    dd.style.maxHeight = '';
-  }
-  document.removeEventListener('click', _closeHsLocDropdown);
-  window.removeEventListener('scroll', _closeHsLocOnScroll, true);
-}
-function _closeHsLocDropdown(e) {
-  var dd = document.getElementById('hsLocDropdown');
-  var field = document.getElementById('hsLocField');
-  if(dd && !dd.contains(e.target) && field && !field.contains(e.target)) {
-    _forceCloseHsLoc();
-  }
-}
+function _forceCloseHsLoc() { if(_hsLocPop) _hsLocPop.close(true); }
 function hsLocChanged() {
+  updateHsLocLabel();
+}
+function hsLocClear() {
+  document.querySelectorAll('#hsLocDropdown input[type="checkbox"]').forEach(function(cb){ cb.checked = false; });
   updateHsLocLabel();
 }
 
@@ -2629,6 +2627,18 @@ function heroSearch(){
   openSearchResults(filters);
 }
 
+// Home page links that open the search view (nav, menu, tab bar, quick rows,
+// See all). Their href (#listings) is the no-JS fallback. stopImmediatePropagation
+// keeps the smooth-scroll listener from also scrolling the page under the overlay.
+function _homeOpenSearch(e, filters){
+  if(typeof openSearchResults!=='function') return true;
+  if(e){ e.preventDefault(); e.stopImmediatePropagation(); }
+  var mm=document.getElementById('mobileMenu');
+  if(mm && mm.classList.contains('open') && typeof closeMobile==='function') closeMobile();
+  openSearchResults(filters||{});
+  return false;
+}
+
 function toggleSellPw(){
   const pw=document.getElementById('hsfPassword');
   const btn=document.getElementById('hsfPwToggle');
@@ -2636,48 +2646,86 @@ function toggleSellPw(){
   else{pw.type='password';btn.textContent='Show'}
 }
 
-function submitSellForm(){
+// Sell tab: a seller lead, saved the same way as submitConsultation (public.leads
+// row + _pushToFUB + GA4 qualify_lead). source stays 'consultation_form': the
+// contacts trigger copies leads.source into contacts.source, whose CHECK allows
+// only chatbot / consultation_form / account_signup / manual / referral / other,
+// so a new value would roll the insert back. The message says it came from here.
+var _sellSending=false;
+async function submitSellForm(){
+  if(_sellSending) return;
   // Clear previous errors
-  document.querySelectorAll('.hsf-error').forEach(e=>e.classList.remove('show'));
-  document.querySelectorAll('.hsf-input').forEach(e=>e.classList.remove('error'));
+  document.querySelectorAll('.hsf-error').forEach(function(e){e.classList.remove('show')});
+  document.querySelectorAll('.hsf-input').forEach(function(e){e.classList.remove('error');e.removeAttribute('aria-invalid')});
 
-  const first=document.getElementById('hsfFirst').value.trim();
-  const last=document.getElementById('hsfLast').value.trim();
-  const email=document.getElementById('hsfEmail').value.trim();
-  const phone=document.getElementById('hsfPhone').value.trim();
-  const property=document.getElementById('hsfProperty').value.trim();
-  const password=document.getElementById('hsfPassword').value;
-  let valid=true;
+  var first=document.getElementById('hsfFirst').value.trim();
+  var last=document.getElementById('hsfLast').value.trim();
+  var email=document.getElementById('hsfEmail').value.trim();
+  var phone=document.getElementById('hsfPhone').value.trim();
+  var property=document.getElementById('hsfProperty').value.trim();
+  var password=document.getElementById('hsfPassword').value;
+  var bad=[];
+  function flag(id){var i=document.getElementById(id),e=document.getElementById(id+'Err');if(e)e.classList.add('show');if(i){i.classList.add('error');i.setAttribute('aria-invalid','true')}bad.push(i)}
 
-  if(!first){document.getElementById('hsfFirstErr').classList.add('show');document.getElementById('hsfFirst').classList.add('error');valid=false}
-  if(!last){document.getElementById('hsfLastErr').classList.add('show');document.getElementById('hsfLast').classList.add('error');valid=false}
-  if(!email||!email.includes('@')||!email.includes('.')){document.getElementById('hsfEmailErr').classList.add('show');document.getElementById('hsfEmail').classList.add('error');valid=false}
+  if(!first) flag('hsfFirst');
+  if(!last) flag('hsfLast');
+  if(!email||!email.includes('@')||!email.includes('.')) flag('hsfEmail');
   // Phone is optional — skip validation
+  if(password && password.length<8) flag('hsfPassword');
 
-  if(!valid)return;
+  if(bad.length){ if(bad[0]) bad[0].focus(); return; }
 
-  // Collect data
-  const formData={firstName:first,lastName:last,email,phone,property,hasPassword:!!password,type:'Seller Inquiry'};
-  _log('[Sell Form] Lead captured:',formData);
+  var btn=document.querySelector('.hsf-submit');
+  _sellSending=true;
+  if(btn){ btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.disabled=true; }
 
-  // Save profile to localStorage (used by chatbot + greeting suppression)
-  if(password){
-    try{localStorage.setItem('cc_profile',JSON.stringify({firstName:first,lastName:last,email,phone,password:true}))}catch(e){}
+  if(_sb){
+    try{
+      var leadMsg='Selling a Home: free market analysis request from the home page Sell tab.\nProperty details: '+(property||'none given');
+      // Append chat transcript if they talked to the chatbot (same as the consultation form)
+      if(!_chatLeadPushed && typeof convHistory!=='undefined' && convHistory && convHistory.length>0){
+        var transcript=buildChatTranscript();
+        if(transcript) leadMsg+='\n\n'+transcript;
+      }
+      var sellLeadData={
+        first_name: first,
+        last_name: last,
+        email: email,
+        phone: phone,
+        message: leadMsg,
+        source: 'consultation_form'
+      };
+      var ins=await _sb.from('leads').insert(sellLeadData);
+      if(ins && ins.error) _warn('[Supabase] Sell lead insert error:', ins.error.message);
+      _pushToFUB(sellLeadData);
+      if(typeof convHistory!=='undefined' && convHistory && convHistory.length>0) _chatLeadPushed=true;
+    }catch(e){ _warn('[Supabase] Sell lead insert error:', e); }
+
+    // Optional password: a real free account, as the consultation form does.
+    if(password){
+      try{
+        var result=await _sb.auth.signUp({email:email,password:password});
+        if(result.data && result.data.user){
+          _currentUser=result.data.user;
+          await _sb.from('profiles').insert({id:result.data.user.id,first_name:first,last_name:last,email:email,phone:phone});
+          _acctLoggedIn=true;
+          try{localStorage.setItem('cc_profile',JSON.stringify({firstName:first,lastName:last,email:email,phone:phone,password:true}))}catch(e){}
+          updateAcctUI();
+        }
+      }catch(e){ _warn('[Supabase] Sell form account error:', e); }
+    }
   }
 
-  // In production: push to Follow Up Boss via /v1/events
-  // pushToFollowUpBoss('Seller Inquiry', `Sell form submission. Property info: ${property||'Not provided'}`);
-
-  // Show success
-  const btn=document.querySelector('.hsf-submit');
-  btn.textContent='Sent!';
-  btn.classList.add('sent');
-  document.getElementById('hsfSuccess').style.display='flex';
+  // Success: the button says Sent!, the inputs lock, the thank-you fades in.
+  _sellSending=false;
+  if(btn){ btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent='Sent!'; btn.classList.add('sent'); }
+  var ok=document.getElementById('hsfSuccess');
+  if(ok){ ok.style.display=''; if(window.Motion) Motion.swap(null,ok); else ok.hidden=false; }
   // GA4: track seller lead
   if(typeof gtag==='function') gtag('event','qualify_lead',{event_category:'contact',event_label:'sell_form'});
 
   // Disable inputs
-  document.querySelectorAll('#heroSellForm .hsf-input').forEach(i=>i.disabled=true);
+  document.querySelectorAll('#heroSellForm .hsf-input').forEach(function(i){i.disabled=true});
 }
 
 
@@ -2689,10 +2737,12 @@ setTimeout(function(){
     var referrer = document.referrer || '';
     var isInternal = referrer.indexOf('coryhelpsyoumove.com') !== -1;
     if(!chatOpen && lastShown !== today && !isInternal){
-      if(window.innerWidth > 1024){
+      // Never pop the preview bubble over search, a listing, saved homes or a sheet.
+      if(window.innerWidth > 1024 && !_chatUnderOverlay() && !document.querySelector('.sheet[data-state="open"], .modal[data-state="open"]')){
         var cp=document.getElementById('chatPreview');if(cp)cp.classList.add('show');
       }
       var cb=document.getElementById('chatBadge');if(cb)cb.classList.add('show');
+      _chatMarkUnread();
       localStorage.setItem('cc_preview_shown_date', today);
     }
   }catch(e){}
@@ -2718,6 +2768,7 @@ if(window.innerWidth <= 1024){
     if(cp && cp.classList.contains('show')){
       cp.classList.remove('show');
       var cb=document.getElementById('chatBadge');if(cb)cb.classList.remove('show');
+      _chatClearUnread();
       _mobileScrollHide = true;
     }
   }, {passive:true});
@@ -2747,6 +2798,8 @@ function closePage(id,fromPopstate){
   if(!fromPopstate&&history.state&&history.state.page===id)history.back();
 }
 window.addEventListener('popstate',function(e){
+  // A listing opened over the article closes first (its own popstate handler).
+  if(window._propJustClosed || (typeof _lvOpen === 'function' && _lvOpen())) return;
   var activePages = document.querySelectorAll('.page-overlay.active');
   if(activePages.length > 0){
     activePages.forEach(function(el){ el.classList.remove('active') });
@@ -2770,8 +2823,67 @@ document.querySelectorAll('.area-card').forEach(function(card){
 // ═══ RANGE SLIDERS (price + lot size) ═══
 // One engine, two scales. Ids prefixed 'lot-' get the acreage scale and write
 // to #hsLot; everything else keeps the original linear price scale.
+// Price sliders are one control everywhere (home popover + sheet, town
+// search, search quick popover + filter sheet): two typed boxes, "$[Min] to
+// $[Max]", over the dual-thumb track, plus presets where the panel has
+// buttons with data-pv="lo-hi". Lot sliders have no boxes.
 var PS_MAX=2000000,PS_STEP=25000;
 function fmtP(v){if(v<=0)return'$0';if(v>=PS_MAX)return'$2M+';if(v>=1000000)return'$'+(v/1000000).toFixed(v%1000000?1:0)+'M';return'$'+(v/1000)+'K'}
+// Hidden input each price slider writes ('lo-hi', open ends allowed: '0-500000',
+// '300000-'); srq/srd have none, the search code reads them (pricechange event).
+var _PS_HIDDEN={'hero':'hsPrice','hero-m':'hsPrice','srq':'','srd':''};
+// Home desktop and phone panels share one value: a commit in one mirrors the other.
+var _PS_TWIN={'hero':'hero-m','hero-m':'hero'};
+// Box ids other code reads; the rest are prmin-<id> / prmax-<id>.
+var _PS_BOX_IDS={'srd':['srdPriceMin','srdPriceMax']};
+// A typed price: "350000", "350,000", "$350k", "350K", "1.2m", "1.2M" (also
+// "thousand", "mil", "million"). Empty or 0 is null (no limit); anything
+// else is NaN. Plain numbers are read as written.
+function _prParse(s){
+  s=String(s==null?'':s).toLowerCase().replace(/[\s,$]/g,'');
+  if(!s)return null;
+  var m=s.match(/^(\d+(?:\.\d*)?|\.\d+)(k|thousand|m|mm|mil|million)?$/);
+  if(!m)return NaN;
+  var v=parseFloat(m[1]),u=m[2]||'';
+  if(u==='k'||u==='thousand')v*=1000;else if(u)v*=1000000;
+  // No unit: nobody means a $350 house. Under 10 reads as millions ("1.5"),
+  // under 1,000 as thousands ("350").
+  else if(v<10)v*=1000000;else if(v<1000)v*=1000;
+  v=Math.round(v);
+  return v>0?v:null;
+}
+// A range typed into one box: "300k to 500k", "$300,000 - $500,000".
+function _prParseRange(s){
+  var p=String(s||'').toLowerCase().split(/\s*(?:\bto\b|-|\u2013|\u2014)\s*/);
+  if(p.length!==2||!p[0]||!p[1])return null;
+  var a=_prParse(p[0]),b=_prParse(p[1]);
+  return (a>0&&b>0)?[a,b]:null;
+}
+// 'lo-hi' to [lo|null, hi|null]; a top of 99999999 (the search's "no max") is null.
+function _prPair(v){
+  if(!v)return [null,null];
+  var p=String(v).split('-'),lo=parseInt(p[0],10),hi=parseInt(p[1],10);
+  return [lo>0?lo:null,(hi>0&&hi<99999999)?hi:null];
+}
+function _prFull(v){return Number(v).toLocaleString('en-US')} // box text; the field draws the $
+function _prShort(v){
+  if(v>=1000000)return '$'+(Math.round(v/10000)/100)+'M';
+  if(v>=1000)return '$'+(Math.round(v/100)/10)+'K';
+  return '$'+v;
+}
+// The two boxes, built once at init (never on a press), first in the slider wrap
+// so Tab runs Min, Max, the thumbs, then the panel's presets.
+function _prBuild(wrap,id){
+  var ids=_PS_BOX_IDS[id]||['prmin-'+id,'prmax-'+id],nid='prnote-'+id;
+  var box=function(k){
+    return '<div class="pr-box"><label class="field-label pr-label" for="'+ids[k]+'">'+(k?'Max':'Min')+'<span class="sr-only"> price</span></label>'+
+      // The $ follows the input in the DOM (it is positioned over the left
+      // padding) so CSS can hide it beside the placeholder with "+", no :has().
+      '<div class="pr-field"><input type="text" class="input pr-input '+(k?'pr-max':'pr-min')+'" id="'+ids[k]+'" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="'+(k?'No max':'No min')+'" aria-describedby="'+nid+'"><span class="pr-cur" aria-hidden="true">$</span></div></div>';
+  };
+  wrap.insertAdjacentHTML('afterbegin','<div class="pr-boxes">'+box(0)+'<span class="pr-to" aria-hidden="true">to</span>'+box(1)+'</div><p class="field-error pr-note" id="'+nid+'" role="status"></p>');
+  return {el:[document.getElementById(ids[0]),document.getElementById(ids[1])],note:document.getElementById(nid)};
+}
 // Acreage is non-linear on purpose: most searches live under 5 acres, so the
 // track gives quarter-acre resolution at the low end and coarser steps above.
 // Four equal visual segments (0-1, 1-5, 5-15, 15-25) so the ticks line up.
@@ -2779,217 +2891,378 @@ var LOT_MAX=25;
 var LOT_STOPS=[0,0.25,0.5,0.75,1,2,3,4,5,7.5,10,12.5,15,17.5,20,22.5,25];
 function fmtA(v){var n=Math.round(v*100)/100;return(n%1===0?n.toFixed(0):''+n)}
 
+// Two thumbs on one track: the low thumb starts at the left end, the high
+// thumb at the right end, and they never cross (one stop apart at least).
+// Pointer Events with capture track the finger 1:1 from where it grabbed;
+// a tap on the bare track moves the nearer thumb there. Thumbs and fill move
+// by transform only: the track is a size container, so positions are cqw and
+// a drag writes no layout properties (left/width fallback without cqw).
+// Thumbs are role="slider" with arrows, Page Up/Down, Home and End (instant).
+// The hidden input keeps its legacy formats and fires "change" (and the wrap
+// fires "pricechange") when a drag ends, a key moves a thumb, a preset is
+// picked or the boxes commit; only a real change fires. _reset(), _set() and
+// _setStr() stay silent.
+// Price boxes: typing moves the matching thumb 120ms after the last key (no
+// motion: keyboard input jumps). The pair commits when focus leaves both
+// boxes or on Enter: the text is read again, formatted ("350,000"; the $ is
+// the field's), and a min above the max swaps. A value over $2M puts the
+// thumb at the end and keeps the typed number. Unreadable text keeps the last
+// good value and shows one line under the boxes.
+// CSS contract: .ps-thumb sits at left:0; top:50% and gets its transform here.
 function initSlider(id){
   var wrap=document.getElementById('ps-'+id);
-  if(!wrap||wrap._init)return;wrap._init=true;
+  if(!wrap||wrap._init)return;
   var isLot=id.indexOf('lot-')===0;
   var track=document.getElementById('pst-'+id);
   var fill=document.getElementById('psf-'+id);
   var tA=document.getElementById('psa-'+id);
   var tB=document.getElementById('psb-'+id);
   var disp=document.getElementById('psd-'+id);
-  var hidden=document.getElementById(isLot?'hsLot':((id==='hero'||id==='hero-m')?'hsPrice':'tps-price-'+id));
+  var hid=isLot?'hsLot':(id in _PS_HIDDEN?_PS_HIDDEN[id]:'tps-price-'+id);
+  var hidden=hid?document.getElementById(hid):null;
   if(!track||!tA||!tB)return;
-  var vals=[0,0],moved=[false,false];
-
-  function pctOf(v){
-    if(isLot){
-      var i=LOT_STOPS.indexOf(v);
-      if(i<0){i=0;for(var k=1;k<LOT_STOPS.length;k++){if(Math.abs(LOT_STOPS[k]-v)<Math.abs(LOT_STOPS[i]-v))i=k}}
-      return(i/(LOT_STOPS.length-1))*100;
+  wrap._init=true;
+  var stops=[];
+  if(isLot)stops=LOT_STOPS.slice();else for(var s=0;s<=PS_MAX;s+=PS_STEP)stops.push(s);
+  var last=stops.length-1,idx=[0,last],thumbs=[tA,tB];
+  // Price: the real values (null = no limit). The thumbs sit at the nearest stop.
+  var val=[null,null],cur='',sent='';
+  var bx=isLot?null:_prBuild(wrap,id);
+  var presets=isLot?[]:Array.prototype.slice.call(wrap.parentNode.querySelectorAll('[data-pv]'));
+  var cq=!!(window.CSS&&CSS.supports&&CSS.supports('width','1cqw'));
+  if(cq){
+    track.style.containerType='inline-size';
+    tA.style.left='0px';tB.style.left='0px';
+    if(fill){fill.style.left='0px';fill.style.width='100%';fill.style.transformOrigin='0 50%'}
+  }
+  function nearest(v){var b=0;for(var k=1;k<=last;k++){if(Math.abs(stops[k]-v)<Math.abs(stops[b]-v))b=k}return b}
+  function pct(i){return i/last*100}
+  function say(v){
+    if(isLot)return v>=LOT_MAX?fmtA(v)+'+ acres':fmtA(v)+' acres';
+    return fmtP(v);
+  }
+  function place(){
+    var a=pct(idx[0]),b=pct(idx[1]);
+    if(cq){
+      tA.style.transform='translate(calc('+a+'cqw - 50%),-50%)';
+      tB.style.transform='translate(calc('+b+'cqw - 50%),-50%)';
+      if(fill)fill.style.transform='translateX('+a+'cqw) scaleX('+((b-a)/100)+')';
+    }else{
+      tA.style.left=a+'%';tB.style.left=b+'%';
+      if(fill){fill.style.left=a+'%';fill.style.width=(b-a)+'%'}
     }
-    return(v/PS_MAX)*100;
   }
-  function valAt(pct){
-    if(isLot)return LOT_STOPS[Math.round(pct*(LOT_STOPS.length-1))];
-    return Math.round((pct*PS_MAX)/PS_STEP)*PS_STEP;
+  // Thumbs from the real values; a max over the top stop sits at the end.
+  function idxFromVal(){
+    var a=val[0]==null?0:nearest(val[0]),b=(val[1]==null||val[1]>=stops[last])?last:nearest(val[1]);
+    if(b<=a){if(a>=last){a=last-1;b=last}else b=a+1}
+    idx=[a,b];
   }
-
-  function render(){
-    var a=vals[0],b=vals[1],lo=Math.min(a,b),hi=Math.max(a,b);
-    tA.style.left=pctOf(a)+'%';
-    tB.style.left=pctOf(b)+'%';
-    fill.style.left=pctOf(lo)+'%';
-    fill.style.width=(pctOf(hi)-pctOf(lo))+'%';
-    tA.classList.toggle('idle',!moved[0]);
-    tB.classList.toggle('idle',!moved[1]);
-    // Display logic
-    var anyMoved=moved[0]||moved[1];
-    if(!anyMoved){disp.textContent='';if(hidden)hidden.value='';return}
-    if(lo===0&&hi===0){disp.textContent='';if(hidden)hidden.value='';return}
+  // force: also rewrite a focused box (Enter). A box showing unreadable text keeps it.
+  function render(force){
+    place();
+    var lo=stops[idx[0]],hi=stops[idx[1]],atLo=idx[0]===0,atHi=idx[1]===last,d='',h='',k;
     if(isLot){
-      // Hidden value matches the legacy select format: "min-max" in acres,
-      // open-ended max as "min-" (e.g. "25-"), which srApplyFilters already parses.
-      if(lo===0&&hi>=LOT_MAX){disp.textContent='';if(hidden)hidden.value=''}
-      else if(lo===0&&hi>0){disp.textContent='Up to '+fmtA(hi)+' ac';if(hidden)hidden.value='0-'+hi}
-      else if(hi>=LOT_MAX||lo===hi){disp.textContent=fmtA(lo)+'+ ac';if(hidden)hidden.value=lo+'-'}
-      else{disp.textContent=fmtA(lo)+' — '+fmtA(hi)+' ac';if(hidden)hidden.value=lo+'-'+hi}
+      // Legacy select format: "min-max" in acres, open-ended max as "min-".
+      if(atLo&&atHi){d='';h=''}
+      else if(atLo){d='Up to '+fmtA(hi)+' ac';h='0-'+hi}
+      else if(atHi){d=fmtA(lo)+'+ ac';h=lo+'-'}
+      else{d=fmtA(lo)+' to '+fmtA(hi)+' ac';h=lo+'-'+hi}
+    }else{
+      lo=val[0];hi=val[1];
+      if(lo==null&&hi==null){d='';h=''}
+      else if(lo==null){d='Under '+_prShort(hi);h='0-'+hi}
+      else if(hi==null){d=_prShort(lo)+'+';h=lo+'-'}
+      else{d=_prShort(lo)+' to '+_prShort(hi);h=lo+'-'+hi}
+      for(k=0;k<2;k++){
+        var b=bx.el[k];
+        if(b.getAttribute('aria-invalid')==='true'||(!force&&b===document.activeElement))continue;
+        var t=val[k]==null?'':_prFull(val[k]);
+        if(b.value!==t)b.value=t;
+      }
+      presets.forEach(function(p){
+        if(!p.hasAttribute('aria-pressed'))return; // Reset is a button, not a choice
+        var v=_prPair(p.getAttribute('data-pv')),on=(lo!=null||hi!=null)&&v[0]===lo&&v[1]===hi;
+        if(p.getAttribute('aria-pressed')!==String(on)){p.setAttribute('aria-pressed',String(on));p.classList.toggle('active',on)}
+      });
+    }
+    cur=h;
+    if(disp&&disp.textContent!==d)disp.textContent=d;
+    if(hidden)hidden.value=h;
+    // Idle (dimmed) means "no limit"; a typed $3M max sits at the end but is a real limit.
+    tA.classList.toggle('idle',isLot?atLo:val[0]==null);tB.classList.toggle('idle',isLot?atHi:val[1]==null);
+    for(k=0;k<2;k++){
+      thumbs[k].setAttribute('aria-valuenow',String(stops[idx[k]]));
+      thumbs[k].setAttribute('aria-valuetext',isLot?say(stops[idx[k]]):(val[k]==null?(k?'No maximum':'No minimum'):_prShort(val[k])));
+    }
+  }
+  function setIdx(k,i){
+    i=k===0?Math.max(0,Math.min(i,idx[1]-1)):Math.min(last,Math.max(i,idx[0]+1));
+    if(idx[k]===i)return false;
+    idx[k]=i;
+    if(!isLot){
+      val[k]=(k===0?i===0:i===last)?null:stops[i];
+      if(bx.el[k].getAttribute('aria-invalid')==='true'){bx.el[k].removeAttribute('aria-invalid');if(bx.el[1-k].getAttribute('aria-invalid')!=='true')bx.note.textContent=''}
+    }
+    render();return true;
+  }
+  // Only a real change fires: a drag that comes back, or a box left as it was, sends nothing.
+  function commit(){
+    if(cur===sent)return;
+    sent=cur;
+    var tw=_PS_TWIN[id]&&document.getElementById('ps-'+_PS_TWIN[id]);
+    if(tw&&tw._set)tw._set(val[0],val[1]);
+    try{if(hidden)hidden.dispatchEvent(new Event('change',{bubbles:true}))}catch(e){}
+    try{wrap.dispatchEvent(new CustomEvent('pricechange',{detail:{lo:val[0],hi:val[1],value:cur}}))}catch(e){}
+  }
+  function setVals(lo,hi,ease){
+    val=[lo>0?lo:null,hi>0?hi:null];
+    if(bx){bx.el.forEach(function(b){b.removeAttribute('aria-invalid')});bx.note.textContent=''}
+    idxFromVal();
+    // A preset or Reset by pointer eases the thumbs (transform, --d-fast);
+    // keyboard and typing jump.
+    clearTimeout(wrap._easeT);
+    if(ease&&!(window.Motion&&Motion.reduced&&Motion.reduced())){
+      wrap.classList.add('ps-ease');
+      wrap._easeT=setTimeout(function(){wrap.classList.remove('ps-ease')},220);
+    }else wrap.classList.remove('ps-ease');
+    render(true);
+  }
+  // Read one box (true when it held a whole range, which sets both sides).
+  // final: unreadable text is flagged (otherwise ignored while typing).
+  function readBox(k,final){
+    var b=bx.el[k],txt=b.value,r=_prParseRange(txt);
+    if(r){val=[Math.min(r[0],r[1]),Math.max(r[0],r[1])];b.removeAttribute('aria-invalid');bx.el[1-k].removeAttribute('aria-invalid');bx.note.textContent='';return true}
+    var v=_prParse(txt);
+    if(v!==v){ // NaN
+      if(final){b.setAttribute('aria-invalid','true');bx.note.textContent='Use a number, like 350,000 or 350K.'}
       return;
     }
-    if(lo===0&&hi>0){disp.textContent='Up to '+fmtP(hi);if(hidden)hidden.value='0-'+hi}
-    else if(lo>0&&lo===hi){disp.textContent=fmtP(lo)+'+';if(hidden)hidden.value=lo+'-'+PS_MAX}
-    else if(lo>0){disp.textContent=fmtP(lo)+' — '+fmtP(hi);if(hidden)hidden.value=lo+'-'+hi}
+    val[k]=v;
+    b.removeAttribute('aria-invalid');
+    if(bx.el[1-k].getAttribute('aria-invalid')!=='true')bx.note.textContent='';
   }
-
-  function startDrag(idx,e){
-    e.preventDefault();e.stopPropagation();
-    var thumb=idx===0?tA:tB;
-    thumb.classList.add('active');moved[idx]=true;
-    function onMove(ev){
-      ev.preventDefault();
-      var rect=track.getBoundingClientRect();
-      var cx=ev.touches?ev.touches[0].clientX:ev.clientX;
-      var pct=Math.max(0,Math.min(1,(cx-rect.left)/rect.width));
-      vals[idx]=valAt(pct);
-      render();
-    }
-    function onUp(){
-      thumb.classList.remove('active');
-      document.removeEventListener('mousemove',onMove);
-      document.removeEventListener('mouseup',onUp);
-      document.removeEventListener('touchmove',onMove);
-      document.removeEventListener('touchend',onUp);
-    }
-    document.addEventListener('mousemove',onMove);
-    document.addEventListener('mouseup',onUp);
-    document.addEventListener('touchmove',onMove,{passive:false});
-    document.addEventListener('touchend',onUp);
+  // The pair is done: read both, order them, format, commit.
+  function finishBoxes(force){
+    clearTimeout(wrap._typeT);
+    if(!readBox(0,true))readBox(1,true);
+    if(val[0]!=null&&val[1]!=null&&val[0]>val[1]){var t=val[0];val[0]=val[1];val[1]=t}
+    idxFromVal();render(force);commit();
   }
-
-  tA.addEventListener('mousedown',function(e){startDrag(0,e)});
-  tA.addEventListener('touchstart',function(e){startDrag(0,e)},{passive:false});
-  tB.addEventListener('mousedown',function(e){startDrag(1,e)});
-  tB.addEventListener('touchstart',function(e){startDrag(1,e)},{passive:false});
-
-  track.addEventListener('mousedown',function(e){
-    if(e.target.classList.contains('ps-thumb'))return;
-    var rect=track.getBoundingClientRect();
-    var pct=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-    var v=valAt(pct);
-    if(!moved[0]){vals[0]=v;moved[0]=true;startDrag(0,e)}
-    else if(!moved[1]){vals[1]=v;moved[1]=true;startDrag(1,e)}
-    else{var d0=Math.abs(vals[0]-v),d1=Math.abs(vals[1]-v);if(d0<=d1){vals[0]=v;startDrag(0,e)}else{vals[1]=v;startDrag(1,e)}}
-    render();
+  if(bx)bx.el.forEach(function(b,k){
+    b.addEventListener('input',function(){
+      clearTimeout(wrap._typeT);
+      wrap._typeT=setTimeout(function(){readBox(k,false);idxFromVal();render()},120);
+    });
+    b.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();finishBoxes(true)}});
+    // Min to Max (or back) is one edit; leaving the pair commits it.
+    b.addEventListener('blur',function(e){
+      if(e.relatedTarget===bx.el[1-k]){clearTimeout(wrap._typeT);readBox(k,false);idxFromVal();render();return}
+      finishBoxes(false);
+    });
   });
-  // Touch: tap anywhere on track to jump nearest thumb (mobile)
-  track.addEventListener('touchstart',function(e){
-    if(e.target.classList.contains('ps-thumb'))return;
-    var rect=track.getBoundingClientRect();
-    var cx=e.touches[0].clientX;
-    var pct=Math.max(0,Math.min(1,(cx-rect.left)/rect.width));
-    var v=valAt(pct);
-    if(!moved[0]){vals[0]=v;moved[0]=true;startDrag(0,e)}
-    else if(!moved[1]){vals[1]=v;moved[1]=true;startDrag(1,e)}
-    else{var d0=Math.abs(vals[0]-v),d1=Math.abs(vals[1]-v);if(d0<=d1){vals[0]=v;startDrag(0,e)}else{vals[1]=v;startDrag(1,e)}}
-    render();
-  },{passive:false});
+  presets.forEach(function(p){
+    p.addEventListener('click',function(e){
+      var v=_prPair(p.getAttribute('data-pv'));
+      setVals(v[0],v[1],e.detail>0);commit();
+    });
+  });
+  thumbs.forEach(function(t,k){
+    t.style.touchAction='none';
+    t.setAttribute('role','slider');
+    if(!t.hasAttribute('tabindex'))t.tabIndex=0;
+    if(!t.hasAttribute('aria-label'))t.setAttribute('aria-label',(k?'Maximum ':'Minimum ')+(isLot?'lot size':'price'));
+    t.setAttribute('aria-valuemin',String(stops[0]));
+    t.setAttribute('aria-valuemax',String(stops[last]));
+    t.addEventListener('keydown',function(e){
+      var big=isLot?4:10,i=idx[k],n;
+      switch(e.key){
+        case 'ArrowLeft':case 'ArrowDown':n=i-1;break;
+        case 'ArrowRight':case 'ArrowUp':n=i+1;break;
+        case 'PageDown':n=i-big;break;
+        case 'PageUp':n=i+big;break;
+        case 'Home':n=0;break;
+        case 'End':n=last;break;
+        default:return;
+      }
+      e.preventDefault();
+      if(setIdx(k,n))commit();
+    });
+  });
 
-  wrap._reset=function(){vals=[0,0];moved=[false,false];render()};
-  wrap._setRange=function(lo,hi){vals=[lo,hi];moved=[lo>0,true];render()};
+  var drag=null;
+  function idxAt(x){var r=drag.rect,p=(x-r.left)/r.width;return Math.round((p<0?0:p>1?1:p)*last)}
+  function centerX(k){return drag.rect.left+pct(idx[k])/100*drag.rect.width}
+  function grab(k,x){
+    if(drag.k>=0)thumbs[drag.k].classList.remove('active');
+    drag.k=k;drag.off=x-centerX(k);thumbs[k].classList.add('active');
+  }
+  function endDrag(e,cancelled){
+    if(!drag||(e&&e.pointerId!==drag.id))return;
+    var d=drag;drag=null;
+    // A touch tap on the bare track moves the nearer thumb on release, so a
+    // scroll that starts on the track never moves a thumb.
+    if(!cancelled&&d.tap&&e)d.changed=setIdx(d.tapK,d.tapI)||d.changed;
+    if(d.k>=0)thumbs[d.k].classList.remove('active');
+    if(d.changed)commit();
+  }
+  track.addEventListener('pointerdown',function(e){
+    if(drag||(e.pointerType==='mouse'&&e.button!==0))return; // one pointer at a time
+    var rect=track.getBoundingClientRect();
+    if(!rect.width)return;
+    if(wrap._easeT){clearTimeout(wrap._easeT);wrap._easeT=0;wrap.classList.remove('ps-ease')} // the finger owns the thumb at once
+    drag={id:e.pointerId,rect:rect,k:-1,off:0,x0:e.clientX,changed:false,pending:false,tap:false};
+    try{track.setPointerCapture(e.pointerId)}catch(_){}
+    var on=e.target===tA?0:e.target===tB?1:-1;
+    if(on>=0){
+      grab(on,e.clientX);
+      // Thumbs within a finger of each other: the first move picks which one.
+      drag.pending=Math.abs(centerX(1)-centerX(0))<24;
+      return;
+    }
+    var i=idxAt(e.clientX),dA=Math.abs(i-idx[0]),dB=Math.abs(i-idx[1]);
+    var k=dA<dB?0:dB<dA?1:(i<idx[0]?0:1);
+    if(e.pointerType==='mouse'){grab(k,e.clientX);drag.off=0;drag.changed=setIdx(k,i)}
+    else{drag.tap=true;drag.tapK=k;drag.tapI=i}
+  });
+  track.addEventListener('pointermove',function(e){
+    if(!drag||e.pointerId!==drag.id)return;
+    var dx=e.clientX-drag.x0;
+    if(drag.tap){
+      if(Math.abs(dx)<4)return;
+      drag.tap=false;grab(drag.tapK,e.clientX);drag.off=0;
+    }else if(drag.pending){
+      if(Math.abs(dx)<3)return;
+      drag.pending=false;
+      var k=dx>0?1:0;
+      if(k!==drag.k)grab(k,drag.x0);
+    }
+    if(drag.k<0)return;
+    drag.changed=setIdx(drag.k,idxAt(e.clientX-drag.off))||drag.changed;
+  });
+  track.addEventListener('pointerup',function(e){endDrag(e,false)});
+  track.addEventListener('pointercancel',function(e){endDrag(e,true)});
+  track.addEventListener('lostpointercapture',function(e){endDrag(e,false)});
+
+  if(isLot){
+    wrap._reset=function(){idx=[0,last];render();sent=cur};
+    wrap._setRange=function(lo,hi){
+      var a=lo>0?nearest(lo):0,b=(hi>0&&hi<stops[last])?nearest(hi):last;
+      if(b<=a){if(a>=last){a=last-1;b=last}else b=a+1}
+      idx=[a,b];render();sent=cur;
+    };
+  }else{
+    // Silent setters (no change event); ease: pointer-picked, so the thumbs glide.
+    wrap._set=function(lo,hi,ease){setVals(lo,hi,ease);sent=cur};
+    wrap._setStr=function(v,ease){var p=_prPair(v);wrap._set(p[0],p[1],ease)};
+    wrap._reset=function(ease){wrap._set(null,null,ease)};
+    wrap._setRange=wrap._set;
+    wrap._get=function(){return [val[0],val[1]]};
+    wrap._str=function(){return cur};
+    // Read the boxes now (a button press can land before their blur): commits.
+    wrap._flush=function(){finishBoxes(false)};
+  }
   render();
+  sent=cur;
 }
 
 setTimeout(function(){initSlider('hero');initSlider('lot-hero')},100);
 
 
-// ═══ HERO PRICE POPOVER ═══
-var hpMobileInit=false;
-function hpMobileTap(){
-  if(window.innerWidth<=768){
-    document.getElementById('hpOverlay').classList.add('open');
-    document.getElementById('hpSheet').classList.add('open');
-    if(!hpMobileInit){initSlider('hero-m');hpMobileInit=true;}
-  }
+// ═══ HERO PRICE + LOT SIZE PANELS ═══
+// 768px and up: a kit popover that scales out of the chip (#hpPop / #hlPop,
+// sliders 'hero' / 'lot-hero'). Phones: a kit bottom sheet that tracks the
+// finger (#hpSheet / #hlSheet, sliders 'hero-m' / 'lot-hero-m'). Both are
+// built once at load (_hsInitPanels); the press only calls open/close.
+var _hsPhoneMq = window.matchMedia ? window.matchMedia('(max-width: 767px)') : null;
+var _hsPanels = {};
+var hpMobileInit=false, hlMobileInit=false;
+function _hsSyncTrigger(trigId, dispId, ph){
+  var t=document.getElementById(trigId), d=document.getElementById(dispId);
+  if(!t) return;
+  var txt=d?d.textContent:'';
+  if(txt){ t.textContent=txt; t.className='hp-val'; } else { t.textContent=ph; t.className='hp-placeholder'; }
+  var chip=t.closest('.chip'); if(chip) chip.classList.toggle('is-on', !!txt);
 }
-// Pin popover open during any mousedown inside it (prevents close during slider drag)
-(function(){
-  ['hpPop','hlPop'].forEach(function(pid){
-    var pop=document.getElementById(pid);
-    if(!pop)return;
-    pop.addEventListener('mousedown',function(){pop.classList.add('pinned')},true);
-    pop.addEventListener('touchstart',function(){pop.classList.add('pinned')},true);
-  });
-  function unpinAll(){
-    setTimeout(function(){document.querySelectorAll('.hp-pop.pinned').forEach(function(p){p.classList.remove('pinned')})},400);
-  }
-  document.addEventListener('mouseup',unpinAll);
-  document.addEventListener('touchend',unpinAll);
-})();
+function _hsPanel(kind){
+  if(_hsPanels[kind] || !window.Motion) return _hsPanels[kind];
+  var pop=document.getElementById(kind+'Pop'), sheet=document.getElementById(kind+'Sheet'), trig=document.getElementById(kind+'Trigger');
+  var o={};
+  // Price with a mouse or trackpad: the popover opens with the caret in Min
+  // (focus lands two frames later, off the press frame). Touch keeps the
+  // keyboard down until a box is tapped.
+  var fine=!!(window.matchMedia && matchMedia('(pointer: fine)').matches);
+  if(pop && trig) o.pop=Motion.popover(pop, trig, {placement:'bottom-start', focus: kind==='hp' && fine ? '.pr-min' : null});
+  if(sheet) o.sheet=Motion.sheet(sheet, {onClose: kind==='hp' ? function(){ _hsSyncTrigger('hpTriggerText','psd-hero-m','Any price'); } : function(){ _hsSyncTrigger('hlTriggerText','psd-lot-hero-m','Any Lot Size'); }});
+  _hsPanels[kind]=o;
+  return o;
+}
+function _hsOpenPanel(kind){
+  var o=_hsPanel(kind); if(!o) return;
+  var phone=_hsPhoneMq ? _hsPhoneMq.matches : window.innerWidth<768;
+  if(phone && o.sheet){ if(o.pop) o.pop.close(true); o.sheet.open(); }
+  else if(o.pop){ o.pop.toggle(); }
+}
+function _hsClosePopovers(){
+  ['hp','hl'].forEach(function(k){ var o=_hsPanels[k]; if(o){ if(o.pop) o.pop.close(true); if(o.sheet) o.sheet.close(true); } });
+  _forceCloseHsLoc();
+}
+function _hsInitPanels(){
+  if(!document.getElementById('heroSearch')) return;
+  // Sliders and panels once, off the press path (phone sliders included).
+  if(!hpMobileInit){ initSlider('hero-m'); hpMobileInit=true; }
+  if(!hlMobileInit){ initSlider('lot-hero-m'); hlMobileInit=true; }
+  _hsPanel('hp'); _hsPanel('hl'); _hsLocApi();
+  var seg=document.querySelector('#heroSearch .seg');
+  var on=seg && seg.querySelector('.hs-tab[aria-pressed="true"]');
+  if(seg && on && window.Motion) Motion.indicator(seg, on, {instant:true});
+  var bar=document.getElementById('heroSearchBar');
+  if(bar) bar.addEventListener('change', function(e){ if(e.target.tagName==='SELECT') _hsChipState(e.target); });
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', _hsInitPanels); else setTimeout(_hsInitPanels, 0);
+
+function hpMobileTap(){ _hsOpenPanel('hp'); }
 function hpCloseSheet(){
-  document.getElementById('hpOverlay').classList.remove('open');
-  document.getElementById('hpSheet').classList.remove('open');
-  // Sync mobile slider value to hidden input and trigger text
-  var mHidden=document.getElementById('tps-price-hero-m');
-  // We'll read from mobile display
-  var mDisp=document.getElementById('psd-hero-m');
-  if(mDisp&&mDisp.textContent){
-    document.getElementById('hpTriggerText').textContent=mDisp.textContent;
-    document.getElementById('hpTriggerText').className='hp-val';
-  }
+  var o=_hsPanels.hp;
+  if(o && o.sheet && o.sheet.isOpen()) o.sheet.close(); // onClose syncs the chip
+  else _hsSyncTrigger('hpTriggerText','psd-hero-m','Any price');
+  if(o && o.pop) o.pop.close();
 }
+// Kept for old callers. The preset buttons (data-pv) are wired by initSlider,
+// which fills the boxes, moves the thumbs, marks the preset and (through the
+// display) the chip. A top of $2M or more is "and up", as the old "$1M+" was.
 function hpPreset(lo,hi){
-  var hidden=document.getElementById('hsPrice');
-  if(lo===0&&hi===0){
-    // Reset
-    if(hidden)hidden.value='';
-    document.getElementById('hpTriggerText').textContent='Any Price';
-    document.getElementById('hpTriggerText').className='hp-placeholder';
-    var wrap=document.getElementById('ps-hero');if(wrap&&wrap._reset)wrap._reset();
-    var wrapM=document.getElementById('ps-hero-m');if(wrapM&&wrapM._reset)wrapM._reset();
-    document.querySelectorAll('.hp-preset').forEach(function(b){b.classList.remove('active')});
-    return;
-  }
-  if(hidden)hidden.value=lo+'-'+hi;
-  var label=fmtP(lo)+' — '+fmtP(hi);
-  if(lo===0)label='Under '+fmtP(hi);
-  if(hi>=2000000)label=fmtP(lo)+'+';
-  document.getElementById('hpTriggerText').textContent=label;
-  document.getElementById('hpTriggerText').className='hp-val';
-  // Highlight active preset
-  document.querySelectorAll('.hp-preset').forEach(function(b){b.classList.remove('active')});
-  event.target.classList.add('active');
-  // Update slider displays
-  var dDisp=document.getElementById('psd-hero');if(dDisp)dDisp.textContent=label;
-  var mDisp=document.getElementById('psd-hero-m');if(mDisp)mDisp.textContent=label;
+  var a=lo>0?lo:null, b=(hi>0&&hi<PS_MAX)?hi:null;
+  ['ps-hero','ps-hero-m'].forEach(function(id){ var w=document.getElementById(id); if(w&&w._set) w._set(a,b); });
 }
 
-// ═══ HERO LOT SIZE POPOVER ═══
-// Mirrors the price popover: hover popover on desktop, bottom sheet on mobile.
-var hlMobileInit=false;
-function hlMobileTap(){
-  if(window.innerWidth<=768){
-    document.getElementById('hlOverlay').classList.add('open');
-    document.getElementById('hlSheet').classList.add('open');
-    if(!hlMobileInit){initSlider('lot-hero-m');hlMobileInit=true;}
-  }
-}
+// ═══ HERO LOT SIZE ═══ (same pattern as the price panel)
+function hlMobileTap(){ _hsOpenPanel('hl'); }
 function hlCloseSheet(){
-  document.getElementById('hlOverlay').classList.remove('open');
-  document.getElementById('hlSheet').classList.remove('open');
-  var mDisp=document.getElementById('psd-lot-hero-m');
-  if(mDisp&&mDisp.textContent){
-    document.getElementById('hlTriggerText').textContent=mDisp.textContent;
-    document.getElementById('hlTriggerText').className='hp-val';
-  }
+  var o=_hsPanels.hl;
+  if(o && o.sheet && o.sheet.isOpen()) o.sheet.close();
+  else _hsSyncTrigger('hlTriggerText','psd-lot-hero-m','Any Lot Size');
+  if(o && o.pop) o.pop.close();
 }
 function hlPreset(el){
   var val=el.dataset.val||'';
   var hidden=document.getElementById('hsLot');
-  document.querySelectorAll('#hlPop .hp-preset,#hlSheet .hp-preset').forEach(function(b){b.classList.remove('active')});
+  document.querySelectorAll('#hlPop .hp-preset,#hlSheet .hp-preset').forEach(function(b){b.classList.remove('active');b.setAttribute('aria-pressed','false')});
+  var trig=document.getElementById('hlTriggerText');
   if(!val){
     // Reset
     if(hidden)hidden.value='';
-    document.getElementById('hlTriggerText').textContent='Any Lot Size';
-    document.getElementById('hlTriggerText').className='hp-placeholder';
     var w=document.getElementById('ps-lot-hero');if(w&&w._reset)w._reset();
     var wm=document.getElementById('ps-lot-hero-m');if(wm&&wm._reset)wm._reset();
+    if(trig){trig.textContent='Any Lot Size';trig.className='hp-placeholder';}
+    var c0=trig&&trig.closest('.chip'); if(c0) c0.classList.remove('is-on');
     return;
   }
   if(hidden)hidden.value=val;
-  var label=el.textContent;
-  document.getElementById('hlTriggerText').textContent=label;
-  document.getElementById('hlTriggerText').className='hp-val';
-  el.classList.add('active');
+  var label=el.textContent.trim();
+  if(trig){trig.textContent=label;trig.className='hp-val';}
+  var c1=trig&&trig.closest('.chip'); if(c1) c1.classList.add('is-on');
+  document.querySelectorAll('#hlPop .hp-preset[data-val="'+val+'"],#hlSheet .hp-preset[data-val="'+val+'"]').forEach(function(b){b.classList.add('active');b.setAttribute('aria-pressed','true')});
   var dDisp=document.getElementById('psd-lot-hero');if(dDisp)dDisp.textContent=label;
   var mDispL=document.getElementById('psd-lot-hero-m');if(mDispL)mDispL.textContent=label;
 }
@@ -2997,8 +3270,8 @@ function hlPreset(el){
 // Override hero slider render to update trigger text (price + lot fields)
 var _origInitSlider=initSlider;
 var _psSyncMap={
-  'hero':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any Price'},
-  'hero-m':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any Price'},
+  'hero':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any price'},
+  'hero-m':{trig:'hpTriggerText',hidden:'hsPrice',ph:'Any price'},
   'lot-hero':{trig:'hlTriggerText',hidden:'hsLot',ph:'Any Lot Size'},
   'lot-hero-m':{trig:'hlTriggerText',hidden:'hsLot',ph:'Any Lot Size'}
 };
@@ -3022,6 +3295,7 @@ initSlider=function(id){
           trigTxt.className='hp-placeholder';
           if(hidden)hidden.value='';
         }
+        var chip=trigTxt.closest('.chip'); if(chip) chip.classList.toggle('is-on', !!txt);
       });
       obs.observe(disp,{childList:true,characterData:true,subtree:true});
     }
@@ -3031,7 +3305,170 @@ initSlider=function(id){
 // ═══ TOWN PAGE SEARCH ═══
 var TOWN_LISTINGS = {"waynesville": {"display": "Waynesville", "listings": [{"price": 389900, "address": "74 Mountain View Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1840, "lot": "0.82 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2001"}, {"price": 529000, "address": "12 Plott Balsam Dr", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2450, "lot": "1.2 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Janet Holbrook", "listOffice": "Blue Ridge Realty", "listOfficePhone": "(828) 555-3201", "attributionContact": "(828) 555-3201", "mlsId": "DEMO-2002"}, {"price": 179900, "address": "Lot 8, Fines Creek Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "5.7 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Randy Messer", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2003"}, {"price": 315000, "address": "220 Dellwood Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1560, "lot": "0.45 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Susan Whitfield", "listOffice": "Mountain Home Real Estate", "listOfficePhone": "(828) 555-2718", "attributionContact": "(828) 555-2718", "mlsId": "DEMO-2004"}, {"price": 675000, "address": "88 Eagles Nest Trail", "type": "Single Family", "beds": 4, "baths": 4, "sqft": 3200, "lot": "2.3 ac", "status": "Active", "restrictions": "hoa", "listAgent": "Tom Braddock", "listOffice": "Great Smokies Realty", "listOfficePhone": "(828) 555-8190", "attributionContact": "(828) 555-8190", "mlsId": "DEMO-2005"}, {"price": 249000, "address": "16 Jonathan Creek Rd", "type": "Cabin", "beds": 2, "baths": 1, "sqft": 980, "lot": "0.6 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Donna Riggs", "listOffice": "Smoky Mountain Properties", "listOfficePhone": "(828) 555-5523", "attributionContact": "(828) 555-5523", "mlsId": "DEMO-2006"}, {"price": 139900, "address": "Lot 22, Crabtree Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "8.1 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Mike Ensley", "listOffice": "WNC Real Estate Group", "listOfficePhone": "(828) 555-6347", "attributionContact": "(828) 555-6347", "mlsId": "DEMO-2007"}, {"price": 425000, "address": "55 Laurel Ridge Dr", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1980, "lot": "0.75 ac", "status": "Under Contract", "restrictions": "light", "listAgent": "Karen Plemmons", "listOffice": "Highland Properties", "listOfficePhone": "(828) 555-7082", "attributionContact": "(828) 555-7082", "mlsId": "DEMO-2008"}]}, "sylva": {"display": "Sylva", "listings": [{"price": 349900, "address": "88 Mill Creek Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1650, "lot": "0.6 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2009"}, {"price": 549000, "address": "218 Ridge Top Lane", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2680, "lot": "1.45 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "David Buchanan", "listOffice": "Tuckasegee Realty", "listOfficePhone": "(828) 555-1145", "attributionContact": "(828) 555-1145", "mlsId": "DEMO-2010"}, {"price": 139900, "address": "Lot 3, Webster Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "4.1 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Lisa Hooper", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2011"}, {"price": 289000, "address": "44 Skyland Dr", "type": "Single Family", "beds": 2, "baths": 2, "sqft": 1320, "lot": "0.5 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Brian Pressley", "listOffice": "Mountain Home Real Estate", "listOfficePhone": "(828) 555-2718", "attributionContact": "(828) 555-2718", "mlsId": "DEMO-2012"}, {"price": 475000, "address": "120 Balsam Ridge", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2400, "lot": "1.8 ac", "status": "Active", "restrictions": "hoa", "listAgent": "Angela Davis", "listOffice": "Blue Ridge Realty", "listOfficePhone": "(828) 555-3201", "attributionContact": "(828) 555-3201", "mlsId": "DEMO-2013"}, {"price": 199900, "address": "Lot 9, Speedwell Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "6.5 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Greg Stillwell", "listOffice": "WNC Real Estate Group", "listOfficePhone": "(828) 555-6347", "attributionContact": "(828) 555-6347", "mlsId": "DEMO-2014"}]}, "cashiers-highlands": {"display": "Cashiers / Highlands", "listings": [{"price": 895000, "address": "42 Whitewater Falls Dr", "type": "Single Family", "beds": 5, "baths": 4, "sqft": 3920, "lot": "2.1 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2015"}, {"price": 1250000, "address": "1 Summit Overlook", "type": "Single Family", "beds": 6, "baths": 5, "sqft": 5200, "lot": "3.5 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Patricia Neville", "listOffice": "Cashiers Valley Real Estate", "listOfficePhone": "(828) 555-9301", "attributionContact": "(828) 555-9301", "mlsId": "DEMO-2016"}, {"price": 425000, "address": "Lot 19, Sapphire Valley", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "2.8 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Robert Zachary", "listOffice": "Highland Properties", "listOfficePhone": "(828) 555-7082", "attributionContact": "(828) 555-7082", "mlsId": "DEMO-2017"}, {"price": 725000, "address": "88 Glenville Lake Rd", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2800, "lot": "1.5 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Ellen Crawford", "listOffice": "Blue Ridge Realty", "listOfficePhone": "(828) 555-3201", "attributionContact": "(828) 555-3201", "mlsId": "DEMO-2018"}, {"price": 2100000, "address": "15 Chattooga Club Dr", "type": "Single Family", "beds": 5, "baths": 5, "sqft": 4800, "lot": "4.2 ac", "status": "Active", "restrictions": "hoa", "listAgent": "William Hightower", "listOffice": "Cashiers Valley Real Estate", "listOfficePhone": "(828) 555-9301", "attributionContact": "(828) 555-9301", "mlsId": "DEMO-2019"}, {"price": 599000, "address": "Lot 7, Whiteside Cove", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "5.0 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Nancy Talley", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2020"}]}, "bryson-city": {"display": "Bryson City", "listings": [{"price": 274900, "address": "155 Tuckasegee River Rd", "type": "Cabin", "beds": 2, "baths": 2, "sqft": 1280, "lot": "0.65 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2021"}, {"price": 459000, "address": "320 Deep Creek Rd", "type": "Single Family", "beds": 3, "baths": 3, "sqft": 2100, "lot": "1.8 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Mark Sutton", "listOffice": "Fontana Realty Group", "listOfficePhone": "(828) 555-8865", "attributionContact": "(828) 555-8865", "mlsId": "DEMO-2022"}, {"price": 99900, "address": "Lot 5, Alarka Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "6.2 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Teresa Hyde", "listOffice": "Smoky Mountain Properties", "listOfficePhone": "(828) 555-5523", "attributionContact": "(828) 555-5523", "mlsId": "DEMO-2023"}, {"price": 339000, "address": "72 Nantahala View", "type": "Cabin", "beds": 3, "baths": 2, "sqft": 1450, "lot": "0.8 ac", "status": "Active", "restrictions": "restricted", "listAgent": "James Wiggins", "listOffice": "Great Smokies Realty", "listOfficePhone": "(828) 555-8190", "attributionContact": "(828) 555-8190", "mlsId": "DEMO-2024"}, {"price": 549000, "address": "10 Fontana Ridge", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2650, "lot": "2.5 ac", "status": "Active", "restrictions": "hoa", "listAgent": "Carol Ann Bradley", "listOffice": "Fontana Realty Group", "listOfficePhone": "(828) 555-8865", "attributionContact": "(828) 555-8865", "mlsId": "DEMO-2025"}, {"price": 189000, "address": "Lot 11, Governor's Island", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "3.4 ac", "status": "Under Contract", "restrictions": "unrestricted", "listAgent": "Steve Monteith", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2026"}]}, "maggie-valley": {"display": "Maggie Valley", "listings": [{"price": 329000, "address": "44 Campbell Creek Rd", "type": "Cabin", "beds": 2, "baths": 2, "sqft": 1100, "lot": "0.5 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2027"}, {"price": 489000, "address": "102 Soco Falls Dr", "type": "Single Family", "beds": 3, "baths": 3, "sqft": 2200, "lot": "1.1 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Ray Caldwell", "listOffice": "Smoky Mountain Properties", "listOfficePhone": "(828) 555-5523", "attributionContact": "(828) 555-5523", "mlsId": "DEMO-2028"}, {"price": 159900, "address": "Lot 12, Smoky Hollow Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "3.2 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Pamela Reeves", "listOffice": "WNC Real Estate Group", "listOfficePhone": "(828) 555-6347", "attributionContact": "(828) 555-6347", "mlsId": "DEMO-2029"}, {"price": 375000, "address": "88 Dellwood Loop", "type": "Cabin", "beds": 3, "baths": 2, "sqft": 1600, "lot": "0.7 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Wayne Ferguson", "listOffice": "Mountain Home Real Estate", "listOfficePhone": "(828) 555-2718", "attributionContact": "(828) 555-2718", "mlsId": "DEMO-2030"}, {"price": 269000, "address": "210 Soco Rd", "type": "Single Family", "beds": 2, "baths": 1, "sqft": 1050, "lot": "0.35 ac", "status": "Active", "restrictions": "hoa", "listAgent": "Brenda Parton", "listOffice": "Great Smokies Realty", "listOfficePhone": "(828) 555-8190", "attributionContact": "(828) 555-8190", "mlsId": "DEMO-2031"}, {"price": 119900, "address": "Lot 4, Jonathan Creek", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "4.8 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Keith Hampton", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2032"}]}, "franklin": {"display": "Franklin", "listings": [{"price": 279000, "address": "55 Riverview Terrace", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1520, "lot": "0.4 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2033"}, {"price": 449000, "address": "1200 Burningtown Rd", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2600, "lot": "3.8 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Beverly Shook", "listOffice": "Blue Ridge Realty", "listOfficePhone": "(828) 555-3201", "attributionContact": "(828) 555-3201", "mlsId": "DEMO-2034"}, {"price": 89900, "address": "Lot 22, Otto Rd", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "7.5 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Dale Higdon", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2035"}, {"price": 335000, "address": "78 Cartoogechaye Creek", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1700, "lot": "1.2 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Linda Mashburn", "listOffice": "Mountain Home Real Estate", "listOfficePhone": "(828) 555-2718", "attributionContact": "(828) 555-2718", "mlsId": "DEMO-2036"}, {"price": 195000, "address": "Lot 15, Nantahala Gorge", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "12 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Russell Peek", "listOffice": "WNC Real Estate Group", "listOfficePhone": "(828) 555-6347", "attributionContact": "(828) 555-6347", "mlsId": "DEMO-2037"}, {"price": 525000, "address": "42 Cowee Mountain", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2800, "lot": "5.0 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Sharon Potts", "listOffice": "Smoky Mountain Properties", "listOfficePhone": "(828) 555-5523", "attributionContact": "(828) 555-5523", "mlsId": "DEMO-2038"}]}, "dillsboro": {"display": "Dillsboro", "listings": [{"price": 339000, "address": "18 Front Street", "type": "Single Family", "beds": 2, "baths": 2, "sqft": 1350, "lot": "0.3 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2039"}, {"price": 475000, "address": "44 Riverwatch Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1900, "lot": "0.85 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Dennis Cope", "listOffice": "Tuckasegee Realty", "listOfficePhone": "(828) 555-1145", "attributionContact": "(828) 555-1145", "mlsId": "DEMO-2040"}, {"price": 119900, "address": "Lot 7, Webster Heights", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "2.3 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Martha Howell", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2041"}, {"price": 399000, "address": "22 Monteith Gap Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1750, "lot": "1.1 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Gary Nations", "listOffice": "Mountain Home Real Estate", "listOfficePhone": "(828) 555-2718", "attributionContact": "(828) 555-2718", "mlsId": "DEMO-2042"}]}, "cullowhee": {"display": "Cullowhee", "listings": [{"price": 259000, "address": "90 University Heights", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1400, "lot": "0.35 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Cory Coleman", "listOffice": "Keller Williams Great Smokies", "listOfficePhone": "(828) 506-6413", "attributionContact": "(828) 506-6413", "mlsId": "DEMO-2043"}, {"price": 399000, "address": "55 Caney Fork Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1800, "lot": "1.5 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Amanda Leatherwood", "listOffice": "Tuckasegee Realty", "listOfficePhone": "(828) 555-1145", "attributionContact": "(828) 555-1145", "mlsId": "DEMO-2044"}, {"price": 109900, "address": "Lot 14, East LaPorte", "type": "Land", "beds": 0, "baths": 0, "sqft": 0, "lot": "3.4 ac", "status": "Active", "restrictions": "unrestricted", "listAgent": "Philip McCall", "listOffice": "Appalachian Land Co.", "listOfficePhone": "(828) 555-4410", "attributionContact": "(828) 555-4410", "mlsId": "DEMO-2045"}, {"price": 310000, "address": "120 Tuckasegee Rd", "type": "Single Family", "beds": 3, "baths": 2, "sqft": 1550, "lot": "0.6 ac", "status": "Active", "restrictions": "restricted", "listAgent": "Cindy Bowers", "listOffice": "Blue Ridge Realty", "listOfficePhone": "(828) 555-3201", "attributionContact": "(828) 555-3201", "mlsId": "DEMO-2046"}, {"price": 475000, "address": "8 Panthertown Way", "type": "Single Family", "beds": 4, "baths": 3, "sqft": 2300, "lot": "2.0 ac", "status": "Active", "restrictions": "hoa", "listAgent": "Troy Wilson", "listOffice": "Highland Properties", "listOfficePhone": "(828) 555-7082", "attributionContact": "(828) 555-7082", "mlsId": "DEMO-2047"}]}};
 
-function townSearch(townId){
+// ═══ TOWN PAGES: LISTINGS (kit .lcard) ═══
+// Each town page has two grids: #tp-featured-<slug> (top 3) and #tps-grid-<slug>
+// (filtered results, 12 at a time). Both ship a skeleton in the HTML
+// (.idx-loading); the first data crossfades it out (Motion.swap). With live MLS
+// on, the demo rows in TOWN_LISTINGS are never painted: the grids wait for
+// loadTownListings, and if it fails they show one message, not sample homes.
+var _TP_PAGE = 12;
+var _tpState = {};  // grid id -> {results, town, shown}
+var _tpLoad = {};   // town slug -> 'pending' | 'done'
+if(typeof MLS_GRID !== 'undefined' && typeof MLS_GRID.loadTownListings === 'function' && !MLS_GRID._tpWrapped){
+  MLS_GRID._tpWrapped = true;
+  var _tpOrigLoad = MLS_GRID.loadTownListings;
+  MLS_GRID.loadTownListings = function(slug){
+    if(_tpLoad[slug] !== 'done') _tpLoad[slug] = 'pending';
+    return _tpOrigLoad.apply(this, arguments).then(
+      function(r){ _tpLoad[slug] = 'done'; return r; },
+      function(err){ _tpLoad[slug] = 'done'; throw err; });
+  };
+}
+function _tpDemoOnly(list){
+  return !!list && list.length > 0 && list.every(function(l){ return String(l.mlsId || '').indexOf('DEMO') === 0; });
+}
+// 'ok' | 'loading' (live load in flight) | 'failed' (live load ended with no data)
+function _tpDataState(slug){
+  var d = TOWN_LISTINGS[slug];
+  if(!d) return 'failed';
+  if(typeof MLS_GRID === 'undefined' || !MLS_GRID.enabled || !_tpDemoOnly(d.listings)) return 'ok';
+  return _tpLoad[slug] === 'done' ? 'failed' : 'loading';
+}
+function _tpHasFilters(townId){
+  return ['tps-type-','tps-price-','tps-beds-','tps-baths-','tps-restrict-'].some(function(p){
+    var el = document.getElementById(p + townId); return !!(el && el.value);
+  });
+}
+function _tpRestrictLine(l){
+  // Same rule as the home cards: only when the MLS says something. Shown to everyone.
+  var known = (l.restrictions && l.restrictions !== 'unknown') || typeof l.hoaFee === 'number' || (l.restrictionsList && l.restrictionsList.length);
+  if(!known) return '';
+  var f = hoaFacts(l), r = f.restrictions.value, txt;
+  txt = r === 'Yes' ? 'Restrictions: Yes' : r === 'No' ? 'Restrictions: No, verify with the deed' : 'Restrictions: not stated, ask Cory';
+  if(/\$/.test(f.hoaFee.value)) txt += '. HOA ' + f.hoaFee.value;
+  else if(f.hoa.value === 'Yes') txt += '. HOA: yes';
+  else if(f.hoa.value === 'No') txt += '. No HOA';
+  return '<span class="lcard-restrict">' + _hEsc(txt) + '</span>';
+}
+var _TP_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>';
+function _tpCardHtml(l, i, town){
+  var isDemo = String(l.mlsId || '').indexOf('DEMO') === 0;
+  var st = l.status || 'Active';
+  var dom = typeof l.daysOnMarket === 'number' ? l.daysOnMarket : null;
+  var badge = isDemo ? '<span class="lcard-badge">Sample listing</span>'
+    : (st === 'Under Contract' || st === 'Pending' || st === 'Active Under Contract') ? '<span class="lcard-badge">' + (st === 'Pending' ? 'Pending' : 'Under contract') + '</span>'
+    : (dom !== null && dom <= 7) ? '<span class="lcard-badge is-new">New</span>' : '';
+  var place = (l.address || '') + ', ' + (l.city || town) + ', NC';
+  var media = l.photo
+    ? '<img src="' + _hEsc(l.photo) + '" alt="' + _hEsc('Photo of ' + place) + '" loading="lazy" decoding="async" width="800" height="600">'
+    : '<span class="lcard-nophoto">Photo coming soon</span>';
+  var facts = [];
+  if(l.type === 'Land'){ facts.push('Land'); if(l.lot) facts.push(l.lot); }
+  else {
+    if(l.beds) facts.push(l.beds + ' bd');
+    if(l.baths) facts.push(l.baths + ' ba');
+    if(_hasSqftData(l)) facts.push(_formatSqft(l) + ' sq ft');
+    if(l.lot) facts.push(l.lot);
+  }
+  var by = []; if(l.listAgent) by.push(l.listAgent); if(l.listOffice) by.push(l.listOffice);
+  var mls = _formatMlsNums(l);
+  var attrib = (by.length ? 'Listed by ' + by.join(', ') : '') + (mls ? (by.length ? '. ' : '') + mls : '');
+  // Favorites key matches the old town cards (address|town display name).
+  var key = ((l.address || '') + '|' + town).toLowerCase();
+  var saved = !!(typeof _favProps !== 'undefined' && _favProps[key]);
+  var id = l.mlsId || ((l.address || '') + ' ' + (l.city || town) + ' nc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return '<article class="lcard" data-i="' + i + '">' +
+    '<div class="lcard-media">' + media + badge + '</div>' +
+    '<button type="button" class="lcard-heart card-fav-heart' + (saved ? ' saved' : '') + '" data-key="' + _hEsc(key) + '" aria-pressed="' + saved + '" aria-label="' + _hEsc('Save ' + place) + '">' + _TP_HEART + '</button>' +
+    // Deep link for new-tab clicks; the homepage resolves ?listing= ids.
+    '<a class="lcard-link" href="../?listing=' + encodeURIComponent(id) + '">' +
+      '<span class="lcard-price">$' + Number(l.price || 0).toLocaleString('en-US') + '</span>' +
+      '<span class="lcard-addr">' + _hEsc(place) + '</span>' +
+      (facts.length ? '<span class="lcard-facts">' + facts.map(function(f){ return '<span>' + _hEsc(f) + '</span>'; }).join('') + '</span>' : '') +
+      _tpRestrictLine(l) +
+      (attrib ? '<span class="lcard-attrib">' + _hEsc(attrib) + '</span>' : '') +
+    '</a></article>';
+}
+// Put content in a grid. The first paint crossfades the skeleton out
+// (Motion.swap, kit fast fade); later paints (filters, account changes) swap
+// in place with no motion, since they follow the user's own input.
+function _tpPaint(grid, html){
+  var sk = grid.querySelector('.idx-loading');
+  var box = grid.querySelector('.tp-live');
+  if(!box){ box = document.createElement('div'); box.className = 'tp-live'; box.hidden = true; grid.appendChild(box); }
+  var first = !!(sk && !sk.hidden);
+  box.innerHTML = html;
+  grid.hidden = false;
+  if(first){
+    if(window.Motion && Motion.swap) Motion.swap(sk, box); else { sk.hidden = true; box.hidden = false; }
+    // Gone, not just hidden: the MLS watchdog reads ".idx-loading" as "never loaded".
+    if(sk.parentNode) sk.parentNode.removeChild(sk);
+  } else box.hidden = false;
+  grid.removeAttribute('aria-busy');
+}
+function _tpEmptyHtml(title, text, actions){
+  return '<div class="empty tp-empty" role="status"><p class="empty-title">' + title + '</p><p class="empty-text">' + text + '</p>' + (actions ? '<div class="tp-empty-actions">' + actions + '</div>' : '') + '</div>';
+}
+// One delegated handler per grid: heart, gated line, show more, open listing.
+function _tpWire(grid, stateKey){
+  if(grid._tpWired) return;
+  grid._tpWired = true;
+  grid.addEventListener('click', function(e){
+    var s = _tpState[stateKey];
+    if(!s) return;
+    var more = e.target.closest('.tp-more-btn');
+    if(more){ _tpShowMore(stateKey, grid, more, e.detail === 0); return; }
+    var card = e.target.closest('.lcard[data-i]');
+    if(!card) return;
+    var l = s.results[+card.getAttribute('data-i')];
+    if(!l) return;
+    var heart = e.target.closest('.lcard-heart');
+    // toggleCardFav pops e.currentTarget, which is the grid here: hand it the heart.
+    if(heart){ e.preventDefault(); toggleCardFav({ stopPropagation: function(){ e.stopPropagation(); }, currentTarget: heart, target: heart }, l.address || '', s.town); return; }
+    var link = e.target.closest('a.lcard-link');
+    if(link && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // new tab keeps the deep link
+    e.preventDefault();
+    try{ openProp(l, s.town, card); }catch(err){ console.error(err); }
+  });
+}
+function _tpMoreLabel(s){ return 'Show ' + Math.min(s.results.length - s.shown, _TP_PAGE) + ' more'; }
+// "Show more" appends the next 12. Pointer: the new cards fade in (kit-fade-in,
+// d-ui). Keyboard: no fade, and focus moves to the first new card. The first
+// row (4) lands in the press frame and the rest one frame later, so a slow
+// phone never holds a frame over 50ms; a second press flushes the rest first.
+function _tpShowMore(stateKey, grid, btn, fromKeyboard){
+  var s = _tpState[stateKey], list = grid.querySelector('.tp-cards');
+  if(!s || !list) return;
+  if(s.flush) s.flush();
+  var from = s.shown, to = Math.min(s.results.length, from + _TP_PAGE), mid = Math.min(to, from + 4);
+  s.shown = to;
+  var t0 = performance.now();
+  var add = function(a, b){
+    var html = '';
+    for(var i = a; i < b; i++) html += _tpCardHtml(s.results[i], i, s.town);
+    list.insertAdjacentHTML('beforeend', html);
+    var cards = Array.prototype.slice.call(list.children, a, b);
+    // The later cards join the fade where it already is, so all 12 finish together.
+    var lag = Math.round(performance.now() - t0);
+    if(!fromKeyboard) cards.forEach(function(c){ if(lag > 0) c.style.animationDelay = '-' + lag + 'ms'; c.classList.add('is-new'); });
+    return cards;
+  };
+  var added = add(from, mid);
+  if(mid < to){
+    s.flush = function(){ s.flush = null; add(mid, to); };
+    requestAnimationFrame(function(){ setTimeout(function(){ if(s.flush) s.flush(); }, 0); });
+  }
+  var done = to >= s.results.length;
+  if(done){ var wrap = btn.closest('.tp-more'); if(wrap) wrap.remove(); }
+  else btn.textContent = _tpMoreLabel(s);
+  if((fromKeyboard || done) && added[0]){
+    var a = added[0].querySelector('.lcard-link');
+    if(a) a.focus({preventScroll: !fromKeyboard});
+  }
+}
+
+// keep: re-render in place (account change) without collapsing "Show more".
+function townSearch(townId,keep){
   var data=TOWN_LISTINGS[townId];
   if(!data)return;
   var typeEl=document.getElementById('tps-type-'+townId);
@@ -3040,46 +3477,64 @@ function townSearch(townId){
   var bathsEl=document.getElementById('tps-baths-'+townId);
   var restrictEl=document.getElementById('tps-restrict-'+townId);
   if(!typeEl||!priceEl||!bedsEl)return;
+  var state=_tpDataState(townId);
+  if(state==='loading')return; // keep the skeleton; the live load renders when it lands
+  if(state==='failed'){ _tpResultsFailed(townId); return; }
   var typeVal=typeEl.value,priceVal=priceEl.value,bedsVal=bedsEl.value;
   var bathsVal=bathsEl?bathsEl.value:'';
   var restrictVal=restrictEl?restrictEl.value:'';
   var results=data.listings.filter(function(l){
     if(typeVal && l.type!==typeVal)return false;
-    if(priceVal){var parts=priceVal.split('-');if(l.price<parseInt(parts[0])||l.price>parseInt(parts[1]))return false;}
+    // 'lo-hi' from the price control; 'lo-' is "lo and up". A typed max over the
+    // slider's $2M top is a real ceiling (the thumb at the end alone is none).
+    if(priceVal){var parts=priceVal.split('-'),lo=parseInt(parts[0])||0,hi=parseInt(parts[1]);if(l.price<lo||(hi&&l.price>hi))return false;}
     if(bedsVal && l.beds<parseInt(bedsVal))return false;
     if(bathsVal && l.baths<parseInt(bathsVal))return false;
     if(restrictVal==='unrestricted' && l.restrictions!=='unrestricted')return false;
     if(restrictVal==='restricted' && !_isRestricted(l.restrictions))return false;
     return true;
   });
-  renderTownResults(townId,results,data.display);
+  renderTownResults(townId,results,data.display,keep);
 }
 
-function renderTownResults(townId,results,townName){
+function renderTownResults(townId,results,townName,keep){
   var grid=document.getElementById('tps-grid-'+townId);
   var info=document.getElementById('tps-results-info-'+townId);
   if(!grid||!info)return;
-  grid.innerHTML='';
-  if(results.length===0){
-    grid.innerHTML='<div class="tp-no-results" style="grid-column:1/-1"><strong>No properties match your criteria</strong>Try adjusting your filters, or contact Cory for off-market opportunities in '+townName+'.<br><br><a href="tel:8285066413" class="btn-primary" style="display:inline-flex"><span>Call (828) 506-6413</span></a></div>';
-    info.innerHTML='<div class="tp-results-info">0 properties found <button class="tp-clear" onclick="clearTownSearch(\''+townId+'\')">Clear Filters</button></div>';
+  var prev=_tpState['r:'+townId];
+  var s=_tpState['r:'+townId]={results:results,town:townName,shown:Math.min(results.length,keep&&prev?Math.max(prev.shown,_TP_PAGE):_TP_PAGE)};
+  _tpWire(grid,'r:'+townId);
+  var filtered=_tpHasFilters(townId);
+  var clearBtn='<button type="button" class="btn btn-ghost btn-sm tp-clear" onclick="clearTownSearch(\''+townId+'\')">Clear filters</button>';
+  var call='<a href="tel:8285066413" class="btn btn-secondary btn-sm">Call (828) 506-6413</a>';
+  if(!results.length){
+    info.innerHTML='';
+    _tpPaint(grid, filtered
+      ? _tpEmptyHtml('No properties match your filters','Try adjusting your filters, or contact Cory for off-market opportunities in '+_hEsc(townName)+'.',clearBtn+call)
+      : _tpEmptyHtml('No listings to show right now','Contact Cory for off-market opportunities in '+_hEsc(townName)+'.',call));
     return;
   }
-  info.innerHTML='<div class="tp-results-info">'+results.length+' propert'+(results.length===1?'y':'ies')+' found <button class="tp-clear" onclick="clearTownSearch(\''+townId+'\')">Clear Filters</button></div>';
-  results.forEach(function(l){
-    var c=document.createElement('div');c.className='f-card';
-    var feats=_cardFeats(l);
-    var badge=l.type==='Land'?' land':'';
-    var statusBadge=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
-    var tBrokerParts=[];if(l.listAgent)tBrokerParts.push(l.listAgent);if(l.listOffice)tBrokerParts.push(l.listOffice);
-    var tMlsNums = _formatMlsNums(l);
-    var tBrokerHtml=tBrokerParts.length?'<div class="f-card-office">Listed by '+tBrokerParts.join(' &bull; ')+(tMlsNums?' | '+tMlsNums:'')+'</div>':'';
-    var tIsDemo = l.mlsId && l.mlsId.toString().indexOf('DEMO') === 0;
-    var photoHtml = l.photo ? '<img src="'+l.photo+'" alt="'+l.address+'" loading="lazy">' : '<div style="aspect-ratio:16/10;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.75rem">No Photo Available</div>';
-    c.innerHTML='<div class="f-card-img" style="position:relative">'+photoHtml+'<div class="f-card-badge'+badge+'">'+l.type+'</div>'+(tIsDemo?'<div class="f-card-demo-badge">DEMO</div>':'')+statusBadge+cardFavHtml(l.address,townName)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+townName+', NC</div><div class="f-card-features">'+feats+'</div>'+tBrokerHtml+'</div>';
-    (function(listing,town){c.onclick=function(){try{openProp(listing,town)}catch(err){console.error(err)}}})(l,townName);
-    grid.appendChild(c);
-  });
+  // loadTownListings asks for at most 400, so a full unfiltered set means more exist.
+  var capped=!filtered&&results.length>=400;
+  var txt='<span class="tp-results-count">'+results.length+(capped?'+ properties':' propert'+(results.length===1?'y':'ies')+' found')+'</span>'+(filtered?clearBtn:'');
+  if(info.innerHTML!==txt)info.innerHTML=txt;
+  _tpPaint(grid,'<div class="featured-cards tp-cards">'+results.slice(0,s.shown).map(function(l,i){return _tpCardHtml(l,i,townName)}).join('')+'</div>'+
+    (s.shown<results.length?'<div class="tp-more"><button type="button" class="btn btn-secondary tp-more-btn">'+_tpMoreLabel(s)+'</button></div>':''));
+}
+// Live load ended with nothing: the featured grid carries the one message
+// (see _townFeaturedFallback), so the results grid steps aside.
+function _tpResultsFailed(townId){
+  var grid=document.getElementById('tps-grid-'+townId);
+  var info=document.getElementById('tps-results-info-'+townId);
+  if(info)info.innerHTML='';
+  if(!grid)return;
+  if(!document.getElementById('tp-featured-'+townId)){
+    var name=(TOWN_LISTINGS[townId]&&TOWN_LISTINGS[townId].display)||townId;
+    _tpPaint(grid,_tpEmptyHtml('Listings did not load','Refresh the page to try again, or call <a href="tel:8285066413">(828) 506-6413</a> for current inventory in '+_hEsc(name)+'.'));
+    return;
+  }
+  grid.hidden=true;
+  grid.removeAttribute('aria-busy');
 }
 
 function clearTownSearch(townId){
@@ -3089,7 +3544,10 @@ function clearTownSearch(townId){
   var b=document.getElementById('tps-baths-'+townId);if(b)b.value='';
   var r=document.getElementById('tps-restrict-'+townId);if(r)r.value='';
   var w=document.getElementById('ps-'+townId);if(w&&w._reset)w._reset();
+  // The Clear button is removed by the repaint: keep focus in the filters, not on <body>.
+  var lost=document.activeElement&&document.activeElement.classList.contains('tp-clear');
   townSearch(townId);
+  if(lost)document.getElementById('tps-type-'+townId).focus({preventScroll:true});
 }
 
 // Auto-load listings when town page opens
@@ -3103,50 +3561,47 @@ openPage=function(id){
     },50);
   }
 };
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){var active=document.querySelector('.page-overlay.active');if(active){history.back()}}});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var active=document.querySelector('.page-overlay.active');if(active&&!(typeof _lvOpen==='function'&&_lvOpen())){history.back()}}});
 
 
 // Helper functions for onclick attributes
 function openPropFromCard(idx){
   var l=window._FLIST[idx];
   if(!l){console.error('Listing not found at index',idx);return}
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,sqftRange:l.sqftRange||'',lot:l.lot,
-    restrictions:l.restrictions||'unknown',status:l.status||'Active',
-    photo:l.photo||null,photos:l.photos||[],description:l.description||'',
-    mlsId:l.mlsId||null,yearBuilt:l.yearBuilt||null,daysOnMarket:l.daysOnMarket||0,
-    listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]},l.city);
+  // Pass the full object: field-by-field copying dropped hoaFee, hoaFreq, restrictionsList and listingKey.
+  var o=Object.assign({}, l); if(!o.restrictions) o.restrictions='unknown'; if(!o.status) o.status='Active';
+  openProp(o,l.city);
 }
 function openPropFromTown(lid){
   var data=window[lid];
   if(data)openProp(data.l,data.t);
 }
 // Fallback when a town featured grid has no MLS listings (load failed, timed out, or none available)
+// Also called by the 12s MLS watchdog when the skeleton is still up. Kit
+// .empty in place of the skeleton (crossfade on first paint, as above).
 function _townFeaturedFallback(grid, slug){
-  if(!grid) return;
+  if(!grid || grid.querySelector('.tp-live .lcard')) return; // cards already showing
   var name = (window.TOWN_LISTINGS && TOWN_LISTINGS[slug] && TOWN_LISTINGS[slug].display) || slug.replace(/-/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase()});
-  grid.innerHTML = '<div class="idx-fallback" style="grid-column:1/-1;text-align:center;padding:2.5rem 1rem;color:var(--text-muted)"><p style="max-width:32rem;margin:0 auto 1.25rem">Live listings for '+name+' aren\'t loading right now. Browse all area properties, or call <a href="tel:8285066413">(828) 506-6413</a> for current inventory.</p><button onclick="openSearchResults({location:\''+name+'\'})" class="btn-primary" style="cursor:pointer;border:none"><span>Browse '+name+' Listings</span></button></div>';
+  _tpPaint(grid, _tpEmptyHtml('Listings did not load',
+    'Live listings for '+_hEsc(name)+' aren\'t loading right now. Browse all area properties, or call <a href="tel:8285066413">(828) 506-6413</a> for current inventory.',
+    '<button type="button" class="btn btn-primary btn-sm" onclick="openSearchResults({location:\''+name.replace(/[^\w \/-]/g,'')+'\'})">Browse '+_hEsc(name)+' Listings</button>'));
+  // The results grid would only repeat this, so it steps aside.
+  var rg = document.getElementById('tps-grid-'+slug);
+  if(rg && rg.querySelector('.idx-loading:not([hidden])')) _tpResultsFailed(slug);
 }
-// Render top 3 MLS listings into the town page featured grid
+// Top 3 listings in the town page featured grid
 function renderTownFeatured(townSlug){
   var grid = document.getElementById('tp-featured-'+townSlug);
   if(!grid) return;
+  var state = _tpDataState(townSlug);
+  if(state === 'loading') return;
   var data = TOWN_LISTINGS[townSlug];
-  if(!data || !data.listings || !data.listings.length){ _townFeaturedFallback(grid, townSlug); return; }
-  var townName = data.display;
-  grid.innerHTML = '';
-  data.listings.slice(0,3).forEach(function(l){
-    var c=document.createElement('div');c.className='f-card';
-    var feats=_cardFeats(l);
-    var badge=l.type==='Land'?' land':'';
-    var statusBadge=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
-    var photoHtml=l.photo?'<img src="'+l.photo+'" alt="'+l.address+'" loading="lazy">':'<div style="aspect-ratio:16/10;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.75rem">No Photo Available</div>';
-    var tBrokerParts=[];if(l.listAgent)tBrokerParts.push(l.listAgent);if(l.listOffice)tBrokerParts.push(l.listOffice);
-    var tMlsNums2 = _formatMlsNums(l);
-    var tBrokerHtml=tBrokerParts.length?'<div class="f-card-office">Listed by '+tBrokerParts.join(' &bull; ')+(tMlsNums2?' | '+tMlsNums2:'')+'</div>':'';
-    c.innerHTML='<div class="f-card-img" style="position:relative">'+photoHtml+'<div class="f-card-badge'+badge+'">'+l.type+'</div>'+statusBadge+cardFavHtml(l.address,townName)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+townName+', NC</div><div class="f-card-features">'+feats+'</div>'+tBrokerHtml+'</div>';
-    (function(listing,town,cardEl){c.onclick=function(e){if(e.target.closest('.card-fav-heart'))return;try{openProp(listing,town,cardEl)}catch(err){console.error(err)}}})(l,townName,c);
-    grid.appendChild(c);
-  });
+  if(state === 'failed' || !data.listings){ _townFeaturedFallback(grid, townSlug); return; }
+  // No listings at all: the results grid's empty state speaks for both.
+  if(!data.listings.length){ grid.hidden = true; grid.removeAttribute('aria-busy'); return; }
+  var s = _tpState['f:'+townSlug] = {results: data.listings.slice(0,3), town: data.display, shown: 3};
+  _tpWire(grid, 'f:'+townSlug);
+  _tpPaint(grid, '<div class="featured-cards tp-cards">' + s.results.map(function(l,i){ return _tpCardHtml(l, i, data.display); }).join('') + '</div>');
 }
 
 // Wire static featured cards — match to MLS data, inject photos + hearts + click handlers
@@ -3263,6 +3718,11 @@ var PROP_IMAGES = {
 document.addEventListener('error', function(e) {
   if (!e.target || e.target.tagName !== 'IMG') return;
   var img = e.target;
+  // Images that app.js fills in later (no src yet, or src cleared on purpose) and
+  // images other code holds a reference to must stay in the DOM: replacing them
+  // made the listing gallery, photo viewer and print thumbnail throw on null.
+  if (!img.getAttribute('src')) return;
+  if (img.id === 'propHeroSeo' || img.id === 'printThumb' || img.id === 'propLbImg' || img.hasAttribute('data-keep')) return;
   var src = img.src || '';
   // Ignore stock images and local assets (they won't have a better fallback)
   if (src.indexOf('unsplash.com') !== -1 || src.indexOf('/images/') !== -1) return;
@@ -3276,20 +3736,8 @@ document.addEventListener('error', function(e) {
   img.replaceWith(placeholder);
 }, true);
 
-var PROP_DESCRIPTIONS = {
-  'Single Family': [
-    'This beautifully maintained home sits on a quiet street with mature landscaping and mountain views from nearly every room. The open floor plan features hardwood floors throughout, a stone fireplace, and a chef\'s kitchen with granite counters and stainless appliances. The primary suite offers a spa-like bathroom with a soaking tub and walk-in shower.',
-    'Step outside onto the wraparound deck and take in the layered mountain views that shift with every season. The property offers both privacy and convenience — minutes from town, yet you\'d never know it from the serene, wooded setting. A detached workshop and ample parking complete the picture.'
-  ],
-  'Cabin': [
-    'This classic mountain cabin blends rustic charm with modern comfort. Exposed beams, a stacked-stone fireplace, and tongue-and-groove ceilings create the authentic mountain retreat feel, while updated systems, insulation, and appliances ensure year-round livability. The wraparound porch is the perfect spot for morning coffee with long-range views.',
-    'Whether you\'re looking for a full-time mountain escape or a high-performing vacation rental, this cabin delivers. The location offers easy access to outdoor recreation while maintaining the peaceful, wooded privacy that draws people to the mountains. Strong rental history and turnkey furnishings available.'
-  ],
-  'Land': [
-    'This exceptional mountain acreage offers a rare combination of privacy, views, and accessibility. The gently rolling topography provides multiple ideal building sites with long-range mountain views. A seasonal creek runs along the western boundary, and mature hardwoods offer both beauty and potential timber value.',
-    'Access is via a well-maintained gravel road, and power is available at the property line. The parcel has been soil-tested and approved for a conventional septic system, removing one of the biggest unknowns in mountain land purchases. Bring your vision and build your dream.'
-  ]
-};
+// (Stock listing descriptions were removed in the 2026-12 redesign: a listing
+// without MLS remarks says so instead of showing invented text.)
 
 // Restriction states: 'unrestricted' only when the MLS explicitly says
 // "No"/"None"; 'unknown' when it says nothing. Buyers are always told to
@@ -3312,421 +3760,1071 @@ function _restrictState(list, fee) {
 }
 function _isRestricted(state) { return state === 'hoa' || state === 'restricted' || state === 'light'; }
 
-function openProp(listing, townName, sourceCardEl) {
-  // Kick off the bulk listing fetch if it hasn't started yet — the insights
-  // section in the panel reads TOWN_LISTINGS for area-median comparisons.
-  // Lazy, no await: insights will populate when init() finishes; the rest
-  // of the panel renders immediately with the listing object we already have.
-  if(MLS_GRID.enabled && typeof MLS_GRID.ensureInit === 'function') MLS_GRID.ensureInit();
-  // GA4: track property detail view
-  if(typeof gtag==='function') gtag('event','view_item',{currency:'USD',value:listing.price||0,items:[{item_id:listing.mlsId||'',item_name:(listing.address||'')+'  '+(listing.city||''),item_category:listing.type||'',price:listing.price||0}]});
-  // Lead journey: record which property they looked at (rides along to the CRM with any lead)
-  if(window._leadJourney){ try { window._leadJourney.addProperty((listing.address||'') + (listing.city ? ', ' + listing.city : ''), listing.price ? '$' + Number(listing.price).toLocaleString('en-US') : '', listing.mlsId || ''); } catch(e){} }
-  // Registration gate — allow 3 free previews, gate on 4th view
-  if(!_acctLoggedIn){
-    _guestViewCount++;
-    try { sessionStorage.setItem('cc_guest_views', _guestViewCount.toString()); } catch(e) {}
-    if(_guestViewCount >= 4){
-      // Gate: require registration
-      _pendingProp = {listing:listing, townName:townName};
-      openAcctModal();
-      return;
+// Restrictions / HOA facts shown in the listing header, cards and printed sheets.
+// MLS gives three things: a restrictions answer, HOA yes/no, and the HOA fee with
+// its billing period (AssociationFeeFrequency). Returns display strings only;
+// everyone sees them, signed in or not.
+var _HOA_PERIODS = {
+  'monthly': {label: 'month', perYear: 12}, 'month': {label: 'month', perYear: 12},
+  'quarterly': {label: 'quarter', perYear: 4}, 'quarter': {label: 'quarter', perYear: 4},
+  'semi-annually': {label: '6 months', perYear: 2}, 'semiannually': {label: '6 months', perYear: 2},
+  'semi-annual': {label: '6 months', perYear: 2}, 'semiannual': {label: '6 months', perYear: 2},
+  'annually': {label: 'year', perYear: 1}, 'annual': {label: 'year', perYear: 1},
+  'yearly': {label: 'year', perYear: 1}, 'year': {label: 'year', perYear: 1},
+  'weekly': {label: 'week', perYear: 52}
+};
+function hoaFacts(listing) {
+  var l = listing || {};
+  var money = function(n) { return '$' + Math.round(n).toLocaleString('en-US'); };
+  var state = l.restrictions;
+  var restrictions = _isRestricted(state) ? {value: 'Yes', sub: ''}
+    : state === 'unrestricted' ? {value: 'No', sub: 'Verify with deed'}
+    : {value: 'Not stated', sub: 'Ask Cory'};
+  var fee = (typeof l.hoaFee === 'number') ? l.hoaFee : null;
+  var listSaysHoa = (l.restrictionsList || []).some(function(v) { return /\b(hoa|association)\b/i.test(String(v)); });
+  var per = _HOA_PERIODS[String(l.hoaFreq || '').trim().toLowerCase()] || null;
+  var hoa, hoaFee, monthly = null;
+  if (fee && fee > 0) {
+    hoa = {value: 'Yes', sub: ''};
+    if (per) {
+      monthly = fee * per.perYear / 12;
+      hoaFee = {value: money(fee) + ' / ' + per.label,
+                sub: per.perYear === 12 ? money(fee * 12) + '/yr' : money(monthly) + '/mo'};
+    } else {
+      hoaFee = {value: money(fee), sub: 'Billing period not stated'};
     }
-    // Allow preview but will show soft banner (rendered below)
+  } else if (listSaysHoa) {
+    hoa = {value: 'Yes', sub: ''};
+    hoaFee = {value: 'Not stated', sub: 'Ask Cory'};
+  } else if (fee === 0 || state === 'unrestricted') {
+    hoa = {value: 'No', sub: ''};
+    hoaFee = {value: 'None', sub: ''};
+  } else {
+    hoa = {value: 'Not stated', sub: ''};
+    hoaFee = {value: 'Not stated', sub: ''};
   }
+  return {restrictions: restrictions, hoa: hoa, hoaFee: hoaFee, hoaMonthly: monthly};
+}
+
+// ═══ LISTING VIEW (#propOverlay) ═══
+// openProp(listing, townName, sourceCardEl) opens the listing view. Markup:
+// overlays.js propertyTemplate(); styles: css/listing.css; motion: motion.js.
+// The press frame only sets the hero photo, the URL and the open state, then
+// starts the motion: Motion.expandCard from the tapped card, a short rise with
+// no card, nothing for keyboard opens and deep links. What shows on landing is
+// built after the first frame (_lvBuildTop); the rest (_lvBuildRest) and any
+// _lvAfterOpen(fn) work run once the flight has landed. Returns false only
+// when there is no listing or no overlay.
+var _lv = {
+  seq: 0, l: null, town: '', photos: [], idx: 0, ready: null, landed: null, settled: null, closing: false,
+  instant: false, swapped: false, ret: null, viewer: null, io: null, stripIo: null, mapIo: null,
+  themeMo: null, map: null, similar: [], down: 0.2, term: 30, jumpLock: 0, hoaWait: false,
+  moreWait: false, hoaCache: {}, extraWait: false, extraCache: {}, wired: false
+};
+var _lvMqWide = window.matchMedia ? window.matchMedia('(min-width: 768px)') : null;
+var _lvMqFine = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
+var _LV_PHOTO_ICO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+
+function _lvEl(id){ return document.getElementById(id); }
+function _lvSet(id, text){ var el = document.getElementById(id); if(el) el.textContent = text; return el; }
+function _lvEsc(s){ return _hEsc(s); }
+function _lvMoney(n){ return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+function _lvAcres(ac){ return Number(ac).toLocaleString('en-US', {maximumFractionDigits: ac < 10 ? 2 : 1}); }
+function _lvReduced(){ return !!(window.Motion && Motion.reduced()); }
+function _lvWide(){ return !!(_lvMqWide && _lvMqWide.matches); }
+function _lvFine(){ return !!(_lvMqFine && _lvMqFine.matches); }
+function _lvTry(fn){ try { return fn.apply(null, Array.prototype.slice.call(arguments, 1)); } catch(e){ console.error('[listing]', e); } }
+// Enter or Space on a control (a click with no pointer) opens and closes without animating.
+function _lvKbd(){
+  var e = window.event;
+  return !!e && (e.type === 'keydown' || (e.type === 'click' && e.detail === 0 && !e.pointerType));
+}
+function _lvOpen(){
+  var o = document.getElementById('propOverlay');
+  return !!o && o.getAttribute('data-state') === 'open' && !_lv.closing;
+}
+function _lvSlug(l, town){
+  return ((l.address || '') + ' ' + (town || l.city || '') + ' nc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function _lvDays(l){
+  if(!l.listDate && !(l.daysOnMarket > 0) && !(l.days > 0)) return null;
+  return typeof l.daysOnMarket === 'number' ? l.daysOnMarket : (l.days || 0);
+}
+function _lvPhotoList(l){
+  return ((l.photos && l.photos.length) ? l.photos : (l.photo ? [l.photo] : [])).filter(function(u){ return !!u; });
+}
+function _lvAlt(l, town, i){
+  var what = l.type === 'Land' ? 'Land for sale' : l.beds ? l.beds + ' bedroom home for sale' : 'Property for sale';
+  var where = [l.address, town].filter(function(s){ return !!s; }).join(', ');
+  return 'Photo ' + (i + 1) + ': ' + what + (where ? ' at ' + where + ', NC' : ' in western North Carolina');
+}
+// The bulk-loaded copy of this listing (same listing key or MLS id) fills the
+// fields a card's smaller row leaves out. Matched by id only: the slug match in
+// _findListingById is too slow for the open path.
+function _lvEnrich(l){
+  if(typeof ALL_LISTINGS === 'undefined' || !ALL_LISTINGS.length) return;
+  var key = l.listingKey || '', id = l.mlsId != null ? String(l.mlsId) : '', f = null;
+  if(!key && !id) return;
+  for(var i = 0; i < ALL_LISTINGS.length; i++){
+    var x = ALL_LISTINGS[i];
+    if((key && x.listingKey === key) || (id && x.mlsId != null && String(x.mlsId) === id)){ f = x; break; }
+  }
+  if(!f || f === l) return;
+  Object.keys(f).forEach(function(k){
+    var v = l[k], fv = f[k];
+    if(fv == null || fv === '' || (Array.isArray(fv) && !fv.length)) return;
+    if(v == null || v === '' || (Array.isArray(v) && !v.length) || (k === 'restrictions' && v === 'unknown')) l[k] = fv;
+  });
+}
+function _lvTrack(l){
+  if(typeof gtag === 'function') gtag('event', 'view_item', {currency: 'USD', value: l.price || 0, items: [{item_id: l.mlsId || '', item_name: (l.address || '') + '  ' + (l.city || ''), item_category: l.type || '', price: l.price || 0}]});
+  // Lead journey: the homes they looked at ride along to the CRM with any lead.
+  if(window._leadJourney){ try { window._leadJourney.addProperty((l.address || '') + (l.city ? ', ' + l.city : ''), l.price ? '$' + Number(l.price).toLocaleString('en-US') : '', l.mlsId || ''); } catch(e){} }
+}
+// Deep links open without an entrance (no page-load motion).
+function _lvDeepOpen(l, town){ _lv.instant = true; return openProp(l, town); }
+
+function openProp(listing, townName, sourceCardEl) {
+  var o = document.getElementById('propOverlay');
+  if(!listing || !o) return false;
+  townName = townName || listing.city || '';
+  // Every listing opens for everyone (no guest preview limit). The count only
+  // tells the exit-intent popup that this visitor has looked at a home.
+  _lvViewsThisSession++;
+  try { sessionStorage.setItem('cc_listing_views', String(_lvViewsThisSession)); } catch(e) {}
+  var seq = ++_lv.seq;
+  var kbd = _lv.instant || _lvKbd();
+  _lv.kbdOpen = kbd;
+  var swap = _lvOpen(); // another home opened from inside the listing
+  var card = (!swap && !kbd && window.Motion && sourceCardEl && sourceCardEl.isConnected) ? sourceCardEl : null;
+  _lv.instant = false;
+  _lv.closing = false;
+  _lv.swapped = swap;
+  _lv.l = listing; _lv.town = townName; _lv.idx = 0;
+  if(!swap) _lv.ret = document.activeElement;
+  window._currentListing = listing;
+  window._currentTownName = townName;
+
+  var body = o.querySelector('.lv-body'), hero = document.getElementById('propHeroZone');
+  var parked = o.getAttribute('data-state') === 'closed';
+  // Reads first, while the layout is still clean (rule 2). The phone hero
+  // fills the top of the overlay, which is laid out while closed, so its open
+  // rect is known before anything is written (wide screens fly from the first
+  // mosaic tile, whose size depends on the photo count: measured after).
+  var heroRect = (card && parked && !_lvWide() && !_lvFine() && hero) ? hero.getBoundingClientRect() : null;
+  // Mouse and trackpad: lock now so the page scrollbar goes before the overlay
+  // is laid out (no shift after landing). Touch locks after landing (_lvLanded).
+  if(!swap && _lvFine()) _lockScroll(true);
+  _lvResetMotion(o); // a close still running stops where it is
+  // The body is invisible during the flight (expandCard holds it at opacity 0),
+  // so the browser skips styling and laying it out until the landing
+  // (.is-flying: content-visibility hidden). Set before any other write, so no
+  // style pass ever sees the body shown: the press frame and the flight stay
+  // light, and the layout lands on the fade-in's first, clear frame.
+  if(card && !_lvReduced()) o.classList.add('is-flying');
+  o.classList.remove('is-parked');
+
+  // Hero photo now, so the flight lands on the photo the card showed.
+  var photos = _lvPhotoList(listing);
+  var pending = photos.length < 5 && !!listing.listingKey && !listing._photosLoaded && MLS_GRID.enabled && typeof MLS_GRID.loadPhotos === 'function';
+  _lv.photos = photos;
+  window._propImgs = photos; window._propImgIdx = 0;
+  _lvGallery(listing, townName, pending, 0, 5);
+
+  o.classList.add('active');
+  var url = '?listing=' + _lvSlug(listing, townName);
+  try {
+    if(swap && history.state && history.state.page === 'property') history.replaceState({page: 'property'}, '', url);
+    else history.pushState({page: 'property'}, '', url);
+  } catch(e) {}
   hideMobileCta();
+
+  if(swap){
+    // Opened from Similar homes: same page, new home. Crossfade, no flight.
+    o._mx = {content: body};
+    o.scrollTop = 0;
+    if(!kbd && window.Motion){ Motion.swap(null, hero); Motion.swap(null, body); }
+    _lv.ready = Promise.resolve();
+  } else if(card){
+    var cimg = card.querySelector('.lcard-media img, .f-card-img img, .sr-card-img img, img');
+    _lv.ready = Motion.expandCard(card, o, {photoEl: cimg, heroEl: _lvWide() ? hero.querySelector('.lv-ph') : hero, contentEl: body, heroRect: heroRect});
+    // Landing: the top of the body shows now; the sections below the first
+    // screen (.is-deferred) lay out on the next frame, so no single frame
+    // carries the whole body.
+    _lv.ready.then(function(){ if(seq === _lv.seq && o.classList.contains('is-flying')){ o.classList.remove('is-flying'); o.classList.add('is-deferred'); } });
+  } else {
+    o._mx = {content: body};
+    _lvShow(o, kbd);
+    _lv.ready = Promise.resolve();
+  }
+
+  // What shows on landing (header, facts, terms, details, cost) is built after
+  // the first frame of the motion has painted (keyboard: now). Everything else
+  // (more photos, map, IDX text, admin panel) waits for the landing, so nothing
+  // competes with the flight.
+  var built = new Promise(function(done){
+    var top = function(){ if(seq === _lv.seq) _lvTry(_lvBuildTop, listing, townName, seq); done(); };
+    if(kbd) top();
+    else requestAnimationFrame(function(){ setTimeout(top, 0); });
+  });
+  // A background tab never finishes the flight, so it counts as landed after 700ms.
+  var flight = _lv.ready;
+  _lv.landed = Promise.all([built, new Promise(function(done){ flight.then(done); setTimeout(done, 700); })]);
+  // After the landing the top of the body lays out on the fade-in's first
+  // frame (content still near opacity 0); the rest follows, one task per
+  // frame: the sections below the first screen, then focus, scroll lock and
+  // the jump bar, then the remaining photos, map watch and IDX text.
+  _lv.settled = _lv.landed.then(function(){
+    if(seq === _lv.seq) o.classList.remove('is-flying'); // background tab: the flight never reports in
+    return new Promise(function(res){ _lvAfterFrame(res); });
+  });
+  _lv.built = _lv.settled.then(function(){
+    if(seq !== _lv.seq) return;
+    // Keyboard, deep-link and swap opens were never deferred: no extra frame.
+    var deferred = o.classList.contains('is-deferred');
+    o.classList.remove('is-deferred');
+    return new Promise(function(res){
+      var go = function(){
+        if(seq === _lv.seq) _lvTry(_lvLanded);
+        setTimeout(function(){ if(seq === _lv.seq) _lvTry(_lvBuildRest, listing, townName, seq, pending); res(); }, 0);
+      };
+      if(deferred) _lvAfterFrame(go); else go();
+    });
+  });
+  // Analytics (gtag's first event on a page is a long task) once the open has
+  // settled and the browser is idle. Every open that showed the home counts,
+  // even one closed again before the flight ended.
+  _lv.landed.then(function(){ _lvIdle(function(){ _lvTry(_lvTrack, listing); }); });
+  // The printed sheet's QR encoder (qr.js), fetched once, after the open has
+  // built and the browser is idle, so Print can draw the code at once.
+  _lv.built.then(function(){ _lvIdle(_pQrLoad); });
+  return true;
+}
+// fn runs once the next frame has rendered (a background tab has no frames: 150ms).
+function _lvAfterFrame(fn){
+  var ran = false, go = function(){ if(!ran){ ran = true; fn(); } };
+  requestAnimationFrame(function(){ setTimeout(go, 0); });
+  setTimeout(go, 150);
+}
+// fn runs when the browser is idle (at most 1.5s later).
+function _lvIdle(fn){
+  if(window.requestIdleCallback) requestIdleCallback(function(){ fn(); }, {timeout: 1500});
+  else setTimeout(fn, 300);
+}
+// Work that waits until the open has landed and built (wrapper below, B3 and B4 hooks).
+function _lvAfterOpen(fn){
+  var seq = _lv.seq;
+  (_lv.built || _lv.settled || Promise.resolve()).then(function(){ setTimeout(function(){ if(seq === _lv.seq) _lvTry(fn); }, 0); });
+}
+// No card to fly from: a short rise (reduced motion: a fade). Mirrors
+// Motion.collapseCard's no-card exit, which drops and fades. Keyboard: instant.
+function _lvShow(o, instant){
+  o.setAttribute('data-state', 'open');
+  o.removeAttribute('aria-hidden');
+  o.inert = true;
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ if(o.getAttribute('data-state') === 'open') o.inert = false; }); });
+  if(instant || !window.Motion || !o.animate) return;
+  var t = Motion.t, r = _lvReduced();
+  o.animate(r ? [{opacity: 0}, {opacity: 1}] : [{transform: 'translateY(24px)', opacity: 0}, {transform: 'none', opacity: 1}],
+    {duration: r ? t.fast : t.ui, easing: r ? t.easeFade : t.easeOut});
+}
+// The flight has landed: lock the page behind (touch), focus, jump bar, segments.
+function _lvLanded(){
+  var o = _lvEl('propOverlay');
+  if(!o || !_lvOpen()) return;
+  if(!_lvFine()) _lockScroll(true);
+  // The overlay stays inert for two frames after it opens (no click-through);
+  // focus() on an inert element does nothing, so a fast landing (keyboard
+  // opens) waits for it to clear.
+  var tries = 0, focusIn = function(){
+    if(!_lvOpen()) return;
+    if(o.inert && tries++ < 4){ requestAnimationFrame(focusIn); return; }
+    if(_lv.swapped || !o.contains(document.activeElement)) o.focus({preventScroll: true});
+  };
+  focusIn();
+  _lvJumpInit();
+  _lvSegInit();
+}
+
+// Photo strip (phone) and mosaic (tablet and up). Slide 0 is the template's
+// button around #propHeroMain. from = 0 builds a new home's slides (the others
+// are removed first, so no photo from the last home shows); from > 0 updates
+// and adds slides in place. While the full set loads, the mosaic keeps five
+// tiles (skeletons) so it does not reflow when the photos arrive.
+function _lvGallery(l, town, pending, from, to){
+  var g = _lvEl('propHeroImg'), main = _lvEl('propHeroMain');
+  if(!g || !main) return;
+  var photos = _lv.photos, n = photos.length, s0 = main.parentNode;
+  var slots = (pending && _lvWide()) ? Math.max(n, 5) : Math.max(n, 1);
+  var end = Math.min(slots, to || slots);
+  if(photos[0]){ if(main.getAttribute('src') !== photos[0]) main.src = photos[0]; }
+  else main.removeAttribute('src');
+  main.alt = _lvAlt(l, town, 0);
+  main.hidden = !photos[0];
+  s0.hidden = !n && !pending;
+  s0.classList.toggle('skeleton', !n && pending);
+  s0.setAttribute('aria-label', 'Open photo 1' + (n > 1 ? ' of ' + n : ''));
+  if(!from) while(g.lastElementChild && g.lastElementChild !== s0) g.removeChild(g.lastElementChild);
+  var kids = g.querySelectorAll('.lv-ph'), html = '';
+  for(var i = Math.max(from || 0, 1); i < end; i++){
+    var src = photos[i], b = kids[i], label = 'Open photo ' + (i + 1) + (n > 1 ? ' of ' + n : '');
+    if(b){
+      var im = b.querySelector('img');
+      if(src && im && im.getAttribute('src') !== src) im.src = src;
+      b.classList.toggle('skeleton', !src);
+      b.setAttribute('aria-label', label);
+    } else {
+      html += '<button type="button" class="lv-ph' + (src ? '' : ' skeleton') + '" data-i="' + i + '" data-zoom tabindex="-1" aria-label="' + label + '">' +
+        '<img data-keep alt="" decoding="async" loading="lazy"' + (src ? ' src="' + _lvEsc(src) + '"' : '') + '></button>';
+    }
+  }
+  // The set turned out smaller than the tiles kept for it: drop the spares.
+  for(var j = kids.length - 1; j >= end && j > 0; j--) kids[j].parentNode.removeChild(kids[j]);
+  var np = g.querySelector('.lv-nophoto');
+  if(n || pending){ if(np) np.parentNode.removeChild(np); }
+  else if(!np) html += '<div class="lv-nophoto">' + _LV_PHOTO_ICO + '<span>Photos coming soon</span></div>';
+  if(html) g.insertAdjacentHTML('beforeend', html);
+  g.setAttribute('data-n', String(Math.min(slots, 5)));
+  var zone = _lvEl('propHeroZone');
+  if(zone) zone.classList.toggle('is-empty', !n && !pending);
+  _lvCounter();
+}
+function _lvCounter(){
+  var n = _lv.photos.length, c = _lvEl('propHeroCounter'), all = _lvEl('lvAllPhotos');
+  if(c){
+    if(n > 1){ c.innerHTML = _LV_PHOTO_ICO + '<span>' + (_lv.idx + 1) + ' / ' + n + '</span>'; c.setAttribute('aria-label', 'Show all ' + n + ' photos'); }
+    else { c.innerHTML = ''; c.removeAttribute('aria-label'); }
+  }
+  if(all){ all.hidden = n < 2; _lvSet('lvAllLabel', 'Show all ' + n + ' photos'); }
+}
+
+// First chunk: what the first screen shows (header, facts, overview, price card).
+function _lvBuildTop(l, town, seq){
+  _lvWire();
+  _lvTeardown();
+  _lvEnrich(l);
+  // _lvTrack (analytics) runs once the open has landed and the page is idle.
+  // Similar homes picks from listings in the same city: start that one small
+  // fetch now. (The old bulk MLS_GRID.ensureInit() call here
+  // timed out on the server on every home page open.)
+  _lvAreaPool(l.city || town);
+  // Cory's photo in the aside shows on landing (desktop), so it loads now.
+  var av = document.querySelector('#propOverlay .lv-agent-av');
+  if(av && !av.getAttribute('src') && av.getAttribute('data-src')) av.src = av.getAttribute('data-src');
+  var demo = !!l.mlsId && String(l.mlsId).indexOf('DEMO') === 0;
+  var db = _lvEl('propDemoBanner'), dn = _lvEl('propDemoNotice');
+  if(db) db.hidden = !demo;
+  if(dn) dn.hidden = !demo;
+  var st = l.status || 'Active', stEl = _lvSet('propStatus', st);
+  if(stEl) stEl.classList.toggle('is-pending', /contract|pending/i.test(st));
+  _lvSet('propPrice', l.price ? _lvMoney(l.price) : 'Price not stated');
+  _lvSet('propAddr', l.address || 'Address not published');
+  _lvSet('propCity', town ? town + ', NC' : 'Western North Carolina');
+  _lvSet('lvAsidePrice', l.price ? _lvMoney(l.price) : '');
+  _lvBroker(l);
+  var stats = _lvEl('propStats');
+  if(stats) stats.innerHTML = _lvStatsHtml(l);
+  // Restrictions and HOA: card rows can lack the fee or its period. One small
+  // select fills them, plus the MLS facts the cards never carry (county,
+  // taxes, heating, water...: l.mlsMore); skeletons hold just those values
+  // meanwhile.
+  if(_lv.hoaCache.hasOwnProperty(l.listingKey)){
+    if(_lvNeedsHoa(l)) _lvHoaApply(l, _lv.hoaCache[l.listingKey]);
+    if(_lvNeedsMore(l)) _lvMoreApply(l, _lv.hoaCache[l.listingKey]);
+  }
+  // The extra MLS facts (road, short-term rentals, restrictions on record,
+  // site, directions: l.mlsExtra) come from the listing_more_facts RPC, in
+  // parallel with that select (_lvExtraFetch), cached per listing key.
+  if(!l.mlsExtra && _lv.extraCache.hasOwnProperty(l.listingKey)){ l.mlsExtra = _mlsExtra(_lv.extraCache[l.listingKey]); l._extraChecked = true; }
+  var needHoa = _lvNeedsHoa(l), needMore = _lvNeedsMore(l), needExtra = _lvNeedsExtra(l);
+  _lv.hoaWait = needHoa;
+  _lv.moreWait = needMore;
+  _lv.extraWait = needExtra;
+  _lvFillGated(l);
+  if(needHoa || needMore) _lvHoaFetch(l, seq);
+  if(needExtra) _lvExtraFetch(l, seq);
+  _lvDesc(l);
+  _lvGuest();
+  updateFavBtn();
+}
+// Second chunk: below the first screen, observers and network.
+function _lvBuildRest(l, town, seq, pending){
+  _lvGallery(l, town, pending, 5);
+  _lvStripWatch();
+  _lvIdx(l);
+  _lvAdminChips(l);
+  _lvMapWatch(l, seq);
+  if(pending){
+    var after = function(all){
+      l._photosLoaded = true;
+      if(all && all.length > _lvPhotoList(l).length){ l.photos = all; if(!l.photo) l.photo = all[0]; }
+      if(seq !== _lv.seq) return;
+      _lv.photos = _lvPhotoList(l);
+      window._propImgs = _lv.photos;
+      _lvGallery(l, town, false, 1);
+      _lvStripWatch();
+    };
+    MLS_GRID.loadPhotos(l.listingKey).then(after, function(){ after(null); });
+  }
+  _lvAdminRaw(l, seq);
+}
+
+function _lvBroker(l){
+  // IDX: the listing broker on every listing. The disclaimer below names the one
+  // data source; this line shows every MLS number so Cory can use either system.
+  var el = _lvEl('propListingBroker');
+  if(!el) return;
+  var parts = [];
+  if(l.listAgent) parts.push('Listed by ' + l.listAgent);
+  if(l.listOffice) parts.push(l.listOffice);
+  if(l.attributionContact) parts.push(l.attributionContact);
+  var text = parts.join(' \u2022 '), mls = _formatMlsNums(l);
+  if(mls) text += (text ? ' | ' : '') + mls;
+  var html = _lvEsc(text);
+  if(l.mlsSources && l.mlsSources.length > 1){
+    html += '<br>Also listed in ' + _lvEsc(l.mlsSources.slice(1).map(function(s){ return s.system + ' (MLS# ' + s.mlsId + ')'; }).join(', '));
+  }
+  el.innerHTML = html;
+}
+// IDX source attribution: only the primary data source, with its own disclaimer.
+// MLS Grid best practice: attribute the specific source whose data is shown, so
+// a discrepancy between the two MLSs is traceable. CSAR data comes via Navica;
+// the MLS Grid timestamp language applies only to Canopy MLS data.
+function _lvIdx(l){
+  var el = _lvEl('propIdxSource');
+  if(!el) return;
+  if(MLS_GRID._mlsLabel(l.originatingSystem || '') === 'CSAR'){
+    el.textContent = 'Listing courtesy of Carolina Smokies Association of Realtors. All data is obtained from various sources and may not have been verified by broker or MLS. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.';
+    return;
+  }
+  // Canopy MLS via MLS Grid: Rule 24 needs the data timestamp.
+  var ts = _lvEl('idxGridTimestamp');
+  var when = (ts && ts.textContent !== 'the last data refresh') ? ts.textContent : new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'}) + ' at ' + new Date().toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+  el.textContent = 'Listing courtesy of Canopy MLS as distributed by MLS GRID. Based on information submitted to the MLS GRID as of ' + when + '. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.';
+}
+// Admin: MLS numbers as copy chips (CSAR first when dual listed).
+function _lvAdminChips(l){
+  var el = _lvEl('propAdminMls');
+  if(!el) return;
+  el.innerHTML = '';
+  if(!_isAdmin){ el.hidden = true; return; }
+  var ico = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+  var chips = [];
+  if(l.mlsSources && l.mlsSources.length){
+    l.mlsSources.slice().sort(function(a, b){
+      return ((a.system || '').indexOf('CSAR') > -1 ? 0 : 1) - ((b.system || '').indexOf('CSAR') > -1 ? 0 : 1);
+    }).forEach(function(s){ if(s.mlsId) chips.push({label: (s.system || 'MLS') + ' # ' + s.mlsId, value: String(s.mlsId).replace(/[^0-9]/g, '')}); });
+  } else if(l.mlsId) chips.push({label: 'MLS# ' + l.mlsId, value: String(l.mlsId).replace(/[^0-9]/g, '')});
+  chips.forEach(function(c){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'prop-admin-mls-chip press';
+    b.innerHTML = ico + _lvEsc(c.label);
+    b.onclick = function(){
+      navigator.clipboard.writeText(c.value).then(function(){
+        b.classList.add('copied'); b.innerHTML = ico + 'Copied';
+        setTimeout(function(){ b.classList.remove('copied'); b.innerHTML = ico + _lvEsc(c.label); }, 1200);
+      });
+    };
+    el.appendChild(b);
+  });
+  el.hidden = !chips.length;
+}
+
+// Fact block: what the MLS says, nothing guessed. Unknown values are left out.
+function _lvStatsHtml(l){
+  var out = [], ac = parseFloat(l.lot), d = _lvDays(l);
+  var add = function(v, label, long){ out.push('<div class="fact"><span class="fact-v' + (long ? ' is-long' : '') + '">' + _lvEsc(v) + '</span><span class="fact-l">' + label + '</span></div>'); };
+  if(l.type === 'Land'){
+    if(ac > 0) add(_lvAcres(ac), ac === 1 ? 'Acre' : 'Acres');
+    if(ac > 0 && l.price) add(_lvMoney(l.price / ac), 'Per acre');
+    if(d != null) add(d === 0 ? 'Today' : String(d), d === 0 ? 'Listed' : d === 1 ? 'Day listed' : 'Days listed');
+  } else {
+    if(l.beds) add(String(l.beds), l.beds === 1 ? 'Bed' : 'Beds');
+    if(l.baths) add(String(l.baths), l.baths === 1 ? 'Bath' : 'Baths');
+    if(_hasSqftData(l)){ var range = !(l.sqft > 0) && !!l.sqftRange; add(_formatSqft(l), range ? 'Sq ft (range)' : 'Sq ft', range); }
+    if(ac > 0) add(_lvAcres(ac), ac === 1 ? 'Acre' : 'Acres');
+    if(l.elevation) add(Number(l.elevation).toLocaleString('en-US') + ' ft', 'Elevation');
+  }
+  return out.join('');
+}
+function _lvNeedsHoa(l){
+  return !!(l.listingKey && typeof _sb !== 'undefined' && _sb && !l._hoaChecked &&
+    (l.hoaFee == null || (l.hoaFee > 0 && !l.hoaFreq) || !Array.isArray(l.restrictionsList)));
+}
+function _lvHoaApply(l, row){
+  l._hoaChecked = true;
+  if(!row) return;
+  var af = row.association_fee;
+  l.hoaFee = (af === null || af === undefined || af === '') ? null : (parseFloat(af) || 0);
+  l.hoaFreq = row.association_fee_frequency || '';
+  l.restrictions = _restrictState(row.restrictions, af);
+  l.restrictionsList = (row.restrictions || []).filter(function(r){
+    var v = String(r == null ? '' : r).trim().toLowerCase();
+    return v && !_RESTRICT_NONE[v] && !_RESTRICT_NEUTRAL[v];
+  });
+}
+// MLS facts the card rows never carry, read in the same select as the HOA
+// fields: the Details and Features rows on the listing page and the printed
+// sheet. Every column is in the anon grant (migration
+// 20260530000001_lock_private_columns_from_anon.sql).
+var _MLS_MORE_COLS = 'original_list_price,county_or_parish,postal_code,property_sub_type,bathrooms_half,garage_spaces,stories,' +
+  'tax_annual_amount,tax_year,association_name,zoning,days_on_market,cumulative_days_on_market,' +
+  'heating,cooling,water_source,sewer,foundation_details,roof,construction_materials,flooring,' +
+  'appliances,interior_features,exterior_features,view,waterfront_features';
+// [key, label, column], in display order (screen and paper).
+var _MLS_FEATS = [
+  ['heating', 'Heating', 'heating'], ['cooling', 'Cooling', 'cooling'],
+  ['water', 'Water', 'water_source'], ['sewer', 'Sewer', 'sewer'],
+  ['foundation', 'Foundation', 'foundation_details'], ['roof', 'Roof', 'roof'],
+  ['construction', 'Construction', 'construction_materials'], ['flooring', 'Flooring', 'flooring'],
+  ['appliances', 'Appliances', 'appliances'], ['interior', 'Interior', 'interior_features'],
+  ['exterior', 'Exterior', 'exterior_features'], ['view', 'View', 'view'],
+  ['waterfront', 'Waterfront', 'waterfront_features']
+];
+// MLS values that say nothing: "Other - See Remarks", "None", "N/A"...
+var _MLS_EMPTY = /^(other|none|unknown|n\/?a|not applicable|see remarks|0)$/;
+// A text or text-array column as clean values: trimmed, no placeholders, no
+// repeats, dashes turned to commas (_pNoDash).
+function _mlsVals(v){
+  var a = Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]), seen = {};
+  return a.map(function(s){ return _pNoDash(String(s == null ? '' : s).replace(/\s+/g, ' ').trim()); }).filter(function(s){
+    var k = s.toLowerCase();
+    if(!s || _MLS_EMPTY.test(k) || /see remarks/.test(k) || seen[k]) return false;
+    seen[k] = true;
+    return true;
+  });
+}
+function _lvNeedsMore(l){
+  return !!(l.listingKey && typeof _sb !== 'undefined' && _sb && !l.mlsMore && !l._moreChecked);
+}
+function _lvMoreApply(l, row){
+  l._moreChecked = true;
+  var r = row || {}, one = function(v){ return _mlsVals(v).join(', '); }, feat = {};
+  _MLS_FEATS.forEach(function(f){ var v = one(r[f[2]]); if(v) feat[f[0]] = v; });
+  l.mlsMore = {
+    origPrice: r.original_list_price, county: one(r.county_or_parish), halfBaths: r.bathrooms_half,
+    garage: r.garage_spaces, stories: r.stories, taxes: r.tax_annual_amount, taxYear: r.tax_year,
+    hoaName: one(r.association_name), zoning: one(r.zoning),
+    cdom: r.cumulative_days_on_market, rowDom: r.days_on_market, feat: feat,
+    // Printed sheet: ZIP on the city line; the MLS subtype (CSAR sends a
+    // comma list such as "Cabin,Residential") as the home style or lot type.
+    zip: one(r.postal_code), subTypes: _mlsVals(String(r.property_sub_type || '').split(','))
+  };
+}
+// l.mlsMore as display strings; '' when the MLS has nothing to say.
+function _mlsFacts(l){
+  var m = l && l.mlsMore, o = {county: '', halfBaths: '', garage: '', stories: '', taxes: '', taxAmt: '', taxYear: '', hoaName: '', zoning: '', origPrice: '', priceNote: '', cdom: ''};
+  if(!m) return o;
+  var n = function(v){ var x = parseFloat(v); return isFinite(x) ? x : 0; };
+  var money = function(v){ return '$' + Math.round(v).toLocaleString('en-US'); };
+  if(m.county) o.county = /county/i.test(m.county) ? m.county : m.county + ' County';
+  if(n(m.halfBaths) > 0) o.halfBaths = String(n(m.halfBaths));
+  if(n(m.garage) > 0) o.garage = n(m.garage) === 1 ? '1 space' : n(m.garage) + ' spaces';
+  if(n(m.stories) > 0) o.stories = String(n(m.stories));
+  // taxAmt and taxYear apart for the printed sheet (band and sidebar).
+  if(n(m.taxes) > 0) o.taxAmt = money(n(m.taxes));
+  // Canopy marks TaxYear "VOW Display Only" in its IDX field list (MLS Grid
+  // mapping, checked 2026-12-21), so a public page never shows it for Canopy.
+  var canopy = /^carolina$|canopy/i.test((l && l.originatingSystem) || '');
+  if(n(m.taxYear) > 0 && !canopy) o.taxYear = String(n(m.taxYear));
+  if(o.taxAmt) o.taxes = o.taxAmt + (o.taxYear ? ' (' + o.taxYear + ')' : '');
+  o.hoaName = m.hoaName || '';
+  o.zoning = m.zoning || '';
+  var op = Math.round(n(m.origPrice)), lp = Math.round(n(l.price));
+  if(op > 0 && lp > 0 && op !== lp){
+    o.origPrice = money(op);
+    o.priceNote = (op > lp ? 'Reduced ' : 'Increased ') + money(Math.abs(op - lp)) + ' from ' + money(op);
+  }
+  // Cumulative days only when the home was relisted: more than the MLS's own
+  // days on market for this listing (same snapshot) and more than ours.
+  var cd = Math.round(n(m.cdom)), dom = _lvDays(l) || 0;
+  if(cd > n(m.rowDom) && cd > dom) o.cdom = cd + ' days';
+  return o;
+}
+// [key, label, value] for every feature the MLS filled, in display order.
+function _mlsFeatures(l){
+  var feat = (l && l.mlsMore && l.mlsMore.feat) || {};
+  return _MLS_FEATS.filter(function(f){ return !!feat[f[0]]; }).map(function(f){ return [f[0], f[1], feat[f[0]]]; });
+}
+
+// EXTRA MLS FACTS (l.mlsExtra): road, short-term rental, restriction, site
+// and home facts the MLSs send only inside raw_data. The RPC
+// listing_more_facts (migration 20261221000001) returns a fixed whitelist of
+// raw keys for one public listing; _lvExtraFetch calls it and _mlsExtra()
+// turns the answer into plain-English values. Values may come as arrays or
+// comma strings, booleans or "true"/"1", numbers or numeric strings: every
+// helper below takes both. Nothing is inferred: a value prints only when the
+// MLS gave it, and a row (and its section heading) only when it has a value,
+// so taking a key out of the SQL whitelist hides its row everywhere.
+// Placeholders: "Other", "Other - See Remarks", "N/A", "No Representation"...
+var _MX_PH = /^(other|others|n\/?a|na|not applicable|no representation|unknown)$|see remarks/;
+// Directions that mention an access code, a lockbox, a combination or where a
+// key is are withheld whole (MLS rules: no property security information).
+// Same patterns as the SQL in listing_more_facts; keep the two in step.
+var _MX_DIR_SECURE = /gate code|door code|access code|lock[ -]?box|combo|combination|\bkeys? (is |are )?(under|in|at)|code[:#]? *\d|\b\d{4}#/i;
+// Matching key for an MLS token: lower case, any dash as "-" with no spaces
+// round it ("Other - See Remarks" = "Other-See Remarks").
+function _mxKey(s){
+  return String(s == null ? '' : s).toLowerCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').trim();
+}
+// An array or a comma string as trimmed tokens (CSAR sends "Level,Rolling").
+function _mxToks(v){
+  var a = Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]), out = [];
+  a.forEach(function(x){
+    if(x == null || typeof x === 'object') return;
+    String(x).split(',').forEach(function(s){ s = s.replace(/\s+/g, ' ').trim(); if(s) out.push(s); });
+  });
+  return out;
+}
+// Tokens through a map of plain words ('' drops a token). keep: tokens the
+// map does not know print as the MLS gave them (placeholders still drop).
+// Deduped after mapping, so "Gravel, Gravel Road" is "Gravel".
+function _mxMap(toks, map, keep){
+  var out = [], seen = {};
+  toks.forEach(function(t){
+    var k = _mxKey(t);
+    var m = map.hasOwnProperty(k) ? map[k] : (keep && !_MX_PH.test(k) ? t : '');
+    if(!m) return;
+    m = _pNoDash(m);
+    if(seen[m.toLowerCase()]) return;
+    seen[m.toLowerCase()] = true;
+    out.push(m);
+  });
+  return out;
+}
+function _mxYN(v){
+  if(Array.isArray(v)) v = v[0];
+  if(v === true || v === 1) return true;
+  if(v === false || v === 0) return false;
+  var k = _mxKey(v);
+  return /^(true|yes|y|1)$/.test(k) ? true : /^(false|no|n|0)$/.test(k) ? false : null;
+}
+function _mxNum(v){
+  if(Array.isArray(v)) v = v[0];
+  var n = parseFloat(String(v == null ? '' : v).replace(/,/g, ''));
+  return isFinite(n) ? n : 0;
+}
+// Free text (directions, the agent's note): one line, no em or en dashes;
+// '' when the whole text is a placeholder.
+var _MX_PH_TEXT = /^(other|others|none|n\/?a|na|not applicable|no representation|unknown|see remarks|other-see remarks)$/;
+function _mxText(v){
+  var s = _pNoDash((Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v)).replace(/\s+/g, ' ').trim());
+  return _MX_PH_TEXT.test(_mxKey(s).replace(/[.!]+$/, '')) ? '' : s;
+}
+var _MX_MAPS = {
+  restr: {'architectural review': 'Architectural review', 'subdivision': 'Subdivision covenants', 'square feet': 'Minimum home size',
+    'manufactured home not allowed': 'No manufactured homes', 'modular not allowed': 'No modular homes', 'deed': 'Deed restrictions',
+    'building': 'Building restrictions', 'livestock restriction': 'Livestock limits',
+    'short term rental allowed': '', 'short term rentals allowed': '', 'no restrictions': '', 'none': ''},
+  surface: {'gravel': 'Gravel', 'gravel road': 'Gravel', 'paved': 'Paved', 'paved road': 'Paved', 'concrete': 'Paved', 'asphalt': 'Paved',
+    'dirt': 'Dirt', 'dirt road': 'Dirt', 'none': ''},
+  upkeep: {'private maintained road': 'Private', 'publicly maintained road': 'State or county', 'road maintenance agreement': 'Road maintenance agreement',
+    'no agreement': 'No road agreement', 'none': ''},
+  frontage: {'private road': 'Private road', 'property owners assoc': 'Owners association road', "property owners' assoc": 'Owners association road',
+    'property owners association': 'Owners association road', 'state road': 'State road', 'community': 'Community road', 'city street': 'City street',
+    'easement': 'Easement', 'county road': 'County road', 'state highway': 'State highway', 'us highway': 'US highway', 'none': ''},
+  netCsar: {'satellite internet': 'Satellite', 'cable internet': 'Cable', 'fiber optics': 'Fiber', 'dsl': 'DSL', 'wireless': 'Wireless'},
+  netCar: {'cable available': 'Cable', 'cable connected': 'Cable', 'fiber optics': 'Fiber', 'wired internet available': 'Wired',
+    'satellite internet available': 'Satellite'},
+  util: {'cell service available': 'Cell service', 'underground utilities': 'Underground power', 'underground power lines': 'Underground power',
+    'electricity connected': 'Electric', 'electricity available': 'Electric', 'natural gas': 'Natural gas', 'natural gas available': 'Natural gas',
+    'natural gas connected': 'Natural gas', 'propane': 'Propane', 'solar': 'Solar', 'water available': 'Water', 'water connected': 'Water',
+    'sewer available': 'Sewer', 'sewer connected': 'Sewer', 'none': '',
+    'cable available': '', 'cable connected': '', 'fiber optics': '', 'wired internet available': '', 'satellite internet available': ''},
+  terrain: {'level': 'Level', 'level yard': 'Level yard', 'sloped': 'Sloped', 'sloping': 'Sloped', 'gentle slope': 'Gentle slope',
+    'rolling': 'Rolling', 'rolling slope': 'Rolling', 'hilly': 'Hilly', 'hilly/steep': 'Hilly or steep', 'steep': 'Steep',
+    'cleared': 'Cleared', 'wooded': 'Wooded', 'partially wooded': 'Partially wooded', 'heavily wooded': 'Heavily wooded'},
+  use: {'residential': 'Residential', 'single family': 'Single family', 'tiny homes': 'Tiny homes', 'double-wide mobile home': 'Double-wide mobile home',
+    'single-wide mobile home': 'Single-wide mobile home', 'modular': 'Modular', 'multi-family': 'Multi-family', 'farm': 'Farm', 'timber': 'Timber',
+    'horses': 'Horses', 'recreational': 'Recreational', 'private estate': 'Estate', 'development': 'Development', 'commercial': 'Commercial', 'none': ''},
+  docs: {'survey/plat': 'Survey or plat', 'deed restrictions': 'Deed restrictions', 'legal description': 'Legal description', 'topo map': 'Topo map',
+    'aerial survey': 'Aerial survey', 'perc test': 'Perc test', 'boundary survey': 'Boundary survey', 'aerial photos': 'Aerial photos',
+    'plat': 'Plat', 'survey': 'Survey', 'tax information': 'Tax information', 'none': ''},
+  levels: {'one': 'One story', '1': 'One story', 'two': 'Two stories', '2': 'Two stories', 'one and one half': 'One and a half stories',
+    '1.5': 'One and a half stories', 'three': 'Three stories', '3': 'Three stories', 'three or more': 'Three or more stories',
+    'split level': 'Split level', 'multi/split': 'Split level', '1 story/f.r.o.g.': 'One story plus room over garage'},
+  bed: {'first': 'Main level', 'main': 'Main level', 'second': 'Upper level', 'upper': 'Upper level', 'basement': 'Lower level', 'lower': 'Lower level'},
+  bsmt: {'full': 'Full', 'partial': 'Partial', 'finished': 'Finished', 'partially finished': 'Partially finished', 'unfinished': 'Unfinished',
+    'heated': 'Heated', 'daylight': 'Daylight', 'walk-out access': 'Walk-out', 'walk-out': 'Walk-out', 'walkout': 'Walk-out',
+    'basement garage door': 'Garage door', 'garage door': 'Garage door', 'apartment': 'Apartment', 'workshop': 'Workshop', 'basement shop': 'Workshop'},
+  porch: {'porch': 'Porch', 'deck': 'Deck', 'screened porch/deck': 'Screened porch', 'patio/atrium': 'Patio', 'covered': 'Covered',
+    'front porch': 'Front porch', 'rear porch': 'Rear porch', 'patio': 'Patio', 'screened': 'Screened', 'side porch': 'Side porch',
+    'balcony': 'Balcony', 'wrap around': 'Wraparound', 'enclosed': 'Enclosed', 'none': ''},
+  propane: {'propane tank: owned': 'Owned tank', 'propane tank: leased': 'Leased tank', 'propane tank: none': 'None',
+    'propane tank: both': 'Owned and leased tanks'},
+  furnished: {'unfurnished': 'Unfurnished', 'furnished': 'Furnished', 'partially': 'Partly furnished', 'partially furnished': 'Partly furnished',
+    'negotiable': 'Negotiable', 'none': ''},
+  built: {'site built': 'Site built', 'manufactured': 'Manufactured', 'off frame modular': 'Modular', 'on frame modular': 'On-frame modular', 'modular': 'Modular'},
+  structure: {'off frame modular': 'Modular', 'on frame modular': 'On-frame modular'},
+  terms: {'cash': 'Cash', 'conventional': 'Conventional', 'va loan': 'VA', 'va': 'VA', 'fha': 'FHA', 'usda loan': 'USDA', 'usda': 'USDA',
+    'owner will carry': 'Owner financing', 'owner financing': 'Owner financing', 'construction perm loan': 'Construction loan',
+    'fha 203(k)': 'FHA 203(k)', 'federal land bank': 'Federal Land Bank', 'exchange': 'Exchange', 'assumable': '', 'none': ''}
+};
+var _MX_BSMT_ORDER = ['Full', 'Partial', 'Finished', 'Partially finished', 'Unfinished', 'Heated', 'Daylight', 'Walk-out', 'Garage door', 'Apartment', 'Workshop'];
+// The RPC's object (or null) as display strings; '' or [] where the MLS
+// says nothing usable.
+function _mlsExtra(raw){
+  var r = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {}, M = _MX_MAPS;
+  var T = function(k){ return _mxToks(r[k]); };
+  var has = function(toks, re){ return toks.some(function(t){ return re.test(_mxKey(t)); }); };
+  var fmt = function(n){ return Math.round(n).toLocaleString('en-US'); };
+  var x = {};
+  // 1. Short-term rentals: CSAR's yes/no first, then Canopy's restriction tokens.
+  var carR = T('CAR_Restrictions'), vr = _mxYN(r.NAV27_AllowsVacationRentalYN);
+  x.str = vr === true ? 'Allowed' : vr === false ? 'Not allowed'
+    : has(carR, /^short term rentals? allowed$/) ? 'Allowed'
+    : has(carR, /^rental-see restriction/) ? 'See restrictions' : '';
+  // 2. Restrictions on record (Canopy), the agent's note, the minimum home size.
+  var ms = Math.max(_mxNum(r.CAR_SqFtBuildingMinimum), _mxNum(r.NAV27_MinimumBuildingSqFt));
+  x.minSqft = ms > 1 ? fmt(ms) + ' sq ft' : '';
+  x.restr = _mxMap(carR.filter(function(t){ return !/^rental-see restriction/.test(_mxKey(t)); }), M.restr, true)
+    .filter(function(v){ return !(x.minSqft && v === 'Minimum home size'); }); // the size line says it
+  x.restrNote = _mxText(r.CAR_RestrictionsDescription);
+  // 3. Roads.
+  x.roadSurface = _mxMap(T('RoadSurfaceType'), M.surface, true).join(', ');
+  x.roadUpkeep = _mxMap(T('RoadResponsibility'), M.upkeep, true).join(', ');
+  x.roadFrontage = _mxMap(T('RoadFrontageType'), M.frontage, true).join(', ');
+  // 4. Elevation: feet, else CSAR's range ("3000 - 3499").
+  var el = _mxNum(r.Elevation), er = _mxKey(T('NAV27_ElevRange')[0] || '').replace(/,/g, ''), m;
+  if(el > 1) x.elevation = fmt(el) + ' ft';
+  else if((m = /^(\d+)-(\d+)$/.exec(er))) x.elevation = +m[1] <= 0 ? 'Under ' + fmt(+m[2] + 1) + ' ft' : fmt(+m[1]) + ' to ' + fmt(+m[2]) + ' ft';
+  else if((m = /^(\d+) ?(and above|and up|\+)$/.exec(er))) x.elevation = fmt(+m[1]) + ' ft and up';
+  else x.elevation = '';
+  // 5. Internet: CSAR's internet tokens (TV ones dropped), Canopy's from
+  // Utilities. "None" only when the MLS says None and nothing else.
+  var cf = T('NAV27_CF_X').concat(T('NAV27_CF_N'), T('NAV27_CF_T')), util = T('Utilities');
+  var net = _mxMap(cf.concat(util), Object.assign({}, M.netCsar, M.netCar), false);
+  var cfReal = cf.filter(function(t){ return !_MX_PH.test(_mxKey(t)); });
+  x.internet = net.length ? net.join(', ') : (cfReal.length && cfReal.every(function(t){ return _mxKey(t) === 'none'; }) ? 'None' : '');
+  // 6. Utilities: the rest of Utilities; power on site replaces "Electric".
+  var ut = _mxMap(util, M.util, true);
+  if(_mxYN(r.ElectricOnPropertyYN) === true) ut = ut.filter(function(v){ return v !== 'Electric'; }).concat(['Power on site']);
+  x.utilities = ut.join(', ');
+  // 7. Terrain: Topography, then the terrain words in LotFeatures, then Vegetation.
+  var lot = T('LotFeatures');
+  var tr = _mxMap(T('Topography').concat(lot.filter(function(t){ return M.terrain.hasOwnProperty(_mxKey(t)); }), T('Vegetation')), M.terrain, true);
+  if(tr.indexOf('Level') !== -1) tr = tr.filter(function(v){ return v !== 'Level yard'; });
+  x.terrain = tr.join(', ');
+  // 8 to 10. Land.
+  x.possibleUse = _mxMap(T('PossibleUse'), M.use, true).join(', ');
+  var sd = _mxYN(r.CAR_CanSubdivideYN);
+  x.subdivide = sd === true ? 'Yes' : sd === false ? 'No' : '';
+  x.documents = _mxMap(T('DocumentsAvailable'), M.docs, true).join(', ');
+  // 11. Homes.
+  x.levels = _mxMap(T('Levels'), M.levels, true).join(', ');
+  x.primaryBed = _mxMap(T('RoomMasterBedroomLevel'), M.bed, false).join(', ');
+  var bm = _mxNum(r.CAR_BedroomMain);
+  x.bedsMain = bm > 0 ? String(Math.round(bm)) : '';
+  var byn = _mxYN(r.BasementYN), bt = T('Basement');
+  var bs = _mxMap(bt, M.bsmt, false).sort(function(a, b){ return _MX_BSMT_ORDER.indexOf(a) - _MX_BSMT_ORDER.indexOf(b); }).slice(0, 4);
+  var bNone = bt.length && bt.every(function(t){ var k = _mxKey(t); return k === 'crawl space' || k === 'none'; });
+  x.basement = byn === false ? 'None' : bs.length ? bs.join(', ') : byn === true ? 'Yes' : bNone ? 'None' : '';
+  x.porch = _mxMap(T('PatioAndPorchFeatures'), M.porch, true).join(', ');
+  x.propane = _mxMap(T('Gas'), M.propane, false).join(', ');
+  x.furnished = _mxMap(T('Furnished'), M.furnished, true).join(', ');
+  // 12 to 14. Listing facts.
+  var bu = _mxMap(T('CAR_ConstructionType'), M.built, true);
+  if(!bu.length) bu = _mxMap(T('StructureType'), M.structure, false);
+  var nc = _mxYN(r.NewConstructionYN) === true;
+  x.builtAs = bu.length ? bu.join(', ') + (nc ? ', new construction' : '') : nc ? 'New construction' : '';
+  var sn = _mxText(r.SubdivisionName);
+  x.subdivision = /^(none|no|not in (a )?subdivision|no subdivision)$/.test(_mxKey(sn)) ? '' : sn;
+  var terms = T('ListingTerms');
+  x.financing = _mxMap(terms, M.terms, true).join(', ');
+  // 15. Shown only when yes.
+  x.flood = (_mxYN(r.NAV27_Fld_Haz) === true || _mxYN(r.CAR_FloodPlain) === true || has(lot, /^flood plain\/bottom land$/)) ? 'Yes, per the listing' : '';
+  var sa = _mxText(r.CAR_SpecialAssessmentDescription);
+  x.assessment = (_mxYN(r.CAR_SpecialAssessmentYN) === true || _mxYN(r.NAV27_Spcl_Asmnt) === true) ? 'Yes' + (sa ? ': ' + sa : '') : '';
+  var asm = _mxKey(T('CAR_Assumable').join(','));
+  x.assumable = ((asm && !/^(no|none|false|0)$/.test(asm) && !_MX_PH.test(asm)) || has(terms, /^assumable$/)) ? 'Yes, buyer must qualify' : '';
+  // 16. Directions, withheld whole when they mention a code or a lock.
+  var dir = _mxText(r.Directions);
+  x.directions = _MX_DIR_SECURE.test(dir) ? '' : dir;
+  return x;
+}
+// [key, label, value, flagged] rows of one group, in display order:
+// 'restr' (Restrictions on record), 'site' (Site and access), 'home' (the
+// Features rows that lead for homes), 'facts' (listing facts), 'flags'
+// (yes-only). Screen and paper use the same rows.
+function _mlsExtraRows(l, group){
+  var x = l && l.mlsExtra, land = !!l && l.type === 'Land', rows = [];
+  if(!x) return rows;
+  var add = function(k, label, v, flag){ if(v) rows.push([k, label, v, !!flag]); };
+  if(group === 'restr'){
+    add('restr', 'Restrictions on record', x.restr.join(', '));
+    add('minSqft', 'Minimum home size', x.minSqft);
+  } else if(group === 'site'){
+    add('roadSurface', 'Road surface', x.roadSurface);
+    add('roadUpkeep', 'Road upkeep', x.roadUpkeep);
+    add('roadFrontage', 'Road frontage', x.roadFrontage);
+    add('elevation', 'Elevation', x.elevation);
+    add('terrain', 'Terrain', x.terrain);
+    add('internet', 'Internet', x.internet);
+    add('utilities', 'Utilities', x.utilities);
+    if(land) add('possibleUse', 'Possible use', x.possibleUse);
+    add('subdivide', 'Can subdivide', x.subdivide);
+    if(land) add('documents', 'Documents on file', x.documents);
+  } else if(group === 'home'){
+    if(land) return rows;
+    add('levels', 'Stories', x.levels);
+    if(x.primaryBed) add('primaryBed', 'Primary bedroom', x.primaryBed);
+    else add('bedsMain', 'Bedrooms on main level', x.bedsMain);
+    add('basement', 'Basement', x.basement);
+    add('porch', 'Porch and deck', x.porch);
+    add('propane', 'Propane', x.propane);
+    add('furnished', 'Furnished', x.furnished);
+  } else if(group === 'facts'){
+    add('builtAs', 'Built as', x.builtAs);
+    add('subdivision', 'Subdivision', x.subdivision);
+    add('financing', 'Financing', x.financing);
+  } else if(group === 'flags'){
+    add('flood', 'Flood zone', x.flood, true);
+    add('assessment', 'Special assessment', x.assessment, true);
+    add('assumable', 'Assumable loan', x.assumable, true);
+  }
+  return rows;
+}
+// listing_more_facts for one listing, beside _lvHoaFetch (after the first
+// frame), cached per key. A print started first waits on l._extraWait. If
+// the function is missing (PGRST202 / 404: the migration has not run) or the
+// call fails, l.mlsExtra stays null and the listing page and sheet show
+// exactly what they showed before; a missing function is not called again
+// this visit. No retries, nothing logged.
+var _lvExtraOff = false;
+function _lvNeedsExtra(l){
+  return !!(l && l.listingKey && !_lvExtraOff && typeof _sb !== 'undefined' && _sb && !l.mlsExtra && !l._extraChecked);
+}
+// Fades a list in when data lands, unless a fade is already running on it
+// (the HOA select and this call land close together).
+function _lvFadeIn(el){
+  if(!el || !window.Motion) return;
+  if(el.getAnimations && el.getAnimations().some(function(a){ return a.playState === 'running'; })) return;
+  Motion.swap(null, el);
+}
+function _lvExtraFetch(l, seq){
+  var key = l.listingKey, done;
+  var wait = l._extraWait = new Promise(function(res){ done = res; });
+  var finish = function(raw, ok){
+    if(ok){ _lv.extraCache[key] = raw || {}; l.mlsExtra = _mlsExtra(raw); }
+    l._extraChecked = true;
+    if(l._extraWait === wait) l._extraWait = null;
+    done();
+    if(seq !== _lv.seq) return;
+    var waited = _lv.extraWait;
+    _lv.extraWait = false;
+    if(!waited && !ok) return;
+    _lvDetails(l);
+    _lvDirections(l);
+    if(waited) _lvFadeIn(_lvEl('propFeatures'));
+  };
+  try {
+    _sb.rpc('listing_more_facts', {p_listing_key: key}).then(function(r){
+      var err = !r || !!r.error;
+      if(err && r && ((r.error && r.error.code === 'PGRST202') || r.status === 404)) _lvExtraOff = true;
+      finish(err ? null : r.data, !err);
+    }, function(){ finish(null, false); });
+  } catch(e){ finish(null, false); }
+}
+// Location: the listing's directions, only when the MLS gave them (the RPC
+// leaves them out when the seller hides the address or they hold a code).
+function _lvDirections(l){
+  var w = _lvEl('lvDirections'), t = _lvEl('lvDirectionsText');
+  if(!w || !t) return;
+  var d = (l && l.mlsExtra && l.mlsExtra.directions) || '';
+  t.textContent = d;
+  w.hidden = !d;
+}
+function _lvHoaFetch(l, seq){
+  var key = l.listingKey, done;
+  // A print started before the row lands waits on this (_printPropertySheet).
+  var wait = l._rowWait = new Promise(function(res){ done = res; });
+  var finish = function(row, ok){
+    if(ok) _lv.hoaCache[key] = row;
+    if(_lvNeedsHoa(l)) _lvHoaApply(l, row);
+    if(ok) _lvMoreApply(l, row); else l._moreChecked = true; // failed: the extra facts are left out
+    if(l._rowWait === wait) l._rowWait = null;
+    done();
+    if(seq !== _lv.seq) return;
+    var waited = _lv.hoaWait, waitedMore = _lv.moreWait;
+    _lv.hoaWait = false;
+    _lv.moreWait = false;
+    _lvFillGated(l);
+    var t = _lvEl('propTerms'), fe = _lvEl('propFeatures');
+    if(waited && t && window.Motion) Motion.swap(null, t);
+    if(waitedMore) _lvFadeIn(fe);
+  };
+  try {
+    _sb.from('mls_listings').select('restrictions,association_fee,association_fee_frequency,' + _MLS_MORE_COLS)
+      .eq('listing_key', key).eq('mlg_can_view', true).maybeSingle()
+      .then(function(r){ finish(r && r.data ? r.data : null, !!r && !r.error); }, function(){ finish(null, false); });
+  } catch(e){ finish(null, false); }
+}
+// The values that wait on the HOA fetch: the three terms, their Details rows,
+// the land title and the cost numbers. Everyone sees them (no account needed).
+// Called on open, when the HOA fields land, and on sign in or out.
+function _lvFillGated(l){
+  _lvTerms(l);
+  _lvDetails(l);
+  _lvDirections(l);
+  _lvSet('propTitle', _lvLede(l, _lv.town));
+  _lvCalc(l);
+}
+function _lvTerms(l){
+  var t = _lvEl('propTerms');
+  if(!t) return;
+  var f = hoaFacts(l);
+  ['restrictions', 'hoa', 'hoaFee'].forEach(function(k){
+    var v = t.querySelector('[data-gate="' + k + '"]'), sub = t.querySelector('[data-gate-sub="' + k + '"]');
+    if(!v) return;
+    if(_lv.hoaWait) v.innerHTML = '<span class="skeleton" aria-hidden="true"></span>';
+    else v.textContent = f[k].value;
+    if(sub) sub.textContent = _lv.hoaWait ? '' : (f[k].sub || '');
+  });
+  t.setAttribute('aria-busy', _lv.hoaWait ? 'true' : 'false');
+}
+function _lvDetails(l){
+  var el = _lvEl('propFeatures');
+  if(!el) return;
+  var f = hoaFacts(l), land = l.type === 'Land', ac = parseFloat(l.lot), d = _lvDays(l), rows = [];
+  var row = function(label, val, gate){
+    var miss = val == null || val === '';
+    var v = (gate && _lv.hoaWait) ? '<span class="skeleton" aria-hidden="true"></span>' : _lvEsc(miss ? 'Not stated' : val);
+    rows.push('<div class="kv"' + (gate ? ' data-gate="' + gate + '"' : '') + '><span>' + label + '</span><span class="prop-feat-val' + (miss ? ' is-missing' : '') + '">' + v + '</span></div>');
+  };
+  // MLS facts from the listing's own row (_lvMoreApply, same select as the
+  // HOA fields): a row only when the MLS has a value, never "Not stated".
+  // While the row loads, County and four feature rows hold skeletons.
+  var mw = _lv.moreWait && !l.mlsMore, mx = _mlsFacts(l);
+  var sk = '<span class="skeleton" aria-hidden="true"></span>';
+  var opt = function(label, val, holds, out){
+    if(mw ? !holds : !val) return;
+    (out || rows).push('<div class="kv"' + (mw ? ' data-gate="more"' : '') + '><span>' + label + '</span><span class="prop-feat-val">' + (mw ? sk : _lvEsc(val)) + '</span></div>');
+  };
+  // The extra MLS facts (l.mlsExtra, _lvExtraFetch) the same way: a row only
+  // when the MLS gave a value, and a subheading only over rows. While that
+  // call is out, the three rows most listings have (Short-term rentals, Road
+  // surface, Road upkeep) hold skeletons; they go if the answer is empty.
+  // html: a value already escaped (Restrictions on record and its note).
+  var xw = _lv.extraWait && !l.mlsExtra, xo = {};
+  var ex = function(label, val, holds, out, flag, html){
+    if(xw ? !holds : !val) return;
+    (out || rows).push('<div class="kv' + (flag ? ' is-flag' : '') + '"' + (xw ? ' data-gate="extra"' : '') + '><span>' + label + '</span><span class="prop-feat-val">' + (xw ? sk : html ? val : _lvEsc(val)) + '</span></div>');
+  };
+  var xrows = function(group, out){ _mlsExtraRows(l, group).forEach(function(r){ xo[r[0]] = r[2]; if(out) ex(r[1], r[2], false, out, r[3]); }); };
+  xrows('facts');
+  var xx = l.mlsExtra;
+  if(!land){
+    row('Living area', _hasSqftData(l) ? _formatSqft(l) + ' sq ft' + (!(l.sqft > 0) && l.sqftRange ? ' (range)' : '') : '');
+    row('Bedrooms', l.beds ? String(l.beds) : '');
+    row('Bathrooms', l.baths ? String(l.baths) : '');
+    opt('Half baths', mx.halfBaths);
+    row('Year built', l.yearBuilt ? String(l.yearBuilt) : '');
+    if(!(xx && xx.levels)) opt('Stories', mx.stories); // the MLS's Levels (Features) says it in words
+    opt('Garage', mx.garage);
+  }
+  row('Lot size', ac > 0 ? _lvAcres(ac) + (ac === 1 ? ' acre' : ' acres') : '');
+  if(land) row('Price per acre', ac > 0 && l.price ? _lvMoney(l.price / ac) : '');
+  row('Property type', l.type || '');
+  ex('Built as', xo.builtAs);
+  ex('Subdivision', xo.subdivision);
+  opt('County', mx.county, true);
+  // Same label as the print sheet.
+  row('Days on market', d == null ? '' : d === 0 ? 'Listed today' : String(d));
+  opt('Total days on market', mx.cdom);
+  opt('Original price', mx.origPrice);
+  row('Restrictions', f.restrictions.value + (f.restrictions.sub ? ' (' + f.restrictions.sub.toLowerCase() + ')' : ''), 'restrictions');
+  ex('Short-term rentals', xx ? xx.str : '', true);
+  // Restrictions on record: the plain-word list, the listing agent's own
+  // note as a quiet second line, then the minimum home size.
+  if(xx && (xx.restr.length || xx.restrNote)){
+    var rl = _lvEsc(xx.restr.join(', ')), rn = _lvEsc(xx.restrNote);
+    ex('Restrictions on record', rl ? rl + (rn ? '<span class="lv-kv-note">' + rn + '</span>' : '') : rn, false, null, false, true);
+  }
+  ex('Minimum home size', xx ? xx.minSqft : '');
+  row('HOA fee', f.hoaFee.value + (f.hoaFee.sub && f.hoaFee.sub !== 'Ask Cory' ? ' (' + f.hoaFee.sub + ')' : ''), 'hoaFee');
+  opt('HOA name', mx.hoaName);
+  xrows('flags', rows);
+  opt('Annual taxes', mx.taxes);
+  ex('Financing', xo.financing);
+  opt('Zoning', mx.zoning);
+  // Site and access (roads, elevation, terrain, internet, utilities, land use).
+  var site = [];
+  if(xw){ ex('Road surface', '', true, site); ex('Road upkeep', '', true, site); }
+  else xrows('site', site);
+  // Features: the home's own rows (stories, primary bedroom, basement...)
+  // first, then the MLS feature columns.
+  var feats = [];
+  if(!xw) xrows('home', feats);
+  if(mw){ if(!land) ['Heating', 'Cooling', 'Water', 'Sewer'].forEach(function(lab){ opt(lab, '', true, feats); }); }
+  else _mlsFeatures(l).forEach(function(r){ opt(r[1], r[2], false, feats); });
+  var sub = function(title, list){ return list.length ? '<p class="lv-sub lv-kv-sub">' + title + '</p>' + list.join('') : ''; };
+  // Land reads site first; a home reads its features first.
+  el.innerHTML = rows.join('') + (land ? sub('Site and access', site) + sub('Features', feats) : sub('Features', feats) + sub('Site and access', site));
+}
+// One plain sentence. Land says unrestricted only when the MLS says so.
+function _lvLede(l, town){
+  var where = town ? ' in ' + town : '';
+  if(l.type === 'Land'){
+    var ac = parseFloat(l.lot);
+    var s = (ac > 0 ? _lvAcres(ac) + (ac === 1 ? ' acre of land' : ' acres of land') : 'Land') + where + '.';
+    if(l.restrictions === 'unrestricted') s += ' The MLS lists it as unrestricted. Verify with the deed.';
+    return s;
+  }
+  var kind = !l.type || /single family/i.test(l.type) ? 'home' : String(l.type).toLowerCase();
+  var s2 = (l.beds ? l.beds + ' bedroom ' : '') + kind + where + (l.yearBuilt ? ', built in ' + l.yearBuilt : '') + '.';
+  return s2.charAt(0).toUpperCase() + s2.slice(1);
+}
+function _lvDesc(l){
+  var d1 = _lvEl('propDesc1'), d2 = _lvEl('propDesc2');
+  if(!d1 || !d2) return;
+  var desc = String(l.description || '').replace(/\s+/g, ' ').trim();
+  d1.classList.toggle('is-missing', !desc);
+  if(!desc){ d1.textContent = 'The MLS entry has no description.'; d2.textContent = ''; return; }
+  // Long remarks read better as two paragraphs, split at a sentence near the middle.
+  var cut = desc.length > 320 ? desc.indexOf('. ', Math.floor(desc.length / 2)) : -1;
+  if(cut > -1 && cut < desc.length - 20){ d1.textContent = desc.slice(0, cut + 1); d2.textContent = desc.slice(cut + 2); }
+  else { d1.textContent = desc; d2.textContent = ''; }
+}
+// Sample payment, shown to everyone. HOA dues join once the HOA fields land.
+function _lvCalc(l){
+  var price = Number(l.price) || 0, down = Math.round(price * _lv.down), loan = price - down;
+  var r = 0.0675 / 12, n = _lv.term * 12;
+  var pi = loan > 0 ? loan * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1) : 0;
+  var hoa = !_lv.hoaWait ? (hoaFacts(l).hoaMonthly || 0) : 0;
+  var total = Math.round(pi) + Math.round(hoa), pct = Math.round(_lv.down * 100);
+  _lvSet('calcMonthly', _lvMoney(total));
+  _lvSet('calcPI', _lvMoney(pi));
+  var hr = _lvEl('calcHoaRow');
+  if(hr) hr.hidden = !hoa;
+  _lvSet('calcHoa', _lvMoney(hoa));
+  _lvSet('calcPrice', _lvMoney(price));
+  _lvSet('calcDown', _lvMoney(down) + ' (' + pct + '%)');
+  _lvSet('calcLoan', _lvMoney(loan));
+  _lvSet('calcBasis', pct + '% down, ' + _lv.term + ' year loan, sample rate 6.75%' + (hoa ? ', HOA dues included' : '') + '.');
+  var est = _lvEl('lvAsideEst');
+  if(!est) return;
+  est.textContent = 'Est. ' + _lvMoney(total) + '/mo';
+}
+// Signed out: the Ask card that sends questions to the chat (signed in, the
+// question card #propAskCory shows instead).
+function _lvGuest(){
+  var ask = _lvEl('lvAskGuest');
+  if(ask) ask.hidden = _acctLoggedIn;
+}
+
+function _lvAdminRaw(listing, seq) {
   try{
   var o = document.getElementById('propOverlay');
-  if (!o) {console.error('propOverlay not found');return;}
-
-  // Ensure swipe is wired up (needed for dynamically injected overlays on town pages)
-  var _hz = document.getElementById('propHeroZone');
-  if(_hz && !_hz._swipeInit){ addSwipe(_hz, function(){ propImgNav(1); }, function(){ propImgNav(-1); }); _hz._swipeInit = true; }
-  var _lb = document.getElementById('propLightbox');
-  if(_lb && !_lb._swipeInit){ addSwipe(_lb, function(){ lbNav(1); }, function(){ lbNav(-1); }); _lb._swipeInit = true; }
-
-  // Show/hide demo indicators based on whether listing has DEMO mlsId
-  var _isDemo = listing.mlsId && listing.mlsId.toString().indexOf('DEMO') === 0;
-  var _demoBanner = document.getElementById('propDemoBanner');
-  if(_demoBanner) _demoBanner.style.display = _isDemo ? '' : 'none';
-  var _demoNotice = document.getElementById('propDemoNotice');
-  if(_demoNotice) _demoNotice.style.display = _isDemo ? '' : 'none';
-
-  // Images — show primary photo immediately, then load full gallery from DB
-  var imgs;
-  if(listing.photos && listing.photos.length > 0) {
-    imgs = listing.photos;
-  } else if(listing.photo) {
-    imgs = [listing.photo];
-  } else {
-    imgs = [];
-  }
-  var mainImg = imgs.length > 0 ? imgs[0] : '';
-  if (mainImg) {
-    _setPropHeroImage(mainImg);
-  } else {
-    // No photo available — show "Photos Coming Soon" on hero
-    var heroEl = document.getElementById('propHeroImg');
-    if (heroEl) {
-      heroEl.style.backgroundImage = 'none';
-      heroEl.style.backgroundColor = 'var(--surface)';
-      heroEl.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-muted);gap:0.5rem"><svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span style="font-size:0.85rem;letter-spacing:0.1em;text-transform:uppercase">Photos Coming Soon</span></div>';
-    }
-  }
-  var seoAlt = (listing.beds ? listing.beds + ' bedroom home for sale in ' : 'Property for sale in ') + (townName || 'Western NC') + ', NC';
-  var seoImg = document.getElementById('propHeroSeo');
-  if (seoImg) { seoImg.src = mainImg || ''; seoImg.alt = seoAlt; }
-
-  // Image gallery state
-  window._propImgs = imgs;
-  window._propImgIdx = 0;
-
-  // Mobile photo counter (thumbnails are hidden on small screens)
-  var _counterEl = document.getElementById('propHeroCounter');
-  if(_counterEl) {
-    _counterEl.classList.remove('loaded');
-    if(imgs.length > 1) {
-      _setPhotoCounter(_counterEl, '1/' + imgs.length);
-    } else if(MLS_GRID.enabled && listing.listingKey) {
-      _setPhotoCounter(_counterEl, '\u2022\u2022\u2022');
-    } else {
-      _counterEl.innerHTML = '';
-    }
-  }
-
-  // Thumbnails — render what we have now
-  function _renderThumbs(imgArr) {
-    var thumbsEl = document.getElementById('propThumbs');
-    thumbsEl.innerHTML = '';
-    imgArr.forEach(function(src, i) {
-      var d = document.createElement('div');
-      d.className = 'prop-thumb' + (i === 0 ? ' active' : '');
-      d.innerHTML = '<img src="' + src + '" alt="Photo ' + (i+1) + '"><span class="prop-img-count">' + (i+1) + ' / ' + imgArr.length + '</span>';
-      d.onclick = function(e) {
-        e.stopPropagation();
-        propGoTo(i);
-        openLightbox(i);
-      };
-      thumbsEl.appendChild(d);
-    });
-  }
-  _renderThumbs(imgs);
-
-  // Load full photo gallery from Supabase (on-demand)
-  if(MLS_GRID.enabled && listing.listingKey && typeof MLS_GRID.loadPhotos === 'function') {
-    MLS_GRID.loadPhotos(listing.listingKey).then(function(allPhotos) {
-      if(allPhotos && allPhotos.length > 1) {
-        window._propImgs = allPhotos;
-        window._propImgIdx = 0;
-        _setPropHeroImage(allPhotos[0]);
-        var _seo = document.getElementById('propHeroSeo');
-        if (_seo) _seo.src = allPhotos[0];
-        _renderThumbs(allPhotos);
-        // Update mobile photo counter with pulse animation
-        var _ctr = document.getElementById('propHeroCounter');
-        if(_ctr) {
-          _setPhotoCounter(_ctr, '1/' + allPhotos.length);
-          _ctr.classList.add('loaded');
-        }
-        // Flash nav arrows briefly on mobile to show they exist
-        var _navs = document.querySelectorAll('#propHeroZone .prop-nav');
-        _navs.forEach(function(n){ n.style.opacity='1'; });
-        setTimeout(function(){ _navs.forEach(function(n){ n.style.opacity=''; }); }, 1200);
-        // Update the listing's cached photos for future opens
-        listing.photos = allPhotos;
-      } else {
-        // No extra photos found
-        var _ctr2 = document.getElementById('propHeroCounter');
-        if(_ctr2) _ctr2.innerHTML = '';
-      }
-    });
-  }
-
-  // Status
-  var statusEl = document.getElementById('propStatus');
-  statusEl.textContent = listing.status || 'Active Listing';
-  statusEl.className = 'prop-hero-status ' + (listing.status === 'Under Contract' ? 'pending-status' : 'active-status');
-
-  // Price, address, city
-  document.getElementById('propPrice').textContent = '$' + listing.price.toLocaleString();
-  document.getElementById('propAddr').textContent = listing.address;
-  document.getElementById('propCity').textContent = townName + ', North Carolina';
-
-  // Admin: show MLS number(s) as copy-to-clipboard chips, hide scroll hint
-  var _adminMlsEl = document.getElementById('propAdminMls');
-  var _scrollHintEl = document.getElementById('propScrollHint');
-  if(_isAdmin) {
-    var _copyIcon = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
-    var _mlsChips = [];
-    if(listing.mlsSources && listing.mlsSources.length) {
-      // Sort CSAR first so it's always on top when dual-listed
-      var _sortedSources = listing.mlsSources.slice().sort(function(a, b) {
-        var aIsCsar = (a.system || '').indexOf('CSAR') > -1 ? 0 : 1;
-        var bIsCsar = (b.system || '').indexOf('CSAR') > -1 ? 0 : 1;
-        return aIsCsar - bIsCsar;
-      });
-      _sortedSources.forEach(function(s) {
-        if(s.mlsId) _mlsChips.push({label: (s.system || 'MLS') + ' # ' + s.mlsId, value: s.mlsId.replace(/[^0-9]/g, '')});
-      });
-    } else if(listing.mlsId) {
-      _mlsChips.push({label: 'MLS# ' + listing.mlsId, value: listing.mlsId.replace(/[^0-9]/g, '')});
-    }
-    if(_adminMlsEl) {
-      _adminMlsEl.innerHTML = '';
-      _mlsChips.forEach(function(chip) {
-        var el = document.createElement('button');
-        el.className = 'prop-admin-mls-chip';
-        el.innerHTML = _copyIcon + chip.label;
-        el.onclick = function() {
-          navigator.clipboard.writeText(chip.value).then(function() {
-            el.classList.add('copied');
-            el.innerHTML = _copyIcon + 'Copied!';
-            setTimeout(function() { el.classList.remove('copied'); el.innerHTML = _copyIcon + chip.label; }, 1200);
-          });
-        };
-        _adminMlsEl.appendChild(el);
-      });
-      _adminMlsEl.style.display = _mlsChips.length ? '' : 'none';
-    }
-    if(_scrollHintEl) _scrollHintEl.style.display = 'none';
-  } else {
-    if(_adminMlsEl) _adminMlsEl.style.display = 'none';
-    if(_scrollHintEl) _scrollHintEl.style.display = '';
-  }
-
-  // Listing broker attribution (IDX compliance)
-  // IDX disclaimer attributes the single data source (per MLS Grid advice),
-  // but the broker line shows ALL MLS numbers so Cory can reference either
-  // system for docs, scheduling, etc.
-  var brokerEl = document.getElementById('propListingBroker');
-  if(brokerEl) {
-    var parts = [];
-    if(listing.listAgent) parts.push('Listed by ' + listing.listAgent);
-    if(listing.listOffice) parts.push(listing.listOffice);
-    if(listing.attributionContact) parts.push(listing.attributionContact);
-    var brokerText = parts.join(' \u2022 ');
-    // Show winning MLS with system name
-    var mlsNums = _formatMlsNums(listing);
-    if(mlsNums) brokerText += ' | ' + mlsNums;
-    // Add "Also listed in" for secondary sources (Zillow-style)
-    if(listing.mlsSources && listing.mlsSources.length > 1) {
-      var alsoIn = listing.mlsSources.slice(1).map(function(s) {
-        return s.system + ' (MLS# ' + s.mlsId + ')';
-      }).join(', ');
-      brokerText += '\nAlso listed in ' + alsoIn;
-    }
-    brokerEl.innerHTML = (brokerText || '').replace(/\n/g, '<br>');
-    brokerEl.style.display = brokerText ? '' : 'none';
-  }
-
-  // IDX source attribution — show ONLY the primary data source + source-appropriate disclaimer
-  // MLS Grid best practice: attribute the specific source whose data is displayed,
-  // so data discrepancies (e.g. agent forgot to update status in one MLS) are traceable.
-  // CSAR data comes via Navica — MLS Grid timestamp language only applies to Canopy MLS data.
-  var idxSrcEl = document.getElementById('propIdxSource');
-  if(idxSrcEl) {
-    var primarySys = listing.originatingSystem || '';
-    var primaryLabel = MLS_GRID._mlsLabel(primarySys);
-    var disclaimerText;
-    if(primaryLabel === 'CSAR') {
-      // CSAR data comes from Navica, not MLS Grid — use CSAR-specific disclaimer
-      disclaimerText = 'Listing courtesy of Carolina Smokies Association of Realtors. All data is obtained from various sources and may not have been verified by broker or MLS. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.';
-    } else {
-      // Canopy MLS data comes via MLS Grid — include Rule 24 required timestamp
-      var _gridTs = document.getElementById('idxGridTimestamp');
-      var _gridTsText = (_gridTs && _gridTs.textContent !== 'the last data refresh') ? _gridTs.textContent : new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}) + ' at ' + new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
-      disclaimerText = 'Listing courtesy of Canopy MLS as distributed by MLS GRID. Based on information submitted to the MLS GRID as of ' + _gridTsText + '. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.';
-    }
-    idxSrcEl.textContent = disclaimerText;
-  }
-
-  // Stats ribbon
-  var statsEl = document.getElementById('propStats');
-  if (listing.type === 'Land') {
-    statsEl.innerHTML =
-      '<div class="prop-stat"><div class="prop-stat-val">' + listing.lot + '</div><div class="prop-stat-label">Total Acreage</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + (RESTRICT_SHORT[listing.restrictions]||'Not Stated') + '</div><div class="prop-stat-label">Restrictions (verify)</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + (parseFloat(listing.lot) > 0 ? '$' + Math.round(listing.price/parseFloat(listing.lot)).toLocaleString() : '—') + '</div><div class="prop-stat-label">Price Per Acre</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + (listing.daysOnMarket || listing.days || '—') + '</div><div class="prop-stat-label">Days on Market</div></div>';
-  } else {
-    var _hasSqft = (listing.sqft && listing.sqft > 0) || listing.sqftRange;
-    var _sqftStat = _hasSqft
-      ? '<div class="prop-stat"><div class="prop-stat-val">' + _formatSqft(listing) + '</div><div class="prop-stat-label">Square Feet' + ((!listing.sqft || listing.sqft === 0) && listing.sqftRange ? ' (range)' : '') + '</div></div>'
-      : '<div class="prop-stat"><div class="prop-stat-val">' + (listing.daysOnMarket || listing.days || '—') + '</div><div class="prop-stat-label">Days on Market</div></div>';
-    statsEl.innerHTML =
-      '<div class="prop-stat"><div class="prop-stat-val">' + listing.beds + '</div><div class="prop-stat-label">Bedrooms</div></div>' +
-      '<div class="prop-stat"><div class="prop-stat-val">' + listing.baths + '</div><div class="prop-stat-label">Bathrooms</div></div>' +
-      _sqftStat +
-      '<div class="prop-stat"><div class="prop-stat-val">' + listing.lot + '</div><div class="prop-stat-label">Lot Size</div></div>';
-  }
-
-  // Title
-  var titleEl = document.getElementById('propTitle');
-  if (listing.type === 'Land') {
-    titleEl.innerHTML = listing.lot + ' of <em>' + (listing.restrictions === 'unrestricted' ? 'Unrestricted ' : '') + 'Mountain Land</em>';
-  } else {
-    titleEl.innerHTML = 'A ' + listing.beds + '-Bedroom <em>' + listing.type + '</em> in ' + townName;
-  }
-
-  // Descriptions — use API description if available, fallback to stock
-  var descs = PROP_DESCRIPTIONS[listing.type] || PROP_DESCRIPTIONS['Single Family'];
-  if(listing.description && listing.description.length > 20) {
-    // Split long API description into two paragraphs
-    var desc = listing.description;
-    var mid = Math.floor(desc.length / 2);
-    var splitPt = desc.indexOf('. ', mid);
-    if(splitPt > -1 && splitPt < desc.length - 20) {
-      document.getElementById('propDesc1').textContent = desc.substring(0, splitPt+1);
-      document.getElementById('propDesc2').textContent = desc.substring(splitPt+2);
-    } else {
-      document.getElementById('propDesc1').textContent = desc;
-      document.getElementById('propDesc2').textContent = '';
-    }
-  } else {
-    document.getElementById('propDesc1').textContent = descs[0];
-    document.getElementById('propDesc2').textContent = descs[1];
-  }
-
-  // Features grid
-  var featEl = document.getElementById('propFeatures');
-  var feats = [];
-  if (listing.type !== 'Land') {
-    if(_hasSqftData(listing)) {
-      var _sqftDisplay = _formatSqft(listing) + ' ' + _sqftLabel(listing);
-      feats.push({icon:'<path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/>',val:_sqftDisplay,label:'Living Area'});
-    }
-    feats.push({icon:'<path d="M2 4v16h20V4H2zm0 8h20"/><path d="M6 8v0"/>',val:listing.beds+' Beds / '+listing.baths+' Baths',label:'Bedrooms & Bathrooms'});
-    feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Lot Size'});
-    if(listing.yearBuilt){feats.push({icon:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',val:listing.yearBuilt.toString(),label:'Year Built'});}
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
-    var _dom = listing.daysOnMarket||listing.days||'—';
-    feats.push({icon:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',val:_dom+(_dom===1?' day':' days'),label:'Days on Market'});
-  } else {
-    feats.push({icon:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>',val:listing.lot,label:'Total Acreage'});
-    feats.push({icon:'<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',val:RESTRICT_LABELS[listing.restrictions]||RESTRICT_LABELS.unknown,label:'Restrictions'});
-    feats.push({icon:'<path d="M12 22s-8-4.5-8-11.8A8 8 0 0112 2a8 8 0 018 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/>',val:townName+', NC',label:'Location'});
-    feats.push({icon:'<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',val:'Available at Road',label:'Power'});
-    feats.push({icon:'<path d="M12 2v20M2 12h20"/>',val:'Approved',label:'Septic / Perc Test'});
-    feats.push({icon:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',val:(parseFloat(listing.lot) > 0 ? '$'+Math.round(listing.price/parseFloat(listing.lot)).toLocaleString()+'/ac' : '—'),label:'Price Per Acre'});
-  }
-  featEl.innerHTML = feats.map(function(f){return '<div class="prop-feat"><svg viewBox="0 0 24 24">'+f.icon+'</svg><div class="prop-feat-info"><div class="prop-feat-val">'+f.val+'</div><div class="prop-feat-label">'+f.label+'</div></div></div>'}).join('');
-
-  // Highlights
-  var hlEl = document.getElementById('propHighlights');
-  var hls = listing.type === 'Land' ? [
-    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',
-     // Not behind the account gate, so it reveals no more than the title does.
-     title:(listing.restrictions === 'unrestricted' ? 'Unrestricted per MLS' : 'Check Restrictions'),
-     desc:(listing.restrictions === 'unrestricted' ? 'Confirm with the deed before you buy' : 'Review the deed and any covenants before you buy')},
-    {icon:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/>',title:'Mountain Views',desc:'Long-range layered ridgelines'},
-    {icon:'<path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/>',title:'Creek / Water',desc:'Seasonal creek on property'}
-  ] : [
-    {icon:'<path d="M18 8A6 6 0 006 8c0 7-8 13-8 13h20S18 15 18 8z"/><path d="M13.73 21a2 2 0 01-3.46 0"/>',title:'Move-In Ready',desc:'Updated and well maintained'},
-    {icon:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/>',title:'Mountain Views',desc:'Panoramic ridge views from deck'},
-    {icon:'<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>',title:'Great Location',desc:'Minutes from downtown '+townName}
-  ];
-  hlEl.innerHTML = hls.map(function(h){return '<div class="prop-highlight"><svg viewBox="0 0 24 24">'+h.icon+'</svg><div class="prop-highlight-title">'+h.title+'</div><div class="prop-highlight-desc">'+h.desc+'</div></div>'}).join('');
-
-  // Property map — MapLibre GL
-  var mapContainer = document.getElementById('propMapContainer');
-  if(mapContainer && typeof maplibregl !== 'undefined') {
-    // Destroy previous map instance if any
-    if(window._propMap) { try { window._propMap.remove(); } catch(e){} window._propMap = null; }
-    mapContainer.innerHTML = '';
-    var mapLat = listing.lat || (TOWN_COORDS[townName] ? TOWN_COORDS[townName].lat : 35.38);
-    var mapLng = listing.lng || (TOWN_COORDS[townName] ? TOWN_COORDS[townName].lng : -83.18);
-    var zoom = (listing.lat && listing.lng) ? 15 : 12;
-    window._propMap = new maplibregl.Map({
-      container: mapContainer,
-      style: _srMapStyle(),
-      center: [mapLng, mapLat],
-      zoom: zoom,
-      interactive: true,
-      scrollZoom: false,
-      dragRotate: false,
-      pitchWithRotate: false,
-      attributionControl: true
-    });
-    new maplibregl.Marker({color:'#C4B08C'}).setLngLat([mapLng, mapLat]).addTo(window._propMap);
-    // Resize map after overlay animation completes
-    setTimeout(function(){ if(window._propMap) window._propMap.resize(); }, 400);
-  }
-
-  // Mortgage calc
-  var price = listing.price;
-  var down = Math.round(price * 0.2);
-  var loan = price - down;
-  var rate = 0.0675 / 12;
-  var n = 360;
-  var monthly = Math.round(loan * (rate * Math.pow(1+rate,n)) / (Math.pow(1+rate,n)-1));
-  document.getElementById('calcPrice').textContent = '$' + price.toLocaleString();
-  document.getElementById('calcDown').textContent = '$' + down.toLocaleString();
-  document.getElementById('calcLoan').textContent = '$' + loan.toLocaleString();
-  document.getElementById('calcMonthly').textContent = '$' + monthly.toLocaleString();
-
-  // Admin BBO notes — reset then fetch
+  // The admin panel is cleared for every home, then filled for admins.
   var adminNotesEl = document.getElementById('propAdminNotes');
   if(adminNotesEl) {
-    adminNotesEl.style.display = 'none';
-    document.getElementById('propPrivateRemarks').innerHTML = '';
-    document.getElementById('propShowingInstructions').innerHTML = '';
-    document.getElementById('propDirections').innerHTML = '';
-    document.getElementById('propBuyerAgent').innerHTML = '';
-    document.getElementById('propListAgentContact').innerHTML = '';
-  }
-
-  // Guest preview banner — show for views 1-3 when not logged in
-  var existingBanner = document.getElementById('guestPreviewBanner');
-  if(existingBanner) existingBanner.remove();
-  if(!_acctLoggedIn && _guestViewCount <= 3){
-    var remaining = 3 - _guestViewCount;
-    var bannerHTML = '<div class="guest-preview-banner' + (remaining === 0 ? ' last-preview' : '') + '" id="guestPreviewBanner">';
-    if(remaining > 0){
-      bannerHTML += '<span>Free preview <strong>' + _guestViewCount + ' of 3</strong></span>';
-    } else {
-      bannerHTML += '<span><strong>Last free preview</strong></span>';
-    }
-    bannerHTML += '<button onclick="openAcctModal()">Unlock Unlimited Access &mdash; Free</button></div>';
-    var contentArea = document.getElementById('propContentArea');
-    if(contentArea) contentArea.insertAdjacentHTML('beforebegin', bannerHTML);
-  }
-
-  // Show overlay — with View Transition if supported
-  var _propHashId = listing.mlsId || listing.listingKey || (listing.address + '|' + (townName||''));
-  // SEO-friendly URL slug from address + city
-  var _propSlug = ((listing.address || '') + ' ' + (townName || listing.city || '') + ' nc')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  function _activateOverlay() {
-    o.classList.add('active');
-    o.scrollTop = 0;
-    _lockScroll();
-    _startParallax();
-    try{history.pushState({page:'property'},'','?listing=' + _propSlug)}catch(he){}
-  }
-
-  if (sourceCardEl && document.startViewTransition) {
-    var srcImg = sourceCardEl.querySelector('.f-card-img img, .sr-card-img img');
-    var heroImg = document.getElementById('propHeroImg');
-    if (srcImg && heroImg) {
-      window._vtSourceCard = sourceCardEl;
-      srcImg.style.viewTransitionName = 'card-hero';
-      var vt = document.startViewTransition(function() {
-        srcImg.style.viewTransitionName = '';
-        heroImg.style.viewTransitionName = 'card-hero';
-        _activateOverlay();
-      });
-      vt.finished.then(function() {
-        heroImg.style.viewTransitionName = '';
-      }).catch(function() {
-        heroImg.style.viewTransitionName = '';
-      });
-    } else {
-      window._vtSourceCard = null;
-      _activateOverlay();
-    }
-  } else {
-    window._vtSourceCard = null;
-    _activateOverlay();
+    adminNotesEl.hidden = true;
+    var rawEl = document.getElementById('propAdminRaw');
+    if(rawEl) rawEl.innerHTML = '';
+    ['propPrivateRemarks','propShowingInstructions','propDirections','propBuyerAgent','propListAgentContact'].forEach(function(id){
+      var el = document.getElementById(id); if(el) el.innerHTML = '';
+    });
   }
 
   // Fetch full MLS data for admin (private BBO columns + raw_data). Reads the
@@ -3737,7 +4835,7 @@ function openProp(listing, townName, sourceCardEl) {
       .eq('listing_key', listing.listingKey)
       .maybeSingle()
       .then(function(resp){
-        if(!resp.data) return;
+        if(!resp.data || seq !== _lv.seq) return;
         var d = resp.data;
         var r = d.raw_data || {};
         var notesEl = document.getElementById('propAdminNotes');
@@ -3761,7 +4859,7 @@ function openProp(listing, townName, sourceCardEl) {
         function bfLink(label, text, url) {
           if(!text) return '';
           var safe = String(text).replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          return '<div class="prop-admin-field"><div class="prop-admin-field-label">' + label + '</div><div class="prop-admin-field-value"><a href="' + url + '" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;text-underline-offset:3px">' + safe + ' ↗</a></div></div>';
+          return '<div class="prop-admin-field"><div class="prop-admin-field-label">' + label + '</div><div class="prop-admin-field-value"><a href="' + url + '" target="_blank" rel="noopener">' + safe + '</a></div></div>';
         }
         // Helper: format parcel PIN with dashes (7622097767 → 7622-09-7767)
         function fmtPin(pin) {
@@ -3774,8 +4872,8 @@ function openProp(listing, townName, sourceCardEl) {
         function section(title, content, startOpen) {
           if(!content) return '';
           return '<div class="admin-section' + (startOpen ? ' open' : '') + '">' +
-            '<div class="admin-section-header" onclick="this.parentElement.classList.toggle(\'open\')">' +
-            '<span>' + title + '</span><svg viewBox="0 0 24 24" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></div>' +
+            '<button type="button" class="admin-section-header" aria-expanded="' + (startOpen ? 'true' : 'false') + '" onclick="var s=this.parentElement;s.classList.toggle(\'open\');this.setAttribute(\'aria-expanded\',s.classList.contains(\'open\'))">' +
+            '<span>' + title + '</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>' +
             '<div class="admin-section-body">' + content + '</div></div>';
         }
 
@@ -3985,97 +5083,133 @@ function openProp(listing, townName, sourceCardEl) {
         html += section('MLS Details', s12, false);
 
         if(html) {
-          // Clear legacy individual field containers
-          ['propPrivateRemarks','propShowingInstructions','propDirections','propBuyerAgent','propListAgentContact'].forEach(function(id){
-            var el = document.getElementById(id); if(el) el.innerHTML = '';
-          });
-          notesEl.querySelector('.prop-section-label').insertAdjacentHTML('afterend', html);
-          notesEl.style.display = '';
+          var rawBox = document.getElementById('propAdminRaw');
+          if(rawBox) rawBox.innerHTML = html;
+          else notesEl.querySelector('.prop-section-label').insertAdjacentHTML('afterend', html);
+          notesEl.hidden = false;
         }
       }).catch(function(e){ console.error('[BBO] fetch error:', e); });
   }
 
-  }catch(err){console.error('openProp error:',err)}
+  }catch(err){console.error('listing admin panel error:',err)}
 }
 
+// Close the listing. fromPopstate: Back already removed its history entry.
+// A card open flies back into the card while the hero still shows the card's
+// photo in place (Motion.collapseCard); otherwise it drops and fades. Keyboard
+// closes (Escape, Enter on the close button) are instant.
 function closeProp(fromPopstate) {
-  showMobileCta();
-  // Clean up property map
-  if(window._propMap) { try { window._propMap.remove(); } catch(e){} window._propMap = null; }
   var o = document.getElementById('propOverlay');
-
-  function _deactivateOverlay() {
-    _stopParallax();
-    if (o) o.classList.remove('active');
+  if(!o) return;
+  if(o.getAttribute('data-state') !== 'open' || _lv.closing){ o.classList.remove('active'); return; }
+  var instant = !fromPopstate && _lvKbd();
+  var seq = ++_lv.seq;
+  _lv.closing = true;
+  if(_lv.viewer){ var v = _lv.viewer; _lv.viewer = null; try { v.close(); } catch(e){} }
+  // Opened from a town page link (?ref=): go back there. Same site only.
+  var ref = null;
+  if(!fromPopstate && _propDeepLinkRef){ ref = _lvSafeRef(_propDeepLinkRef); _propDeepLinkRef = null; }
+  var fine = _lvFine();
+  var closing = null;
+  if(!instant && !ref && window.Motion){
+    // The flight home reads the card, the hero and the scroll position, so it
+    // starts before this close writes anything else: the layout is still clean
+    // and the press frame pays for no forced style or layout pass.
+    var m = o._mx || {};
+    // The flight home needs the first photo where the card left it.
+    if(m.card && (_lv.idx !== 0 || o.scrollTop > 120)) m.card = null;
+    // Mouse and trackpad: give the page its scrollbar back first, so the card
+    // is where it will rest when the flight measures it.
+    if(fine) _lvUnlock();
+    closing = Motion.collapseCard(o);
   }
-
-  function _clearPropHash() {
-    // Clear #property/ hash or ?listing= param so refresh doesn't reopen this listing
-    var needsClear = false;
-    if (window.location.hash && window.location.hash.indexOf('#property/') === 0) needsClear = true;
-    if (window.location.search && window.location.search.indexOf('listing=') !== -1) needsClear = true;
-    if (needsClear) {
-      history.replaceState(null, '', window.location.pathname);
-    }
+  o.classList.remove('active', 'is-flying', 'is-deferred'); // is-flying: closed mid-flight
+  showMobileCta();
+  if(ref){ window.location.href = ref; return; }
+  if(!fromPopstate){
+    if(history.state && history.state.page === 'property'){ window._propJustClosed = true; try { history.back(); } catch(e){} }
+    else _lvClearUrl();
+  } else _lvClearUrl();
+  if(fine && !closing) _lvUnlock();
+  var done = function(){
+    if(seq !== _lv.seq) return; // opened again meanwhile (its build tears down)
+    _lv.closing = false;
+    // Parked: the hidden body is skipped (no style or layout while closed), in
+    // the same pass that hides the overlay, so the close's last frame stays light.
+    o.classList.add('is-parked');
+    // Observers stop now; the map goes when the page is idle (a long task).
+    _lvTeardown(true);
+    if(!fine) _lvUnlock();
+    o.scrollTop = 0;
+    var g = _lvEl('propHeroImg');
+    if(g) g.scrollLeft = 0;
+    var a = document.activeElement, ret = _lv.ret;
+    _lv.ret = null;
+    if(ret && ret.isConnected && ret.focus && (!a || a === document.body || o.contains(a))) ret.focus({preventScroll: true});
+  };
+  if(!closing){
+    o.classList.add('is-parked');
+    _lvResetMotion(o);
+    o.setAttribute('data-state', 'closed');
+    o.setAttribute('aria-hidden', 'true');
+    o.inert = true;
+    done();
+    return;
   }
-
-  function _afterClose() {
-    _clearPropHash();
-    if(_isTownPage) {
-      var searchOv = document.getElementById('searchOverlay');
-      if(!searchOv || !searchOv.classList.contains('active')){
-        _unlockScroll();
-      }
-      if (!fromPopstate && history.state && history.state.page === 'property') {
-        window._propJustClosed = true;
-        history.back();
-      }
-      return;
-    }
-    var searchOv = document.getElementById('searchOverlay');
-    if(!searchOv || !searchOv.classList.contains('active')){
-      _unlockScroll();
-    }
-    if(_propDeepLinkRef) {
-      var returnUrl = _propDeepLinkRef;
-      _propDeepLinkRef = null;
-      window.location.href = returnUrl;
-      return;
-    }
-    if (!fromPopstate && history.state && history.state.page === 'property') {
-      window._propJustClosed = true;
-      history.back();
-    } else if (!fromPopstate) {
-      _clearPropHash();
-    }
-  }
-
-  var sourceCard = window._vtSourceCard;
-  if (sourceCard && document.startViewTransition && o) {
-    var heroImg = document.getElementById('propHeroImg');
-    var srcImg = sourceCard.querySelector('.f-card-img img, .sr-card-img img');
-    if (srcImg && heroImg && document.body.contains(sourceCard)) {
-      heroImg.style.viewTransitionName = 'card-hero';
-      var vt = document.startViewTransition(function() {
-        heroImg.style.viewTransitionName = '';
-        srcImg.style.viewTransitionName = 'card-hero';
-        _deactivateOverlay();
-      });
-      vt.finished.then(function() {
-        srcImg.style.viewTransitionName = '';
-        window._vtSourceCard = null;
-        _afterClose();
-      }).catch(function() {
-        srcImg.style.viewTransitionName = '';
-        window._vtSourceCard = null;
-        _afterClose();
-      });
-      return;
-    }
-  }
-  window._vtSourceCard = null;
-  _deactivateOverlay();
-  _afterClose();
+  closing.then(done);
+}
+function _lvResetMotion(o){
+  var m = o._mx || {};
+  o.classList.remove('is-flying', 'is-deferred');
+  // Closed and parked: every motion has ended, and getAnimations() would
+  // restyle the whole overlay in the press frame just to find none.
+  var live = o.getAttribute('data-state') !== 'closed';
+  [o, m.hero, m.himg, m.content].forEach(function(el){
+    if(!el) return;
+    if(live && el.getAnimations) el.getAnimations().forEach(function(a){ a.onfinish = null; a.cancel(); });
+    el.style.transform = ''; el.style.opacity = ''; el.style.clipPath = '';
+  });
+  if(m.hero) m.hero.style.overflow = '';
+}
+// The page behind stays locked while search, Saved homes or a town article is open under it.
+function _lvUnlock(){
+  var s = document.getElementById('searchOverlay'), c = document.getElementById('compareOverlay');
+  if((s && s.classList.contains('active')) || (c && c.classList.contains('active')) || document.querySelector('.page-overlay.active')) return;
+  _unlockScroll();
+}
+function _lvSafeRef(ref){
+  try { var u = new URL(ref, window.location.href); return u.origin === window.location.origin ? u.href : null; } catch(e){ return null; }
+}
+// Drop ?listing= (or an old #property/ link) so a refresh does not reopen the home.
+function _lvClearUrl(){
+  var s = window.location.search || '', h = window.location.hash || '';
+  if(s.indexOf('listing=') === -1 && h.indexOf('#property/') !== 0) return;
+  var st = history.state && (history.state.page === 'property' || history.state.page === 'lightbox') ? null : history.state;
+  try { history.replaceState(st, '', window.location.pathname); } catch(e){}
+}
+// mapLater: after a close, the map (removing one is a long task) goes when the
+// page is idle; the observers and timers stop now.
+function _lvTeardown(mapLater){
+  // A map still waiting to go (a close a moment ago) goes now, before the next
+  // home can build one in the same container.
+  if(_lv.mapDrop) _lv.mapDrop();
+  ['io', 'stripIo', 'mapIo', 'themeMo'].forEach(function(k){ if(_lv[k]){ _lv[k].disconnect(); _lv[k] = null; } });
+  var map = _lv.map, mc = _lvEl('propMapContainer');
+  _lv.map = null; _lv.marker = null;
+  window._propMap = null;
+  clearTimeout(_lv.jumpLock); _lv.jumpLock = 0;
+  clearTimeout(_lv.stripT);
+  clearTimeout(_lv.mapT);
+  if(_lv.mapQuiet){ var ov = _lvEl('propOverlay'); if(ov) ov.removeEventListener('scroll', _lv.mapQuiet); _lv.mapQuiet = null; }
+  var drop = function(){
+    if(_lv.mapDrop !== drop) return; // already done
+    _lv.mapDrop = null;
+    if(map){ try { map.remove(); } catch(e){} }
+    if(mc) mc.innerHTML = '';
+  };
+  _lv.mapDrop = drop;
+  if(mapLater && map) _lvIdle(drop);
+  else drop();
 }
 
 function _propShareUrl() {
@@ -4097,13 +5231,9 @@ function propShare(type) {
   var price = document.getElementById('propPrice').textContent;
   var url = _propShareUrl();
   if (type === 'copy') {
-    navigator.clipboard.writeText(url).then(function(){
-      var btn = document.querySelector('.prop-share-btn[onclick*="copy"]') || event.target.closest('.prop-share-btn');
-      if(btn) btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg> Copied!';
-      // Also update info bar share button if it exists
-      var infoBtn = document.getElementById('propShareBtn');
-      if(infoBtn) { infoBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg><span>Copied!</span>'; setTimeout(function(){ infoBtn.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share</span>'; }, 2000); }
-    });
+    var copied = function(){ if(window.Motion) Motion.toast('Link copied'); };
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(copied, function(){ if(window.Motion) Motion.toast('Copy did not work. The link is ' + url); });
+    else if(window.Motion) Motion.toast('The link is ' + url);
   } else if (type === 'native') {
     // Native Web Share API (mobile)
     if(navigator.share) {
@@ -4116,191 +5246,17 @@ function propShare(type) {
   } else if (type === 'sms') {
     window.location.href = 'sms:?body=' + encodeURIComponent('Check out this property: ' + addr + ' - ' + price + '\n' + url);
   } else if (type === 'print') {
-    if(!_acctLoggedIn) { openAcctModal(); return; }
-    // Hide compare print page if present
-    var cpPage = document.getElementById('comparePrintPage');
-    if(cpPage) cpPage.className = 'compare-print-page';
-    // Populate print page
-    var heroSeo = document.getElementById('propHeroSeo');
-    document.getElementById('printThumb').src = heroSeo ? heroSeo.src : '';
-    document.getElementById('printPrice').textContent = price;
-    document.getElementById('printAddr').textContent = addr;
-    document.getElementById('printCity').textContent = document.getElementById('propCity').textContent || '';
-    document.getElementById('printDate').textContent = 'Printed: ' + new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
-    // Listing broker attribution (IDX compliance)
-    var printBrokerEl = document.getElementById('printBroker');
-    if(printBrokerEl) {
-      var brokerSrc = document.getElementById('propListingBroker');
-      printBrokerEl.textContent = brokerSrc ? brokerSrc.textContent : '';
-      printBrokerEl.style.display = printBrokerEl.textContent ? '' : 'none';
-    }
-    // Stats from the stats ribbon
-    var statsEl = document.getElementById('propStats');
-    var printStatsEl = document.getElementById('printStats');
-    if(statsEl && printStatsEl){
-      var statDivs = statsEl.querySelectorAll('.prop-stat');
-      var _statParts = [];
-      statDivs.forEach(function(s){
-        var val = s.querySelector('.prop-stat-val');
-        var label = s.querySelector('.prop-stat-label');
-        if(val && label){
-          _statParts.push('<div class="print-page-stat"><div class="print-page-stat-val">'+val.textContent+'</div><div class="print-page-stat-label">'+label.textContent+'</div></div>');
-        }
-      });
-      printStatsEl.innerHTML = _statParts.join('');
-    }
-    // Property Overview (description)
-    var d1 = document.getElementById('propDesc1');
-    var d2 = document.getElementById('propDesc2');
-    var descText = (d1 ? d1.textContent : '') + (d2 && d2.textContent ? ' ' + d2.textContent : '');
-    document.getElementById('printDesc').textContent = descText;
-
-    // Property Details (features grid)
-    var featEls = document.querySelectorAll('#propFeatures .prop-feat');
-    var printDetailsEl = document.getElementById('printDetails');
-    if(printDetailsEl){
-      var _featParts = [];
-      featEls.forEach(function(f){
-        var val = f.querySelector('.prop-feat-val');
-        var label = f.querySelector('.prop-feat-label');
-        if(val && label){
-          _featParts.push('<div class="print-detail-item"><span class="print-detail-label">'+label.textContent+'</span><span class="print-detail-val">'+val.textContent+'</span></div>');
-        }
-      });
-      printDetailsEl.innerHTML = _featParts.join('');
-    }
-
-    // Cory's Take
-    var corysTakeEl = document.getElementById('corysTake');
-    var printCT = document.getElementById('printCorysTake');
-    var printCTInsights = document.getElementById('printCorysTakeInsights');
-    if(printCT && printCTInsights && corysTakeEl && corysTakeEl.style.display !== 'none'){
-      var insightEls = corysTakeEl.querySelectorAll('.corys-take-insight');
-      if(insightEls.length > 0){
-        var _ctParts = [];
-        insightEls.forEach(function(ins){
-          var textDiv = ins.querySelector('div:last-child');
-          if(textDiv){
-            // Strip HTML spans but keep the text content
-            var text = textDiv.textContent;
-            _ctParts.push('<div class="print-ct-insight">'+text+'</div>');
-          }
-        });
-        printCTInsights.innerHTML = _ctParts.join('');
-        printCT.style.display = '';
-      } else {
-        printCT.style.display = 'none';
-      }
-    } else if(printCT) {
-      printCT.style.display = 'none';
-    }
-
-    // Neighborhood Details
-    var printND = document.getElementById('printNeighborhood');
-    var printNdGrid = document.getElementById('printNdGrid');
-    var printNdAm = document.getElementById('printNdAmenities');
-    if(printND && printNdGrid && printNdAm) {
-      var tn = (window._currentTownName||'').toLowerCase().replace(/\s*\/\s*/g,'-').replace(/\s+/g,'-');
-      var ndData = NEIGHBORHOOD_DATA[tn];
-      if(ndData) {
-        printNdGrid.innerHTML =
-          '<div class="print-nd-card"><div class="print-nd-label">Schools</div><div class="print-nd-value">' + ndData.schools.range + '/10</div><div class="print-nd-detail">' + ndData.schools.district + ' (via GreatSchools.org)</div></div>' +
-          '<div class="print-nd-card"><div class="print-nd-label">Walkability</div><div class="print-nd-value">' + ndData.walkability.score + '</div><div class="print-nd-detail">' + ndData.walkability.label + '</div></div>' +
-          '<div class="print-nd-card"><div class="print-nd-label">Commute</div><div class="print-nd-value">' + ndData.commute.avg + ' min</div><div class="print-nd-detail">To ' + ndData.commute.to + '</div></div>';
-        printNdAm.innerHTML =
-          '<span class="print-nd-tag">' + ndData.amenities.restaurants + ' Restaurants</span>' +
-          '<span class="print-nd-tag">' + ndData.amenities.breweries + ' Breweries</span>' +
-          '<span class="print-nd-tag">' + ndData.amenities.parks + ' Parks</span>' +
-          '<span class="print-nd-tag">' + ndData.amenities.trailheads + ' Trailheads</span>';
-        printND.style.display = '';
-      } else {
-        printND.style.display = 'none';
-      }
-    }
-
-    // Distances & Drive Times
-    var printDist = document.getElementById('printDistances');
-    var printDistGrid = document.getElementById('printDistGrid');
-    if(printDist && printDistGrid) {
-      var tn2 = (window._currentTownName||'').toLowerCase().replace(/\s*\/\s*/g,'-').replace(/\s+/g,'-');
-      var pois = TOWN_POIS[tn2];
-      if(pois) {
-        var distHtml = '';
-        Object.keys(POI_LABELS).forEach(function(cat) {
-          if(!pois[cat] || !pois[cat].length) return;
-          distHtml += '<div class="print-dist-card"><div class="print-dist-cat">' + POI_LABELS[cat] + '</div>';
-          pois[cat].forEach(function(p) {
-            distHtml += '<div class="print-dist-item"><span>' + p.n + '</span><span class="print-dist-time">' + p.d + '</span></div>';
-          });
-          distHtml += '</div>';
-        });
-        printDistGrid.innerHTML = distHtml;
-        printDist.style.display = '';
-      } else {
-        printDist.style.display = 'none';
-      }
-    }
-
-    // Ask Cory Q&A
-    var printQA = document.getElementById('printQA');
-    var printQAList = document.getElementById('printQAList');
-    if(printQA && printQAList) {
-      var qaItems = document.querySelectorAll('#propQuestionsList .prop-qa-item');
-      if(qaItems && qaItems.length > 0) {
-        var _qaParts = [];
-        qaItems.forEach(function(item) {
-          var qEl = item.querySelector('.prop-qa-q');
-          var aEl = item.querySelector('.prop-qa-a');
-          var html = '<div class="print-qa-item"><div class="print-qa-q">' + (qEl ? qEl.textContent : '') + '</div>';
-          if(aEl) html += '<div class="print-qa-a">' + aEl.textContent + '</div>';
-          html += '</div>';
-          _qaParts.push(html);
-        });
-        printQAList.innerHTML = _qaParts.join('');
-        printQA.style.display = '';
-      } else {
-        printQA.style.display = 'none';
-      }
-    }
-
-    // Notes — party transcript or personal notes
-    var printNotes = document.getElementById('printYourNotes');
-    var printNotesSection = printNotes ? printNotes.closest('.print-notes-section') : null;
-    var printNotesTitle = printNotesSection ? printNotesSection.querySelector('.print-notes-title') : null;
-    if(printNotes && printNotesSection) {
-      if(_activeParty && _partyNotes[_currentPropKey] && _partyNotes[_currentPropKey].length > 0) {
-        // Party mode — render transcript
-        if(printNotesTitle) printNotesTitle.textContent = 'Search Party Notes';
-        var pnHtml = '';
-        _partyNotes[_currentPropKey].forEach(function(n) {
-          pnHtml += '<div style="margin-bottom:6px"><strong>' + (n.user_display_name || 'Party member') + ':</strong> ' + n.note_text.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>';
-        });
-        printNotes.innerHTML = pnHtml;
-        printNotesSection.style.display = '';
-      } else {
-        // Solo mode — personal textarea
-        if(printNotesTitle) printNotesTitle.textContent = 'Your Notes';
-        var notesTA = document.getElementById('propNotesTA');
-        if(notesTA) {
-          var noteText = notesTA.value.trim();
-          if(noteText) {
-            printNotes.textContent = noteText;
-            printNotesSection.style.display = '';
-          } else {
-            printNotesSection.style.display = 'none';
-          }
-        } else {
-          printNotesSection.style.display = 'none';
-        }
-      }
-    }
-    window.print();
+    // Client copy. The sheet is built from the listing object, not this view's
+    // DOM: see _printPropertySheet in the PRINTED SHEETS section.
+    _printPropertySheet('client');
   }
 }
 
 // Handle popstate for property page
 var _origPopstate = window.onpopstate;
 window.addEventListener('popstate', function(e) {
+  // closeCompare() / closeSearch() popped their own entry; nothing else to close.
+  if(window._compareJustClosed || window._srJustClosed){ window._compareJustClosed = window._srJustClosed = false; return; }
   // Close chat panel if it was open (mobile back button)
   if(chatOpen||_chatMinimized){_closeChat();return}
   // Close mobile menu if open (back button)
@@ -4308,263 +5264,280 @@ window.addEventListener('popstate', function(e) {
   if(mm&&mm.classList.contains('open')){closeMobile(true);return}
   // Close compare overlay if open
   var compareOv = document.getElementById('compareOverlay');
-  if(compareOv && compareOv.classList.contains('active')) {
-    compareOv.classList.remove('active');
-    _unlockScroll();
+  var propOv0 = document.getElementById('propOverlay');
+  // A listing opened from Saved homes sits above it: Back closes the listing
+  // first, and the listing's own close (_propJustClosed) leaves Saved open.
+  if(compareOv && compareOv.classList.contains('active') && !(propOv0 && propOv0.classList.contains('active')) && !window._propJustClosed) {
+    closeCompare(true); // keeps the page locked when search is open under it
     return;
   }
-  // Close lightbox first if open
-  var lb = document.getElementById('propLightbox');
-  if (lb && lb.classList.contains('open')) {
-    lb.classList.remove('open');
+  // Back with the photo viewer open closes the viewer only.
+  if (_lv.viewer && document.querySelector('.mv[data-state="open"]')) {
+    var _v = _lv.viewer; _lv.viewer = null; _v.close();
     return;
   }
-  // If lightbox was just closed via X button, don't close property page
+  // The viewer closed itself (X, Escape, swipe) and popped its #photos entry.
   if (_lbJustClosed) {
     _lbJustClosed = false;
     return;
   }
-  // Then close property overlay
+  // Then close the listing
   var propOverlay = document.getElementById('propOverlay');
   if (propOverlay && propOverlay.classList.contains('active')) {
-    propOverlay.classList.remove('active');
-    // Only restore scroll if search isn't also open
-    var searchOv = document.getElementById('searchOverlay');
-    if(!searchOv || !searchOv.classList.contains('active')){
-      _unlockScroll();
-    }
+    closeProp(true);
     return;
   }
   // If property was just closed via X, stay on search
   if (window._propJustClosed) {
     window._propJustClosed = false;
+    _lvClearUrl();
     return;
   }
-  // Then close search overlay
+  // Then close search overlay (closeSearch also closes its popovers, sheet and map popup)
   var searchOv = document.getElementById('searchOverlay');
   if (searchOv && searchOv.classList.contains('active')) {
-    searchOv.classList.remove('active');
-    _unlockScroll();
+    closeSearch(true);
   }
 });
 
-// ═══ PROPERTY IMAGE NAVIGATION & LIGHTBOX ═══
-function propGoTo(idx) {
-  var imgs = window._propImgs;
-  if (!imgs || !imgs.length) return;
-  idx = ((idx % imgs.length) + imgs.length) % imgs.length;
-  window._propImgIdx = idx;
-  var heroImg = document.getElementById('propHeroImg');
-  heroImg.classList.add('fade');
-  setTimeout(function() {
-    _setPropHeroImage(imgs[idx]);
-    heroImg.classList.remove('fade');
-  }, 250);
-  // Update mobile photo counter
-  var _ctr = document.getElementById('propHeroCounter');
-  if(_ctr && imgs.length > 1) _setPhotoCounter(_ctr, (idx + 1) + '/' + imgs.length);
-  var thumbs = document.querySelectorAll('.prop-thumb');
-  thumbs.forEach(function(t, i) { t.classList.toggle('active', i === idx) });
-  // Auto-scroll thumbnail strip to keep active thumb visible
-  if(thumbs[idx]){
-    thumbs[idx].scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});
-  }
+// ═══ LISTING PHOTOS, JUMP BAR, COST CONTROLS, MAP ═══
+// Photos open in the kit viewer (Motion.zoomPhoto) from the hero strip, the
+// mosaic, the counter and "Show all photos". Closing flies back to the photo's
+// tile when it is on screen, else fades. Back closes it (#photos entry). The
+// phone strip is native scroll snap: the finger moves it 1:1 and the browser's
+// own momentum settles it, so there is no swipe code here.
+var _lbJustClosed = false;
+function _lvThumb(i){
+  var g = document.getElementById('propHeroImg');
+  var b = g && g.querySelector('.lv-ph[data-i="' + i + '"]');
+  var im = b && !b.hidden && b.querySelector('img');
+  return (im && im.getAttribute('src')) ? im : null;
 }
-function propImgNav(dir) {
-  propGoTo((window._propImgIdx || 0) + dir);
+function _lvOpenPhotos(i){
+  if(!window.Motion || !_lv.photos.length || !_lvOpen()) return;
+  i = Math.max(0, Math.min(i | 0, _lv.photos.length - 1));
+  var l = _lv.l || {}, town = _lv.town, first = !_lv.viewer;
+  var photos = _lv.photos.map(function(src, k){ return {src: src, alt: _lvAlt(l, town, k), thumb: _lvThumb}; });
+  var v = Motion.zoomPhoto(_lvThumb(i), {
+    photos: photos, index: i,
+    onChange: function(k){
+      // The strip behind follows, so the close flies back to the right tile.
+      clearTimeout(_lv.stripT);
+      _lv.stripT = setTimeout(function(){ _lvStripTo(k); }, 60);
+    },
+    onClose: function(k){
+      _lv.viewer = null;
+      _lvStripTo(k);
+      if(history.state && history.state.page === 'lightbox'){ _lbJustClosed = true; history.back(); }
+    }
+  });
+  if(!v) return;
+  _lv.viewer = v;
+  if(first){ try { history.pushState({page: 'lightbox'}, '', window.location.pathname + window.location.search + '#photos'); } catch(e){} }
+}
+// Older callers (overlays.js counter and "Show all photos" buttons).
+function openLightbox(idx){ _lvOpenPhotos(idx === undefined ? _lv.idx : idx); }
+function closeLightbox(){ if(_lv.viewer) _lv.viewer.close(); }
+function _lvStripTo(k){
+  _lv.idx = k; window._propImgIdx = k;
+  _lvCounter();
+  if(_lvWide()) return;
+  var g = _lvEl('propHeroImg'), s = g && g.querySelector('.lv-ph[data-i="' + k + '"]');
+  if(s && g.scrollLeft !== s.offsetLeft) g.scrollTo({left: s.offsetLeft, behavior: 'instant'});
+}
+// Phone strip: the counter follows the photo that is in view.
+function _lvStripWatch(){
+  if(_lv.stripIo){ _lv.stripIo.disconnect(); _lv.stripIo = null; }
+  var g = _lvEl('propHeroImg');
+  if(!g || !('IntersectionObserver' in window) || _lv.photos.length < 2) return;
+  _lv.stripIo = new IntersectionObserver(function(entries){
+    if(_lvWide() || _lv.viewer) return;
+    entries.forEach(function(en){
+      if(!en.isIntersecting || en.intersectionRatio < 0.6) return;
+      var k = +en.target.getAttribute('data-i');
+      if(k !== _lv.idx){ _lv.idx = k; window._propImgIdx = k; _lvCounter(); }
+    });
+  }, {root: g, threshold: 0.6});
+  g.querySelectorAll('.lv-ph').forEach(function(s){ _lv.stripIo.observe(s); });
 }
 
-// Keyboard nav (only when property overlay is open)
-document.addEventListener('keydown', function(e) {
-  var lb = document.getElementById('propLightbox');
-  if (lb && lb.classList.contains('open')) {
-    if (e.key === 'ArrowLeft') lbNav(-1);
-    else if (e.key === 'ArrowRight') lbNav(1);
-    else if (e.key === 'Escape') closeLightbox();
+// Jump bar: the tab follows the section in view; a tap scrolls to its section.
+function _lvJumpInit(){
+  var o = _lvEl('propOverlay'), jump = _lvEl('propJump');
+  if(!o || !jump || !window.Motion) return;
+  var tabs = Array.prototype.slice.call(jump.querySelectorAll('.tab'));
+  if(!tabs.length) return;
+  tabs.forEach(function(t, i){ if(i) t.removeAttribute('aria-current'); else t.setAttribute('aria-current', 'true'); });
+  Motion.indicator(jump, tabs[0], {instant: true});
+  if(jump.scrollLeft) jump.scrollLeft = 0;
+  if(_lv.io){ _lv.io.disconnect(); _lv.io = null; }
+  if(!('IntersectionObserver' in window)) return;
+  var vis = {};
+  _lv.io = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){ vis[en.target.id] = en.isIntersecting; });
+    if(_lv.jumpLock) return;
+    for(var i = 0; i < tabs.length; i++){
+      var id = tabs[i].getAttribute('data-to');
+      if(vis[id]){ _lvJumpMark(id, false, false); return; }
+    }
+    // Top inset clears the sections' scroll-margin-top (56px phone, 68px wide),
+    // so after a jump the section above no longer counts as current.
+  }, {root: o, rootMargin: '-72px 0px -60% 0px'});
+  tabs.forEach(function(t){ var s = _lvEl(t.getAttribute('data-to')); if(s) _lv.io.observe(s); });
+}
+function _lvJumpMark(id, instant, fromTap){
+  var jump = _lvEl('propJump'), tab = jump && jump.querySelector('.tab[data-to="' + id + '"]');
+  if(!tab || tab.getAttribute('aria-current') === 'true') return;
+  jump.querySelectorAll('.tab').forEach(function(t){ if(t === tab) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current'); });
+  Motion.indicator(jump, tab, {instant: instant});
+  if(fromTap) return; // a tapped tab is already in view
+  // Narrow screens: the bar scrolls sideways, so keep the current tab in view.
+  var l = tab.offsetLeft, w = tab.offsetWidth, sl = jump.scrollLeft, cw = jump.clientWidth;
+  if(l < sl + 16 || l + w > sl + cw - 16) jump.scrollTo({left: Math.max(0, l - (cw - w) / 2), behavior: _lvReduced() ? 'auto' : 'smooth'});
+}
+function _lvJumpTo(id, kbd){
+  var sec = _lvEl(id);
+  if(!sec) return;
+  _lvJumpMark(id, kbd, true);
+  // Hold the tab still while the page scrolls past the sections in between.
+  clearTimeout(_lv.jumpLock);
+  _lv.jumpLock = setTimeout(function(){ _lv.jumpLock = 0; }, 900);
+  sec.scrollIntoView({behavior: (kbd || _lvReduced()) ? 'auto' : 'smooth', block: 'start'});
+  if(kbd){ var h = _lvEl(id + 'T'); if(h){ h.tabIndex = -1; h.focus({preventScroll: true}); } }
+}
+// Cost controls: down payment and term. The indicator slides; numbers swap.
+function _lvSegInit(){
+  if(!window.Motion) return;
+  ['calcDownSeg', 'calcTermSeg'].forEach(function(id){
+    var s = _lvEl(id), on = s && s.querySelector('.seg-item[aria-pressed="true"]');
+    if(s && on && s.offsetParent) Motion.indicator(s, on, {instant: true});
+  });
+}
+function _lvSeg(btn, kbd){
+  var seg = btn.parentNode;
+  seg.querySelectorAll('.seg-item').forEach(function(b){ b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+  if(window.Motion) Motion.indicator(seg, btn, {instant: kbd});
+  if(btn.hasAttribute('data-down')) _lv.down = parseFloat(btn.getAttribute('data-down')) || 0.2;
+  if(btn.hasAttribute('data-term')) _lv.term = parseInt(btn.getAttribute('data-term'), 10) || 30;
+  if(_lv.l) _lvCalc(_lv.l);
+}
+
+// Map: built when the Location section comes near (MapLibre is heavy), never
+// during the open. No coordinates (or the seller hid the address): no pin.
+var _lvGoldC = '';
+function _lvGold(){
+  if(!_lvGoldC) _lvGoldC = getComputedStyle(document.documentElement).getPropertyValue('--gold').trim();
+  return _lvGoldC;
+}
+function _lvMapWatch(l, seq){
+  var mc = _lvEl('propMapContainer'), o = _lvEl('propOverlay');
+  if(!mc || !o) return;
+  var lat = Number(l.lat), lng = Number(l.lng);
+  if(!lat || !lng){
+    mc.innerHTML = '<div class="lv-map-empty"><span>Exact location not published for this listing.</span></div>';
     return;
   }
-  var prop = document.getElementById('propOverlay');
-  if (prop && prop.classList.contains('active')) {
-    if (e.key === 'ArrowLeft') propImgNav(-1);
-    else if (e.key === 'ArrowRight') propImgNav(1);
-    else if (e.key === 'Escape') closeProp();
-  }
-});
-
-// Lightbox
-function openLightbox(idx) {
-  var imgs = window._propImgs;
-  if (!imgs || !imgs.length) return;
-  if (idx === undefined) idx = window._propImgIdx || 0;
-  window._lbIdx = idx;
-  var lb = document.getElementById('propLightbox');
-  document.getElementById('propLbImg').src = imgs[idx];
-  document.getElementById('propLbCount').textContent = (idx + 1) + ' of ' + imgs.length;
-  lb.classList.add('open');
-  history.pushState({page:'lightbox'},'','#photos');
-}
-var _lbJustClosed = false;
-function closeLightbox(e,fromPopstate) {
-  if (e && e.target && e.target.tagName === 'IMG') return;
-  var lb = document.getElementById('propLightbox');
-  if (!lb || !lb.classList.contains('open')) return;
-  lb.classList.remove('open');
-  if (!fromPopstate && history.state && history.state.page === 'lightbox') {
-    _lbJustClosed = true;
-    history.back();
-  }
-}
-function lbNav(dir) {
-  var imgs = window._propImgs;
-  if (!imgs) return;
-  var idx = ((window._lbIdx + dir) % imgs.length + imgs.length) % imgs.length;
-  window._lbIdx = idx;
-  document.getElementById('propLbImg').src = imgs[idx];
-  document.getElementById('propLbCount').textContent = (idx + 1) + ' of ' + imgs.length;
-}
-
-// Click hero image to open lightbox (deferred - element created later in DOM)
-document.addEventListener('click', function(e) {
-  if (!e.target.closest('#propHeroZone')) return;
-  if (e.target.closest('.prop-nav') || e.target.closest('.prop-thumb') || e.target.closest('.prop-hero-content') || e.target.closest('.prop-hero-expand')) return;
-  openLightbox();
-});
-
-
-// ═══ PHOTO COUNTER HELPER ═══
-var _photoSvg = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
-function _setPhotoCounter(el, text) { if(el) el.innerHTML = _photoSvg + ' ' + text; }
-
-// ═══ TOUCH SWIPE HELPER ═══
-function addSwipe(el, onLeft, onRight) {
-  var startX = 0, startY = 0, tracking = false, dirLocked = false, isHoriz = false;
-  el.addEventListener('touchstart', function(e) {
-    startX = e.touches[0].clientX;
-    startY = e.touches[0].clientY;
-    tracking = true;
-    dirLocked = false;
-    isHoriz = false;
-  }, {passive: true});
-  el.addEventListener('touchmove', function(e) {
-    if (!tracking) return;
-    var dx = e.touches[0].clientX - startX;
-    var dy = e.touches[0].clientY - startY;
-    if (!dirLocked && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
-      dirLocked = true;
-      isHoriz = Math.abs(dx) > Math.abs(dy);
+  var make = function(){
+    if(seq !== _lv.seq || _lv.map) return;
+    if(typeof maplibregl === 'undefined'){
+      mc.innerHTML = '<div class="lv-map-empty"><span>The map did not load.</span><a class="btn btn-secondary btn-sm" href="https://www.google.com/maps/search/?api=1&amp;query=' + lat + '%2C' + lng + '" target="_blank" rel="noopener">Open in Google Maps</a></div>';
+      return;
     }
-    if (dirLocked && isHoriz) e.preventDefault();
-  }, {passive: false});
-  el.addEventListener('touchend', function(e) {
-    if (!tracking) return;
-    tracking = false;
-    var dx = e.changedTouches[0].clientX - startX;
-    var dy = e.changedTouches[0].clientY - startY;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (dx < 0) onLeft();
-      else onRight();
+    try {
+      // Zoom 13 keeps nearby roads and the town in view; most listings are rural.
+      _lv.map = new maplibregl.Map({container: mc, style: _srMapStyle(), center: [lng, lat], zoom: 13,
+        cooperativeGestures: true, dragRotate: false, pitchWithRotate: false, attributionControl: true});
+      window._propMap = _lv.map;
+      _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(_lv.map);
+    } catch(e){ console.error('[listing] map', e); }
+  };
+  // Building the map is one long task (about 80ms on a laptop). Start it only
+  // once the overlay has stopped scrolling for a moment and the page is idle,
+  // so a jump-bar tap's scroll and indicator slide are never interrupted.
+  var quiet = function(){
+    clearTimeout(_lv.mapT);
+    _lv.mapT = setTimeout(function(){
+      o.removeEventListener('scroll', quiet);
+      _lv.mapQuiet = null;
+      if(window.requestIdleCallback) requestIdleCallback(make, {timeout: 800}); else make();
+    }, 260);
+  };
+  if(!('IntersectionObserver' in window)){ make(); }
+  else {
+    _lv.mapIo = new IntersectionObserver(function(entries){
+      if(!entries.some(function(en){ return en.isIntersecting; })) return;
+      if(_lv.mapIo){ _lv.mapIo.disconnect(); _lv.mapIo = null; }
+      _lv.mapQuiet = quiet;
+      o.addEventListener('scroll', quiet, {passive: true});
+      quiet();
+    }, {root: o, rootMargin: '300px 0px'});
+    _lv.mapIo.observe(mc);
+  }
+  // The theme can change while the listing is open: tiles and pin follow it.
+  _lv.themeMo = new MutationObserver(function(){
+    _lvGoldC = '';
+    if(!_lv.map) return;
+    try {
+      _lv.map.setStyle(_srMapStyle());
+      if(_lv.marker) _lv.marker.remove();
+      _lv.marker = new maplibregl.Marker({color: _lvGold() || undefined}).setLngLat([lng, lat]).addTo(_lv.map);
+    } catch(e){}
+  });
+  _lv.themeMo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+}
+
+// Ask Cory: opens the chat with the home named, nothing sent until they send it.
+function _lvAsk(){
+  var l = _lv.l || window._currentListing || {};
+  if(_chatMinimized && typeof minimizeChat === 'function') minimizeChat();
+  else if(!chatOpen && typeof toggleChat === 'function') toggleChat();
+  var inp = document.getElementById('chatInput');
+  if(!inp) return;
+  if(!inp.value && l.address) inp.value = 'About ' + l.address + (l.city ? ', ' + l.city : '') + ': ';
+  setTimeout(function(){ try { inp.focus({preventScroll: true}); var n = inp.value.length; inp.setSelectionRange(n, n); } catch(e){} }, 0);
+}
+
+// One set of listeners for the listing, added on first open.
+function _lvWire(){
+  if(_lv.wired) return;
+  var o = _lvEl('propOverlay');
+  if(!o) return;
+  _lv.wired = true;
+  o.addEventListener('click', function(e){
+    var t = e.target;
+    if(!t || !t.closest) return;
+    var kbd = e.detail === 0;
+    var ph = t.closest('#propHeroImg .lv-ph');
+    if(ph){ _lvOpenPhotos(+ph.getAttribute('data-i') || 0); return; }
+    var to = t.closest('[data-to]');
+    if(to && o.contains(to)){ e.preventDefault(); _lvJumpTo(to.getAttribute('data-to'), kbd); return; }
+    var sb = t.closest('#calcDownSeg .seg-item, #calcTermSeg .seg-item');
+    if(sb){ _lvSeg(sb, kbd); return; }
+  });
+  o.addEventListener('scrollend', function(){ if(_lv.jumpLock){ clearTimeout(_lv.jumpLock); _lv.jumpLock = 0; } });
+  // Escape closes the listing (no animation: it came from the keyboard) unless
+  // a viewer, sheet or the chat sits on top. Tab stays inside the listing.
+  document.addEventListener('keydown', function(e){
+    if(!_lvOpen() || e.defaultPrevented) return;
+    if(document.querySelector('.mv[data-state="open"], .sheet[data-state="open"], .modal[data-state="open"]')) return;
+    if(e.key === 'Escape'){
+      if(chatOpen) return;
+      e.stopImmediatePropagation();
+      closeProp();
+      return;
     }
-  }, {passive: true});
-}
-
-// Attach swipe to hero gallery
-(function(){
-  var heroZone = document.getElementById('propHeroZone');
-  if (heroZone && !heroZone._swipeInit) {
-    addSwipe(heroZone, function(){ propImgNav(1); }, function(){ propImgNav(-1); });
-    heroZone._swipeInit = true;
-  }
-  // Attach swipe to lightbox
-  var lb = document.getElementById('propLightbox');
-  if (lb && !lb._swipeInit) {
-    addSwipe(lb, function(){ lbNav(1); }, function(){ lbNav(-1); });
-    lb._swipeInit = true;
-  }
-})();
-
-// ── Prop Hero Image Helper (background-image for parallax + SEO img) ──
-function _setPropHeroImage(url) {
-  var el = document.getElementById('propHeroImg');
-  if (el) {
-    el.style.backgroundImage = 'url(' + url + ')';
-    el.style.backgroundColor = '';
-    el.innerHTML = ''; // Clear any "Photos Coming Soon" placeholder
-  }
-}
-
-// ── Parallax scroll for property hero ──
-var PARALLAX_SPEED = 0.5;
-var _parallaxRaf = 0;
-var _parallaxActive = false;
-var _lastPropScrollY = -1;
-
-function _parallaxScroll() {
-  if (!_parallaxActive) return;
-  var overlay = document.getElementById('propOverlay');
-  var heroImg = document.getElementById('propHeroImg');
-  if (!overlay || !heroImg) return;
-  var scrollY = overlay.scrollTop;
-  if (scrollY === _lastPropScrollY) return;
-  _lastPropScrollY = scrollY;
-  heroImg.style.transform = 'translate3d(0,' + (-scrollY * PARALLAX_SPEED) + 'px,0)';
-  // Also handle scroll-fade gradient + hero darken
-  var area = document.getElementById('propContentArea');
-  if (area) {
-    if (scrollY > 30) area.classList.add('scroll-fade');
-    else area.classList.remove('scroll-fade');
-  }
-  var hero = document.querySelector('.prop-hero');
-  if (hero) {
-    var heroH = hero.offsetHeight || 500;
-    var fade = Math.min(scrollY / heroH, 0.85);
-    hero.style.setProperty('--hero-fade', fade);
-  }
-}
-
-function _onPropScroll() {
-  if (!_parallaxActive) return;
-  if (_parallaxRaf) return;
-  _parallaxRaf = requestAnimationFrame(function() {
-    _parallaxRaf = 0;
-    _parallaxScroll();
+    if(e.key !== 'Tab' || !o.contains(document.activeElement)) return;
+    var f = Array.prototype.filter.call(o.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'), function(n){ return n.getClientRects().length && !n.closest('[hidden],[inert],#printPage'); });
+    if(!f.length) return;
+    var a = document.activeElement;
+    if(e.shiftKey && (a === f[0] || a === o)){ e.preventDefault(); f[f.length - 1].focus(); }
+    else if(!e.shiftKey && a === f[f.length - 1]){ e.preventDefault(); f[0].focus(); }
   });
 }
 
-function _startParallax() {
-  _parallaxActive = true;
-  _lastPropScrollY = -1;
-  var overlay = document.getElementById('propOverlay');
-  if (overlay) overlay.addEventListener('scroll', _onPropScroll, {passive: true});
-  // Reset position
-  var heroImg = document.getElementById('propHeroImg');
-  if (heroImg) heroImg.style.transform = 'translate3d(0,0,0)';
-}
 
-function _stopParallax() {
-  _parallaxActive = false;
-  if (_parallaxRaf) { cancelAnimationFrame(_parallaxRaf); _parallaxRaf = 0; }
-  var overlay = document.getElementById('propOverlay');
-  if (overlay) overlay.removeEventListener('scroll', _onPropScroll);
-}
-
-// ── Landing page hero parallax ──
-(function() {
-  var fb = document.querySelector('.hero-bg-fallback');
-  if (!fb) return;
-  var hero = document.querySelector('.hero');
-  if (!hero) return;
-  var ticking = false;
-  window.addEventListener('scroll', function() {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(function() {
-      ticking = false;
-      var y = window.pageYOffset;
-      if (y > hero.offsetHeight) return;
-      fb.style.transform = 'translate3d(0,' + (y * PARALLAX_SPEED) + 'px,0)';
-    });
-  }, {passive: true});
-})();
+// (The home hero's scroll parallax was removed in the 2026-12 redesign:
+// scroll-driven main-thread work, and the hero photo no longer moves.)
 
 
 
@@ -4650,20 +5623,21 @@ var _srViewportDebounce = null;
 var _srProgrammaticMove = false;  // true during flyTo/fitBounds — suppresses "Search this area" button
 var _srSkipMapFit = false;        // true when refreshing data silently — skips fitBounds/flyTo
 
-// SDF rounded rect for price labels — white fill, colored via icon-color paint property
+// Price pill for map pins (kit price pill): a signed distance field of a 24px
+// pill inside a 4px buffer, so MapLibre tints it (icon-color) and can draw a 1px
+// ring (icon-halo) at any size. Alpha encodes distance: 0.75 is the edge and one
+// pixel is 1/8 (MapLibre's SDF scale). icon-text-fit scales it around the price.
 function _srCreatePriceBg(){
-  var s = 20, r = 3, c = document.createElement('canvas');
-  c.width = s; c.height = s;
-  var ctx = c.getContext('2d');
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.moveTo(r, 0); ctx.lineTo(s-r, 0); ctx.quadraticCurveTo(s, 0, s, r);
-  ctx.lineTo(s, s-r); ctx.quadraticCurveTo(s, s, s-r, s);
-  ctx.lineTo(r, s); ctx.quadraticCurveTo(0, s, 0, s-r);
-  ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0);
-  ctx.closePath();
-  ctx.fill();
-  return ctx.getImageData(0, 0, s, s);
+  var W = 32, H = 32, B = 4, R = 12, img = new ImageData(W, H), d = img.data;
+  for(var y = 0; y < H; y++) for(var x = 0; x < W; x++){
+    var px = x + 0.5, py = y + 0.5;
+    var cx = Math.min(Math.max(px, B + R), W - B - R), cy = Math.min(Math.max(py, B + R), H - B - R);
+    var dist = R - Math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)); // >0 inside
+    var a = Math.max(0, Math.min(1, (6 + dist) / 8));
+    var i = (y * W + x) * 4;
+    d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 255);
+  }
+  return img;
 }
 var _srPopup = null;             // Current open maplibregl.Popup
 
@@ -4738,186 +5712,656 @@ function updateLocLabel() {
   var label = document.getElementById('srfLocLabel');
   var chip = document.getElementById('srfLocation');
   if(!label) return;
-  if(areas.length === 0) {
-    label.textContent = 'All Areas';
-    if(chip) chip.classList.remove('active');
-  } else if(areas.length === 1) {
-    label.textContent = AREA_LABELS[areas[0]] || areas[0];
-    if(chip) chip.classList.add('active');
-  } else {
-    label.textContent = areas.length + ' Areas';
-    if(chip) chip.classList.add('active');
-  }
+  // srSyncChips() owns the chip's on/off look and its remove button.
+  if(areas.length === 0) label.textContent = 'All areas';
+  else if(areas.length === 1) label.textContent = AREA_LABELS[areas[0]] || areas[0];
+  else label.textContent = areas.length + ' areas';
+  if(chip) chip.classList.toggle('active', areas.length > 0);
 }
 
-// Toggle dropdown open/close
+// Areas popover (kit .popover, Motion.popover grows it from the chip).
 function toggleLocDropdown(e) {
   var dd = document.getElementById('srfLocDropdown');
-  var chip = document.getElementById('srfLocation');
-  if(!dd) return;
-  var isOpen = dd.classList.contains('open');
-  // Close any other open dropdowns first
-  document.querySelectorAll('.sr-multi-dropdown.open').forEach(function(d){ d.classList.remove('open'); });
-  document.querySelectorAll('.sr-multi-chip.open').forEach(function(c){ c.classList.remove('open'); });
-  if(!isOpen) {
-    // Position fixed dropdown below the chip
-    var rect = chip.getBoundingClientRect();
-    dd.style.top = (rect.bottom + 4) + 'px';
-    dd.style.left = rect.left + 'px';
-    dd.classList.add('open');
-    if(chip) chip.classList.add('open');
-    // Close on outside click
-    setTimeout(function(){
-      document.addEventListener('click', _closeLocDropdown);
-    }, 0);
-  }
+  var btn = (e && e.currentTarget && e.currentTarget.nodeType === 1) ? e.currentTarget : document.querySelector('#srfLocation .sr-qchip-btn');
+  if(!dd || !btn) return;
+  if(e && e.stopPropagation) e.stopPropagation();
+  _srPopover(dd, btn).toggle();
 }
-function _closeLocDropdown(e) {
+function _closeLocDropdown() {
   var dd = document.getElementById('srfLocDropdown');
-  var chip = document.getElementById('srfLocation');
-  if(dd && chip && !chip.contains(e.target)) {
-    dd.classList.remove('open');
-    chip.classList.remove('open');
-    document.removeEventListener('click', _closeLocDropdown);
-  }
+  if(dd && dd._mxApi) dd._mxApi.close();
 }
 
-// Called when any area checkbox changes
+// Called when any area checkbox changes (the popover stays open for more picks)
 function srLocChanged() {
   updateLocLabel();
+  _srNlDetach();
   srApplyFilters();
 }
 
-function openSearchResults(filters){
-  // GA4: track property search
-  if(typeof gtag==='function') gtag('event','search',{search_term:(filters&&filters.query)||'filter_search'});
-  hideMobileCta();
-  filters = filters || {};
+// ═══ SEARCH UI HELPERS (B2b): layout, tokens, plain-words parser, chips, menus ═══
+var _srSplitMq = window.matchMedia ? window.matchMedia('(min-width: 1100px)') : null;
+function _srIsSplit(){ return _srSplitMq ? _srSplitMq.matches : window.innerWidth >= 1100; }
+function _srLid(l){ return l.listingKey || l.mlsId || (l.address + '|' + l.city); }
+function _srReduced(){ return !!(window.Motion && Motion.reduced()); }
 
-  // Set filter values
-  var typeSel = document.getElementById('srfTypeSelect');
-  var priceSel = document.getElementById('srfPriceSelect');
-  var bedsSel = document.getElementById('srfBedsSelect');
-  var bathsSel = document.getElementById('srfBathsSelect');
-  var lotSel = document.getElementById('srfLotSelect');
-  var restrictSel = document.getElementById('srfRestrictSelect');
-
-  // Set location multi-select
-  if(filters.location) {
-    // Support comma-separated areas or single area
-    var locs = filters.location.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
-    setSelectedAreas(locs);
-  } else {
-    setSelectedAreas([]);
-  }
-  typeSel.value = filters.type || '';
-
-  // Price: if value doesn't match a dropdown option, add a custom one
-  var priceVal = filters.price || '';
-  if(priceVal) {
-    // Remove any previous custom option
-    var existing = priceSel.querySelector('option[data-custom]');
-    if(existing) existing.remove();
-    // Try setting the value
-    priceSel.value = priceVal;
-    // If select didn't accept it (no matching option), create a custom option
-    if(priceSel.value !== priceVal) {
-      var parts = priceVal.split('-');
-      var lo = parseInt(parts[0]), hi = parseInt(parts[1]);
-      var fmtK = function(v){ return v >= 1000000 ? '$' + (v/1000000).toFixed(1) + 'M' : '$' + Math.round(v/1000) + 'K'; };
-      var label = lo === 0 ? 'Under ' + fmtK(hi) : fmtK(lo) + ' – ' + fmtK(hi);
-      var opt = document.createElement('option');
-      opt.value = priceVal;
-      opt.textContent = label;
-      opt.setAttribute('data-custom', '1');
-      priceSel.appendChild(opt);
-      priceSel.value = priceVal;
-    }
-  } else {
-    priceSel.value = '';
-  }
-
-  bedsSel.value = filters.beds || '';
-  bathsSel.value = filters.baths || '';
-
-  // Lot: slider values may not match a dropdown option — add a custom one (same shim as price)
-  if(lotSel) {
-    var lotVal = filters.lot || '';
-    var existingLot = lotSel.querySelector('option[data-custom]');
-    if(existingLot) existingLot.remove();
-    if(lotVal) {
-      lotSel.value = lotVal;
-      if(lotSel.value !== lotVal) {
-        var lp = lotVal.split('-');
-        var llo = parseFloat(lp[0]), lhi = parseFloat(lp[1]);
-        var fmtAc = function(v){ var n = Math.round(v*100)/100; return (n%1===0?n.toFixed(0):''+n); };
-        var lotLabel = isNaN(lhi) ? fmtAc(llo) + '+ ac'
-          : (llo === 0 ? 'Up to ' + fmtAc(lhi) + ' ac' : fmtAc(llo) + ' – ' + fmtAc(lhi) + ' ac');
-        var lopt = document.createElement('option');
-        lopt.value = lotVal;
-        lopt.textContent = lotLabel;
-        lopt.setAttribute('data-custom', '1');
-        lotSel.appendChild(lopt);
-        lotSel.value = lotVal;
-      }
-    } else {
-      lotSel.value = '';
-    }
-  }
-  restrictSel.value = filters.restrictions || '';
-
-  // Set text query in search overlay
-  var srTextInput = document.getElementById('srfTextQuery');
-  if(srTextInput) srTextInput.value = filters.query || '';
-
-  // Show overlay
-  var overlay = document.getElementById('searchOverlay');
-  overlay.classList.add('active');
-  _lockScroll();
-  history.pushState({page:'search'},'','#search');
-
-  // Default to list view on mobile (hide map)
-  var srBody = document.getElementById('srBody');
-  if(srBody && window.innerWidth <= 900){
-    srBody.classList.add('map-hidden');
-    srBody.classList.remove('list-hidden');
-    _srMobileView = 'list';
-    var lbl = document.getElementById('srToggleLabel');
-    if(lbl) lbl.textContent = 'Show Map';
-    var ico = document.getElementById('srToggleIcon');
-    if(ico) ico.innerHTML = '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>';
-  }
-
-  // Update theme toggle
-  var theme = document.documentElement.getAttribute('data-theme');
-  overlay.querySelectorAll('.prop-toggle-sun').forEach(function(el){el.style.display = theme==='light'?'inline':'none'});
-  overlay.querySelectorAll('.prop-toggle-moon').forEach(function(el){el.style.display = theme==='dark'?'inline':'none'});
-
-  // Initialize map if not yet
-  setTimeout(function(){
-    if(!_srMap){
-      initSearchMap();
-    } else {
-      _srMap.resize();
-    }
-    srApplyFilters();
-    document.getElementById('srMapLoading').style.display = 'none';
-  }, 100);
+// Map colours are the kit tokens (css/kit.css), read once per theme and cached.
+var _srTok = null;
+function _srTokens(){
+  if(_srTok) return _srTok;
+  var cs = getComputedStyle(document.documentElement);
+  var v = function(n){ return cs.getPropertyValue(n).trim() || 'gray'; };
+  _srTok = { surface: v('--surface'), text: v('--text'), muted: v('--muted'), line2: v('--line-2'),
+    gold: v('--gold'), goldText: v('--gold-text'), primaryText: v('--primary-text'),
+    bgRgb: cs.getPropertyValue('--bg-rgb').trim() || '0, 0, 0' };
+  return _srTok;
 }
 
-function closeSearch(){
-  showMobileCta();
+// One Motion.popover per element (motion.js caches it on the element). Without
+// motion.js the element is toggled by its data-state attribute.
+function _srPopover(el, trigger){
+  if(window.Motion) return Motion.popover(el, trigger, {placement: 'bottom-start', focus: '[aria-checked="true"], input:checked, .menu-item, input'});
+  return {
+    toggle: function(){
+      var open = el.getAttribute('data-state') === 'open';
+      if(!open){ var r = trigger.getBoundingClientRect(); el.style.left = Math.max(12, r.left) + 'px'; el.style.top = (r.bottom + 8) + 'px'; }
+      el.setAttribute('data-state', open ? 'closed' : 'open');
+    },
+    close: function(){ el.setAttribute('data-state', 'closed'); }
+  };
+}
+function _srCloseLayers(){
+  ['srfLocDropdown','srqPriceMenu','srqBedsMenu','srqTypeMenu'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(el && el._mxApi && el._mxApi.isOpen()) el._mxApi.close(true);
+  });
+  var sh = document.getElementById('srdDrawer');
+  if(sh && sh._mxApi && sh._mxApi.isOpen()) sh._mxApi.close(true);
+}
+
+function _srMoneyShort(v){
+  if(v >= 1000000){ var m = v / 1000000; return '$' + (m % 1 === 0 ? m.toFixed(0) : m.toFixed(m * 10 % 1 === 0 ? 1 : 2)) + 'M'; }
+  return '$' + Math.round(v / 1000) + 'K';
+}
+// 'lo-hi' price string to words. An empty or 99999999 top means no maximum.
+function _srPriceLabel(val){
+  if(!val) return '';
+  var p = String(val).split('-'), lo = parseInt(p[0], 10) || 0, hi = parseInt(p[1], 10);
+  var noMax = isNaN(hi) || hi >= 99999999;
+  if(!lo && noMax) return '';
+  if(!lo) return 'Under ' + _srMoneyShort(hi);
+  if(noMax) return _srMoneyShort(lo) + ' and up';
+  return _srMoneyShort(lo) + ' to ' + _srMoneyShort(hi);
+}
+function _srLotLabel(val){
+  if(!val) return '';
+  var p = String(val).split('-'), lo = parseFloat(p[0]) || 0, hi = parseFloat(p[1]);
+  var f = function(n){ n = Math.round(n * 100) / 100; return n === 0.5 ? '1/2' : String(n); };
+  var unit = function(n){ return n === 1 ? ' acre' : ' acres'; };
+  if(isNaN(hi)) return f(lo) + '+ acres';
+  if(!lo) return 'Under ' + f(hi) + unit(hi);
+  return f(lo) + ' to ' + f(hi) + unit(hi);
+}
+var _SR_TYPE_LABELS = {'Single Family':'Single family','Cabin':'Cabin','Multi-Family':'Multi-family','Land':'Land'};
+
+// Set a filter select, adding an option when the value is not one of its presets.
+function _srSetSelect(sel, val, label){
+  if(!sel) return;
+  val = val == null ? '' : String(val);
+  var old = sel.querySelector('option[data-custom]');
+  if(old && old.value !== val) old.remove();
+  sel.value = val;
+  if(sel.value !== val){
+    var o = document.createElement('option');
+    o.value = val; o.textContent = label || val; o.setAttribute('data-custom', '1');
+    sel.appendChild(o);
+    sel.value = val;
+  }
+}
+
+// ── Plain-words search: "3 bed under 500k near Sylva, unrestricted" ──
+// Ported from the engine prototype (parseQuery). Returns the filters it understood,
+// the concepts it heard but cannot search yet, or {query} for an address or MLS#.
+var _SR_NL_PLACES = [
+  ['maggie valley','Maggie Valley'],['bryson city','Bryson City'],['black mountain','Asheville'],['mars hill','Asheville'],
+  ['scaly mountain','Cashiers'],['waynesville','Waynesville'],['sylva','Sylva'],['maggie','Maggie Valley'],['bryson','Bryson City'],
+  ['cashiers','Cashiers'],['highlands','Cashiers'],['sapphire','Cashiers'],['glenville','Cashiers'],
+  ['franklin','Franklin'],['otto','Franklin'],['dillsboro','Dillsboro'],['cullowhee','Cullowhee'],['webster','Cullowhee'],
+  ['tuckasegee','Cullowhee'],['tuckaseigee','Cullowhee'],['asheville','Asheville'],['buncombe','Asheville'],['weaverville','Asheville'],
+  ['candler','Asheville'],['arden','Asheville'],['fairview','Asheville'],['fletcher','Asheville'],['leicester','Asheville'],
+  ['montreat','Asheville'],['swannanoa','Asheville'],['woodfin','Asheville'],['enka','Asheville'],
+  ['haywood county','Waynesville,Maggie Valley'],['jackson county','Sylva,Dillsboro,Cullowhee,Cashiers'],
+  ['swain county','Bryson City'],['macon county','Franklin,Cashiers']
+];
+var _SR_NL_SOON = [
+  [/\b(views?|long[\s-]range|mountain view|overlook)\b/, 'views'],
+  [/\b(creek|stream|river|waterfront|lake|pond|water frontage)\b/, 'water on the land'],
+  [/\b(fiber|internet|broadband|starlink)\b/, 'internet'],
+  [/\b(short[\s-]term|str|airbnb|vrbo|rental income)\b/, 'short-term rental rules'],
+  [/\b(paved)\b/, 'paved road'],
+  [/\b(main[\s-]level|one[\s-]level|single[\s-]level|ranch|no stairs)\b/, 'main-level living'],
+  [/\b(garage|carport)\b/, 'garage'],
+  [/\b(flood)\b/, 'flood zone'],
+  [/\b(elevation|feet up)\b/, 'elevation'],
+  [/\b(\d+\s*min(ute)?s?|drive|commute|close to|minutes from)\b/, 'drive time'],
+  [/\b(basement)\b/, 'basement'],
+  [/\b(fireplace|wood stove)\b/, 'fireplace'],
+  [/\b(new construction|new build|built in 20\d\d)\b/, 'new construction']
+];
+function _srNlNum(n, suf){
+  var v = parseFloat(String(n).replace(/,/g, ''));
+  if(isNaN(v)) return null;
+  suf = (suf || '').toLowerCase();
+  if(suf === 'k' || suf === 'thousand') return Math.round(v * 1000);
+  if(suf === 'm' || suf === 'mil' || suf === 'million') return Math.round(v * 1000000);
+  return v < 5000 ? Math.round(v * 1000) : Math.round(v);
+}
+function parseNaturalQuery(text){
+  var raw = String(text || '').trim();
+  var out = {areas: [], type: '', price: '', beds: '', baths: '', lot: '', restrictions: '', query: '', soon: [], understood: false};
+  if(!raw) return out;
+  var s = ' ' + raw.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/[,;]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  var NUM = '\\$?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|mil|million|thousand)?\\b';
+  var NOT_UNIT = '(?!\\s*(?:\\+\\s*)?(?:acres?|ac\\b|beds?|bedrooms?|br\\b|bd\\b|baths?|bathrooms?|ba\\b|sq|square|ft|feet|min|minutes|mi\\b|miles))';
+  // An address ("123 Laurel Ridge Rd") or an MLS number goes to the text lookup.
+  if(/^\s*(mls\s*#?\s*)?[a-z]{0,4}\d{5,}\s*$/i.test(raw) ||
+     (/^\s*\d+[a-z]?\s+[a-z]/i.test(raw) && !/^\s*\d+(\.\d)?\s*\+?\s*(beds?|bedrooms?|br|bd|baths?|bathrooms?|ba|acres?|ac|k\b|m\b)/i.test(raw) &&
+      /\b(rd|road|st|street|dr|drive|ln|lane|ave|avenue|way|ct|court|cir|circle|trl|trail|hwy|highway|pkwy|loop|ridge|cove|pl|place|blvd|branch|hollow|mtn|knob|gap|run|path|pt|point|ter|terrace)\b/i.test(raw))){
+    out.query = raw;
+    return out;
+  }
+  var m;
+  if((m = s.match(/(\d+)\s*\+?\s*(?:or more\s*)?(?:beds?|bedrooms?|br|bd)\b/))) out.beds = String(Math.min(5, parseInt(m[1], 10)));
+  else if(/\b(studio)\b/.test(s)) out.beds = '1';
+  if((m = s.match(/(\d+(?:\.\d)?)\s*\+?\s*(?:or more\s*)?(?:baths?|bathrooms?|ba)\b/))) out.baths = String(Math.max(1, Math.min(4, Math.floor(parseFloat(m[1])))));
+  // Price: a range, then under / over, then a bare amount read as the top of the budget.
+  var lo = null, hi = null;
+  if((m = s.match(new RegExp('(?:between\\s+)?' + NUM + '\\s*(?:to|and|-)\\s*' + NUM + NOT_UNIT)))){
+    var a = _srNlNum(m[1], m[2] || m[4]), b = _srNlNum(m[3], m[4]);
+    if(a !== null && b !== null && (m[2] || m[4] || /\$/.test(m[0]) || Math.max(a, b) >= 50000)){ lo = Math.min(a, b); hi = Math.max(a, b); }
+  }
+  if(lo === null && hi === null){
+    if((m = s.match(new RegExp('(?:under|below|less than|max|maximum|up to|no more than|at most|<)\\s*' + NUM + NOT_UNIT)))) hi = _srNlNum(m[1], m[2]);
+    if((m = s.match(new RegExp('(?:over|above|more than|at least|min|minimum|from|starting at|>)\\s*' + NUM + NOT_UNIT)))) lo = _srNlNum(m[1], m[2]);
+    if(lo === null && hi === null && (m = s.match(new RegExp('(?:\\$\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|mil|million|thousand)?|\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|mil|million|thousand)\\b)' + NOT_UNIT)))){
+      hi = _srNlNum(m[1] || m[3], m[2] || m[4]);
+    }
+  }
+  if(lo !== null || hi !== null){
+    if(lo !== null && lo < 1000) lo = null;
+    if(hi !== null && hi < 1000) hi = null;
+    if(lo !== null || hi !== null) out.price = (lo || 0) + '-' + (hi !== null ? hi : '');
+  }
+  // Acres: "5 acres", "at least 2 acres", "under 1 acre".
+  if((m = s.match(/(under|less than|below|up to|max|at most)?\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:acres?|ac)\b/))){
+    var ac = parseFloat(m[2]);
+    out.lot = m[1] ? '0-' + ac : ac + '-';
+  } else if(/\b(acreage)\b/.test(s)) out.lot = '1-';
+  // Home type.
+  if(/\b(cabins?|log home|log cabin|a-frame)\b/.test(s)) out.type = 'Cabin';
+  else if(/\b(duplex|triplex|fourplex|quadplex|multi[\s-]?family|multifamily)\b/.test(s)) out.type = 'Multi-Family';
+  else if(/\b(land|lots?|acreage|homesites?|parcels?|building site)\b/.test(s) && !/\b(homes?|houses?|cabins?)\b/.test(s) && !/\blot size\b/.test(s)) out.type = 'Land';
+  else if(/\bsingle[\s-]family\b/.test(s)) out.type = 'Single Family';
+  // Places, longest names first so "maggie valley" wins over "maggie".
+  var seen = {};
+  _SR_NL_PLACES.forEach(function(p){
+    var re = new RegExp('\\b' + p[0].replace(/ /g, '\\s+') + '\\b');
+    if(re.test(s)){ s = s.replace(re, ' '); p[1].split(',').forEach(function(a){ if(!seen[a]){ seen[a] = 1; out.areas.push(a); } }); }
+  });
+  if(/\b(unrestricted|no restrictions?|without restrictions|no covenants|no hoa|non[\s-]?hoa)\b/.test(s)) out.restrictions = 'unrestricted';
+  else if(/\b(with restrictions|restricted community|has restrictions)\b/.test(s)) out.restrictions = 'restricted';
+  _SR_NL_SOON.forEach(function(q){ if(q[0].test(s) && out.soon.indexOf(q[1]) === -1) out.soon.push(q[1]); });
+  out.understood = !!(out.areas.length || out.type || out.price || out.beds || out.baths || out.lot || out.restrictions);
+  // Nothing understood: let the server's text search try the words (it matches towns and streets).
+  if(!out.understood && !out.soon.length) out.query = raw;
+  return out;
+}
+
+// Chip row: quick chips (areas, price, beds, type) open a menu; every set
+// filter shows in gold with a remove button. Rebuilt from the select state.
+var _SR_X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+function _srFilterState(){
+  var g = function(id){ var el = document.getElementById(id); return el ? el.value : ''; };
+  return {areas: getSelectedAreas(), type: g('srfTypeSelect'), price: g('srfPriceSelect'), beds: g('srfBedsSelect'),
+    baths: g('srfBathsSelect'), lot: g('srfLotSelect'), restrict: g('srfRestrictSelect'), text: (g('srfTextQuery') || '').trim()};
+}
+function _srQuickChip(id, on, label, kind, emptyLabel){
+  var chip = document.getElementById(id);
+  if(!chip) return;
+  chip.classList.toggle('is-on', !!on);
+  var lab = chip.querySelector('.sr-qchip-label');
+  if(lab) lab.textContent = on ? label : emptyLabel;
+  var x = chip.querySelector('.chip-x');
+  if(on && !x){
+    x = document.createElement('button');
+    x.type = 'button'; x.className = 'chip-x'; x.innerHTML = _SR_X_SVG;
+    x.setAttribute('onclick', "srChipRemove('" + kind + "')");
+    chip.appendChild(x);
+  } else if(!on && x) x.remove();
+  if(x && on) x.setAttribute('aria-label', 'Remove ' + label);
+}
+function srSyncChips(st){
+  st = st || _srFilterState();
+  var areaLabel = (document.getElementById('srfLocLabel') || {}).textContent || '';
+  _srQuickChip('srfLocation', st.areas.length > 0, areaLabel, 'area', 'All areas');
+  _srQuickChip('srqPrice', !!_srPriceLabel(st.price), _srPriceLabel(st.price), 'price', 'Price');
+  _srQuickChip('srqBeds', !!st.beds, st.beds + '+ beds', 'beds', 'Beds');
+  _srQuickChip('srqType', !!st.type, _SR_TYPE_LABELS[st.type] || st.type, 'type', 'Home type');
+  var extra = [];
+  var x = function(kind, label){ return '<span class="chip is-on sr-xchip"><span class="sr-xchip-label">' + _hEsc(label) + '</span><button type="button" class="chip-x" aria-label="Remove ' + _hEsc(label) + '" onclick="srChipRemove(\'' + kind + '\')">' + _SR_X_SVG + '</button></span>'; };
+  if(st.baths) extra.push(x('baths', st.baths + '+ baths'));
+  if(st.lot) extra.push(x('lot', _srLotLabel(st.lot)));
+  if(st.restrict) extra.push(x('restrict', st.restrict === 'restricted' ? 'Has restrictions' : 'Unrestricted'));
+  if(st.text) extra.push(x('text', '\u201C' + st.text + '\u201D'));
+  if(_srSpatialFilters && _srSpatialFilters.length) extra.push(x('drawn', 'Drawn area'));
+  var box = document.getElementById('srChipsExtra');
+  if(box) box.innerHTML = extra.join('');
+  var n = (st.areas.length ? 1 : 0) + (st.type ? 1 : 0) + (st.price ? 1 : 0) + (st.beds ? 1 : 0) + (st.baths ? 1 : 0) + (st.lot ? 1 : 0) + (st.restrict ? 1 : 0);
+  var clr = document.getElementById('srfClear');
+  if(clr) clr.hidden = !(n || st.text || (_srSpatialFilters && _srSpatialFilters.length));
+  var badge = document.getElementById('srdBadge');
+  if(badge) badge.textContent = n ? String(n) : '';
+  var fb = document.getElementById('srFiltersBtn');
+  if(fb) fb.setAttribute('aria-label', n ? 'Filters, ' + n + ' set' : 'Filters');
+}
+function srChipRemove(kind){
+  var set = function(id, v){ var el = document.getElementById(id); if(el) _srSetSelect(el, v || ''); };
+  if(kind === 'area') setSelectedAreas([]);
+  else if(kind === 'price') set('srfPriceSelect');
+  else if(kind === 'beds') set('srfBedsSelect');
+  else if(kind === 'baths') set('srfBathsSelect');
+  else if(kind === 'type') set('srfTypeSelect');
+  else if(kind === 'lot') set('srfLotSelect');
+  else if(kind === 'restrict') set('srfRestrictSelect');
+  else if(kind === 'text'){ var t = document.getElementById('srfTextQuery'); if(t) t.value = ''; }
+  else if(kind === 'drawn'){ srClearDrawing(); _srNlDetach(); return; }
+  _srNlDetach();
+  srApplyFilters();
+  // Keep keyboard focus in the chip row after its chip goes away.
+  var fb = document.getElementById('srFiltersBtn');
+  if(document.activeElement === document.body && fb) fb.focus({preventScroll: true});
+}
+
+// Quick-filter menus (price, beds, type): one tap picks, the menu closes.
+var _SR_QUICK = {price: ['srqPriceMenu', 'srfPriceSelect', 'srqPrice'], beds: ['srqBedsMenu', 'srfBedsSelect', 'srqBeds'], type: ['srqTypeMenu', 'srfTypeSelect', 'srqType']};
+function srQuickOpen(kind, btn){
+  var q = _SR_QUICK[kind]; if(!q) return;
+  var menu = document.getElementById(q[0]), sel = document.getElementById(q[1]);
+  if(!menu || !sel) return;
+  if(kind === 'price'){
+    // Price is the shared price control (boxes, slider, presets), not a menu.
+    // It opens on the current filter; with a mouse the caret lands in Min.
+    var w = document.getElementById('ps-srq');
+    if(!w || !w._setStr){ initSlider('srq'); w = document.getElementById('ps-srq'); }
+    var api = menu._mxApi;
+    if(w && w._setStr && !(api && api.isOpen())) w._setStr(sel.value);
+    if(!api && window.Motion) Motion.popover(menu, btn, {placement: 'bottom-start', focus: window.matchMedia && matchMedia('(pointer: fine)').matches ? '.pr-min' : null});
+    _srPopover(menu, btn).toggle();
+    return;
+  }
+  menu.querySelectorAll('.menu-item').forEach(function(it){ it.setAttribute('aria-checked', String(it.getAttribute('data-v') === sel.value)); });
+  _srPopover(menu, btn).toggle();
+}
+// The quick price popover committed (box left, Enter, slider let go, preset):
+// the chip shows it in this frame, the search follows a frame later.
+function _srPriceCommit(v){
+  _srSetSelect(document.getElementById('srfPriceSelect'), v || '', _srPriceLabel(v));
+  _srNlDetach();
+  srSyncChips();
+  _srApplySoon();
+}
+function _srQuickPick(kind, val){
+  var q = _SR_QUICK[kind]; if(!q) return;
+  var sel = document.getElementById(q[1]);
+  _srSetSelect(sel, val, kind === 'price' ? _srPriceLabel(val) : '');
+  _srNlDetach();
+  srSyncChips(); // the chip shows the pick in this frame; the search follows
+  _srApplySoon();
+  // The picked item hides with its menu: focus goes back to the chip, not the page.
+  var menu = document.getElementById(q[0]), trig = document.querySelector('#' + q[2] + ' .sr-qchip-btn');
+  var a = document.activeElement;
+  if(trig && (!a || a === document.body || (menu && menu.contains(a)))) trig.focus({preventScroll: true});
+}
+// Runs the search once the next frame has painted, so the press frame only
+// starts motion (an overlay, sheet or menu) and the map's redraw comes after.
+var _srSoonRaf = 0;
+function _srApplySoon(){
+  if(_srSoonRaf) return;
+  _srSoonRaf = requestAnimationFrame(function(){
+    setTimeout(function(){
+      _srSoonRaf = 0;
+      var ov = document.getElementById('searchOverlay');
+      if(ov && ov.classList.contains('active')) srApplyFilters();
+    }, 0);
+  });
+}
+
+// Plain-words search bar in the overlay.
+var _srNlTimer = null;
+function _srNlNote(soon){
+  var el = document.getElementById('srNlNote');
+  if(!el) return;
+  if(soon && soon.length){
+    el.textContent = 'Not a search filter yet: ' + soon.join(', ') + '. Ask Cory and he can check those for you.';
+    el.hidden = false;
+  } else { el.textContent = ''; el.hidden = true; }
+}
+// Apply a parsed sentence as a fresh search (it replaces the filters, like a new search).
+function _srApplyParsed(p){
+  setSelectedAreas(p.areas || []);
+  _srSetSelect(document.getElementById('srfTypeSelect'), p.type || '');
+  _srSetSelect(document.getElementById('srfPriceSelect'), p.price || '', _srPriceLabel(p.price));
+  _srSetSelect(document.getElementById('srfBedsSelect'), p.beds || '');
+  _srSetSelect(document.getElementById('srfBathsSelect'), p.baths || '');
+  _srSetSelect(document.getElementById('srfLotSelect'), p.lot || '', _srLotLabel(p.lot));
+  _srSetSelect(document.getElementById('srfRestrictSelect'), p.restrictions || '');
+  var tq = document.getElementById('srfTextQuery');
+  if(tq) tq.value = p.query || '';
+  _srNlNote(p.soon);
+}
+function srNlSubmit(){
+  var input = document.getElementById('srNlInput');
+  if(!input) return;
+  clearTimeout(_srNlTimer);
+  var text = input.value.trim();
+  if(!text){ srNlClear(); return; }
+  var p = parseNaturalQuery(text);
+  if(p.query){
+    // Address or MLS lookup: other filters stay, the area filter is skipped server-side.
+    var tq = document.getElementById('srfTextQuery'); if(tq) tq.value = p.query;
+    _srNlNote(null);
+  } else _srApplyParsed(p);
+  if(typeof gtag === 'function') gtag('event', 'search', {search_term: text});
+  if(window.matchMedia && matchMedia('(pointer: coarse)').matches) input.blur(); // drop the phone keyboard so results show
+  srApplyFilters();
+}
+function srNlTyping(){
+  var input = document.getElementById('srNlInput');
+  var clr = document.getElementById('srNlClear');
+  if(!input) return;
+  if(clr) clr.hidden = !input.value;
+  // Addresses and MLS numbers search as you type; sentences wait for Enter.
+  clearTimeout(_srNlTimer);
+  var v = input.value.trim();
+  if(v.length >= 4 && parseNaturalQuery(v).query && /\d/.test(v)){
+    _srNlTimer = setTimeout(function(){
+      var tq = document.getElementById('srfTextQuery'); if(tq) tq.value = v;
+      srApplyFilters();
+    }, 300);
+  }
+}
+function srNlClear(){
+  var input = document.getElementById('srNlInput');
+  if(input){ input.value = ''; input.focus({preventScroll: true}); }
+  var clr = document.getElementById('srNlClear'); if(clr) clr.hidden = true;
+  var tq = document.getElementById('srfTextQuery');
+  var had = tq && tq.value;
+  if(tq) tq.value = '';
+  _srNlNote(null);
+  if(had) srApplyFilters();
+}
+// A filter changed by hand: the typed sentence no longer describes the search.
+function _srNlDetach(){
+  var input = document.getElementById('srNlInput');
+  var tq = document.getElementById('srfTextQuery');
+  if(input && input.value && !(tq && tq.value && tq.value === input.value.trim())){
+    input.value = '';
+    var clr = document.getElementById('srNlClear'); if(clr) clr.hidden = true;
+  }
+  _srNlNote(null);
+}
+
+// Wire the overlay once (menus, sheet controls, compare buttons, layout changes).
+var _srWired = false;
+function _srWireOnce(){
+  if(_srWired) return;
+  var ov = document.getElementById('searchOverlay');
+  if(!ov) return;
+  _srWired = true;
+  // The price control in the quick popover (commits search at once) and in the
+  // filter sheet (read on "Show homes").
+  initSlider('srq'); initSlider('srd');
+  var srq = document.getElementById('ps-srq');
+  if(srq) srq.addEventListener('pricechange', function(e){ _srPriceCommit(e.detail.value); });
+  // Wire the price popover now so the first press only opens it.
+  var srqMenu = document.getElementById('srqPriceMenu'), srqBtn = document.querySelector('#srqPrice .sr-qchip-btn');
+  if(srqMenu && srqBtn && window.Motion && !srqMenu._mxApi) Motion.popover(srqMenu, srqBtn, {placement: 'bottom-start', focus: window.matchMedia && matchMedia('(pointer: fine)').matches ? '.pr-min' : null});
+  Object.keys(_SR_QUICK).forEach(function(kind){
+    var menu = document.getElementById(_SR_QUICK[kind][0]);
+    if(menu) menu.addEventListener('click', function(e){
+      var it = e.target.closest('.menu-item');
+      if(it) _srQuickPick(kind, it.getAttribute('data-v') || '');
+    });
+    // role="menu": arrow keys, Home and End move between the items.
+    if(menu) menu.addEventListener('keydown', function(e){
+      var items = Array.prototype.slice.call(menu.querySelectorAll('.menu-item'));
+      var i = items.indexOf(document.activeElement), n = -1;
+      if(e.key === 'ArrowDown') n = (i + 1) % items.length;
+      else if(e.key === 'ArrowUp') n = (i - 1 + items.length) % items.length;
+      else if(e.key === 'Home') n = 0;
+      else if(e.key === 'End') n = items.length - 1;
+      if(n < 0 || !items[n]) return;
+      e.preventDefault();
+      items[n].focus();
+    });
+  });
+  var sheet = document.getElementById('srdDrawer');
+  if(sheet) sheet.addEventListener('click', function(e){
+    var segItem = e.target.closest('.seg-item');
+    if(segItem){ _srSegSet(segItem.parentElement, segItem.getAttribute('data-val'), false); return; }
+    var chip = e.target.closest('.sr-chip-set .chip');
+    if(chip){
+      var set = chip.parentElement;
+      if(set.id === 'srdType'){
+        set.querySelectorAll('.chip').forEach(function(c){ c.setAttribute('aria-pressed', String(c === chip)); });
+      } else chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true'));
+    }
+  });
+  if(_srSplitMq && _srSplitMq.addEventListener) _srSplitMq.addEventListener('change', _srLayoutChanged);
+  // A tap while the phone map is still waiting to be built restarts its wait.
+  ov.addEventListener('pointerdown', function(){ if(!_srMap && _srIdleMapT && !_srIsSplit()) _srIdleMapSoon(); }, {passive: true});
+  // Sheets live outside the overlay: taps there count too.
+  var srd = document.getElementById('srdDrawer');
+  if(srd) srd.addEventListener('pointerdown', function(){ if(!_srMap && _srIdleMapT && !_srIsSplit()) _srIdleMapSoon(); }, {passive: true});
+  // The page behind the open search takes no keyboard focus; the tab bar and
+  // other overlays (listing, saved homes, sheets, chat) stay reachable.
+  document.addEventListener('focusin', function(e){
+    if(!ov.classList.contains('active') || document.querySelector('#propOverlay.active, #compareOverlay.active')) return;
+    var t = e.target;
+    if(t && t.closest && t.closest('body > header, #main, body > footer')){
+      var back = ov.querySelector('.sr-back');
+      if(back) back.focus({preventScroll: true});
+    }
+  });
+}
+// Crossing the 1100px line (a tablet rotating, a window resizing) re-picks the layout.
+function _srLayoutChanged(){
+  var body = document.getElementById('srBody');
+  if(!body) return;
+  if(_srIsSplit()){
+    body.classList.remove('map-hidden', 'list-hidden');
+    _srMobileView = 'list';
+    if(!_srMap && document.getElementById('searchOverlay').classList.contains('active')) initSearchMap();
+  } else if(_srMobileView === 'list'){
+    body.classList.add('map-hidden'); body.classList.remove('list-hidden');
+  }
+  _srSetToggle();
+  _srHideStrip();
+  if(_srMap) requestAnimationFrame(function(){ _srMap.resize(); if(!_srMapHidden()){ if(_srMarkersPending) srRenderMarkers(_srMarkersPending); _srMapSync(); } });
+}
+function _srSetToggle(){
+  var toMap = _srMobileView === 'list';
+  var label = document.getElementById('srToggleLabel'), icon = document.getElementById('srToggleIcon'), btn = document.getElementById('srViewToggle');
+  if(label) label.textContent = toMap ? 'Map' : 'List';
+  if(btn) btn.setAttribute('aria-label', toMap ? 'Show the map' : 'Show the list');
+  if(icon) icon.innerHTML = toMap ? '<path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'
+    : '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>';
+}
+
+// Segmented controls in the filter sheet (kit .seg, Motion.indicator slides the pill).
+function _srSegSet(seg, val, instant, skipIndicator){
+  if(!seg) return;
+  var active = null;
+  seg.querySelectorAll('.seg-item').forEach(function(b){
+    var on = (b.getAttribute('data-val') || '') === (val || '');
+    b.setAttribute('aria-pressed', String(on));
+    if(on) active = b;
+  });
+  // skipIndicator: the caller places the indicator a frame later (it measures).
+  if(window.Motion && active && !skipIndicator) Motion.indicator(seg, active, {instant: !!instant});
+}
+function _srSegVal(seg){
+  var b = seg && seg.querySelector('.seg-item[aria-pressed="true"]');
+  return b ? (b.getAttribute('data-val') || '') : '';
+}
+
+function openSearchResults(filters){
+  filters = filters || {};
+  // GA4: track property search once the page is idle (gtag's first event on a
+  // page is a long task on a phone: it must not land inside the fade).
+  var _gaTerm = (filters.query||filters.textQuery)||'filter_search';
+  if(typeof gtag==='function') _lvIdle(function(){ gtag('event','search',{search_term:_gaTerm}); });
+  hideMobileCta();
+  _srWireOnce();
+  var overlay = document.getElementById('searchOverlay');
+  if(!overlay) return;
+
+  // Callers pass {location:'A,B', query} (hero, town pages, chat) or, from a
+  // saved search, {locations:[...], textQuery}. Both land in the same state.
+  var locs = Array.isArray(filters.locations) ? filters.locations.slice()
+    : (filters.location ? String(filters.location).split(',').map(function(s){ return s.trim(); }).filter(Boolean) : []);
+  var f = {type: filters.type || '', price: filters.price || '', beds: filters.beds || '', baths: filters.baths || '',
+    lot: filters.lot || '', restrictions: filters.restrictions || ''};
+  var typed = String(filters.query != null && filters.query !== '' ? filters.query : (filters.textQuery || '')).trim();
+  var textQuery = typed, soon = null;
+  // Plain words from the hero field ("3 bed under 500k near Sylva") become filters;
+  // anything the caller set explicitly wins. Addresses and MLS numbers stay a text lookup.
+  if(typed){
+    var p = parseNaturalQuery(typed);
+    if(!p.query){
+      textQuery = '';
+      if(!locs.length) locs = p.areas;
+      ['type','price','beds','baths','lot','restrictions'].forEach(function(k){ if(!f[k] && p[k]) f[k] = p[k]; });
+      soon = p.soon;
+    } else textQuery = p.query;
+  }
+  setSelectedAreas(locs);
+  _srSetSelect(document.getElementById('srfTypeSelect'), f.type);
+  _srSetSelect(document.getElementById('srfPriceSelect'), f.price, _srPriceLabel(f.price));
+  _srSetSelect(document.getElementById('srfBedsSelect'), f.beds);
+  _srSetSelect(document.getElementById('srfBathsSelect'), f.baths);
+  _srSetSelect(document.getElementById('srfLotSelect'), f.lot, _srLotLabel(f.lot));
+  _srSetSelect(document.getElementById('srfRestrictSelect'), f.restrictions);
+  var srTextInput = document.getElementById('srfTextQuery');
+  if(srTextInput) srTextInput.value = textQuery;
+  var nlInput = document.getElementById('srNlInput');
+  if(nlInput) nlInput.value = typed;
+  var nlClr = document.getElementById('srNlClear');
+  if(nlClr) nlClr.hidden = !typed;
+  _srNlNote(soon);
+
+  // Phones and tablets open on the list; 1100px and up shows map and list together.
+  var srBody = document.getElementById('srBody');
+  if(srBody){
+    if(_srIsSplit()) srBody.classList.remove('map-hidden', 'list-hidden');
+    else { srBody.classList.add('map-hidden'); srBody.classList.remove('list-hidden'); }
+    _srMobileView = 'list';
+    _srSetToggle();
+  }
+  _srHideStrip();
+
+  // Open: the overlay is laid out ahead (visibility hidden), so this is a 160ms fade.
+  overlay.classList.remove('is-instant');
+  var wasOpen = overlay.classList.contains('active');
+  overlay.classList.add('active');
+  clearTimeout(_srLockT);
+  if(!wasOpen){
+    // The overlay covers the screen, so the soft lock is enough (no page
+    // relayout, no scroll event). It still waits for the fade.
+    _srLockT = setTimeout(function(){ if(overlay.classList.contains('active')) _lockScroll(true); }, 180);
+    history.pushState({page:'search'},'','#search');
+  } else {
+    var list = document.getElementById('srListPanel');
+    if(list) list.scrollTop = 0; // a new search from inside (chat, saved search) starts at the top
+  }
+
+  // Results first (network), then the map once the fade has finished. Phones
+  // build the map when the browser is idle so the list never waits for it.
+  // The press frame only starts the fade; the search runs once it has painted.
+  _srApplySoon();
+  // Focus moves to the dialog itself (next frame, when its style is already
+  // computed): no ring on a button, and Tab goes on to the first control.
+  if(!wasOpen) requestAnimationFrame(function(){
+    if(overlay.classList.contains('active') && !overlay.contains(document.activeElement)) overlay.focus({preventScroll: true});
+  });
+  // MapLibre tracks its container's size itself; this resize only catches a
+  // change made while the overlay was hidden, after the fade so it costs no frame.
+  if(_srMap){ setTimeout(function(){ if(_srMap && overlay.classList.contains('active')) _srMap.resize(); }, 200); }
+  else if(_srIsSplit()) _srMapAfterFirstResults();
+  else _srIdleMapSoon();
+}
+// Desktop: the map's first build (style parse, shader compile: 30 to 80ms
+// tasks) waits until the first results have swapped in, so neither the fade
+// nor the skeleton-to-cards swap shares frames with it. The panel shows the
+// map-ground colour until then. Slow or failed searches build it after 1.5s.
+var _srMapWaitT = null, _srMapWaiting = false;
+function _srMapAfterFirstResults(){
+  _srMapWaiting = true;
+  clearTimeout(_srMapWaitT);
+  _srMapWaitT = setTimeout(_srMapBuildNow, 1500);
+}
+function _srMapAfterCards(){
+  if(!_srMapWaiting) return;
+  clearTimeout(_srMapWaitT);
+  _srMapWaitT = setTimeout(_srMapBuildNow, 220); // the swap is 160ms
+}
+function _srMapBuildNow(){
+  _srMapWaiting = false;
+  clearTimeout(_srMapWaitT);
+  var ov = document.getElementById('searchOverlay');
+  if(!_srMap && ov && ov.classList.contains('active')) initSearchMap();
+}
+// Phones build the map in the background once the person pauses for 2.5s
+// (each tap in the overlay restarts the wait), so its first draw never lands
+// on a tap. A tap on Map before then builds it at once.
+var _srIdleMapT = null;
+function _srIdleMapSoon(){
+  clearTimeout(_srIdleMapT);
+  _srIdleMapT = setTimeout(function(){
+    var ov = document.getElementById('searchOverlay');
+    var idle = window.requestIdleCallback || function(fn){ return setTimeout(fn, 0); };
+    idle(function(){ if(!_srMap && ov && ov.classList.contains('active')) initSearchMap(); }, {timeout: 3000});
+  }, 2500);
+}
+
+function closeSearch(instant){
   var overlay = document.getElementById('searchOverlay');
   if(!overlay || !overlay.classList.contains('active')) return;
+  showMobileCta();
+  _srCloseLayers();
+  // Escape and history back close at once; a tap fades out (140ms).
+  overlay.classList.toggle('is-instant', instant === true);
   overlay.classList.remove('active');
-  _unlockScroll();
+  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
+  // Unlock (a page relayout) and reset the list once the 140ms fade is over;
+  // Escape and Back close at once, so they unlock at once.
+  clearTimeout(_srLockT);
+  var _srAfterClose = function(){
+    if(overlay.classList.contains('active')) return;
+    var list = document.getElementById('srListPanel');
+    if(list) list.scrollTop = 0;
+    if(!document.querySelector('#propOverlay.active, #compareOverlay.active')) _unlockScroll();
+  };
+  if(instant === true) _srAfterClose();
+  else _srLockT = setTimeout(_srAfterClose, 160);
   // Reset curate mode on close
   if(_srCurateMode) toggleCurateMode();
   _srCollectionMode = false;
   _srCollectionIds = [];
   var banner = document.getElementById('srCollectionBanner');
   if(banner) banner.remove();
-  if(history.state && history.state.page === 'search') history.back();
+  // Pop our own entry; the flag keeps that popstate from closing anything else (chat).
+  if(history.state && history.state.page === 'search'){ window._srJustClosed = true; history.back(); }
 }
 
 // ═══ CURATED COLLECTIONS — Admin selects properties → shareable link ═══
@@ -4929,6 +6373,7 @@ function toggleCurateMode(){
   if(_srCurateMode){
     overlay.classList.add('curate-mode');
     btn.classList.add('active');
+    btn.setAttribute('aria-pressed', 'true');
     btn.title = 'Exit Curate Mode';
     _srCurateSelected = {};
     _srUpdateCurateBar();
@@ -4937,6 +6382,7 @@ function toggleCurateMode(){
   } else {
     overlay.classList.remove('curate-mode');
     btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', 'false');
     btn.title = 'Curate Collection';
     _srCurateSelected = {};
     // Remove curate bar
@@ -5048,8 +6494,10 @@ function openCollection(ids){
   // After overlay opens and filters run, inject banner
   setTimeout(function(){
     _srInjectCollectionBanner();
-    // Update region title
-    document.getElementById('srRegion').innerHTML = 'Curated Collection';
+    // Title reads "Cory's picks" (srApplyFilters puts "Homes in" back)
+    var pre = document.querySelector('#srHeading .sr-heading-pre');
+    if(pre) pre.textContent = '';
+    document.getElementById('srRegion').textContent = 'Cory\u2019s picks';
   }, 200);
 }
 
@@ -5106,12 +6554,56 @@ function _checkCollectionDeepLink(){
   } catch(e){ _warn('[CollectionDeepLink] Error:', e); return false; }
 }
 
+// Free CARTO basemaps (no key): Dark Matter in the dark theme, Voyager in light.
 function _srMapStyle(){
-  // Always use Voyager — CSS filter handles dark mode warmth/darkness
-  return 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
+  return document.documentElement.getAttribute('data-theme') === 'light'
+    ? 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json'
+    : 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+}
+// Pin colours from the tokens: surface pill with a hairline ring, gold when
+// hovered or selected, muted text once viewed, a heart prefix when saved.
+function _srPinPaint(){
+  var t = _srTokens();
+  var on = ['any', ['boolean', ['feature-state', 'hover'], false], ['boolean', ['feature-state', 'selected'], false]];
+  return {
+    'icon-color': ['case', on, t.gold, t.surface],
+    'icon-halo-color': ['case', on, t.gold, t.line2],
+    'icon-halo-width': 1,
+    'text-color': ['case', on, t.primaryText,
+      ['boolean', ['get', 'isFav'], false], t.goldText,
+      ['boolean', ['feature-state', 'viewed'], false], t.muted, t.text]
+  };
+}
+function _srApplyMapColors(){
+  if(!_srMap || !_srMapLayersReady) return;
+  var t = _srTokens(), pin = _srPinPaint();
+  Object.keys(pin).forEach(function(k){ _srMap.setPaintProperty('unclustered-point', k, pin[k]); });
+  _srMap.setPaintProperty('town-labels', 'text-color', t.text);
+  _srMap.setPaintProperty('town-labels', 'text-halo-color', 'rgba(' + t.bgRgb + ',0.85)');
+  _srMap.setPaintProperty('town-boundary-fill', 'fill-color', t.gold);
+  _srMap.setPaintProperty('town-boundary-line', 'line-color', t.gold);
+  ['drawing-fill','drawing-line','drawing-preview-line'].forEach(function(id){
+    if(_srMap.getLayer(id)) _srMap.setPaintProperty(id, id === 'drawing-fill' ? 'fill-color' : 'line-color', t.gold);
+  });
+}
+// Theme switch: new basemap, then the app layers go back on (style.load).
+var _srStyleSwap = false;
+function _srSwapMapTheme(){
+  _srTok = null;
+  if(!_srMap) return;
+  var want = _srMapStyle();
+  if(_srMap._srStyleUrl === want){ _srApplyMapColors(); return; }
+  _srMap._srStyleUrl = want;
+  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
+  _srMapLayersReady = false;
+  _srStyleSwap = true;
+  // diff:false forces a full style load, so 'style.load' fires and the app
+  // layers are added back (a diffed swap drops them silently).
+  _srMap.setStyle(want, {diff: false});
 }
 
 function _srAddMapLayers(){
+  var tok = _srTokens();
   // Town labels
   var townLabelCoords = {
     'Waynesville':{lat:35.4887,lng:-83.0055},'Sylva':{lat:35.3836,lng:-83.2100},
@@ -5129,8 +6621,6 @@ function _srAddMapLayers(){
       })}
     });
   }
-  var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-
   // Hide CARTO native place labels — we use our own town-labels layer
   var styleLayers = _srMap.getStyle().layers || [];
   styleLayers.forEach(function(layer){
@@ -5148,8 +6638,8 @@ function _srAddMapLayers(){
         'text-allow-overlap':true, 'text-ignore-placement':true
       },
       paint:{
-        'text-color': isDark ? '#F5F0E8' : '#2A2520',
-        'text-halo-color': isDark ? 'rgba(0,0,0,0.8)' : 'rgba(255,255,255,0.8)',
+        'text-color': tok.text,
+        'text-halo-color': 'rgba(' + tok.bgRgb + ',0.85)',
         'text-halo-width':2
       }
     });
@@ -5163,75 +6653,67 @@ function _srAddMapLayers(){
       data:{type:'FeatureCollection',features:[]},
       promoteId:'_numId'
     });
-    // Create + add SDF background image for price label boxes (tinted via icon-color)
-    _srMap.addImage('price-bg', _srCreatePriceBg(), {width:20, height:20, pixelRatio:1, sdf:true});
+    // SDF pill (tinted via icon-color, ringed via icon-halo); see _srCreatePriceBg.
+    // No stretch zones: MapLibre 5.1 draws an SDF icon with stretchX/stretchY at
+    // a huge size under icon-text-fit (it covered the map). Plain scaling keeps
+    // the rounded ends.
+    if(!_srMap.hasImage('price-bg')) _srMap.addImage('price-bg', _srCreatePriceBg(), {pixelRatio:1, sdf:true});
 
-    // Price labels — GPU symbol layer with SDF background box.
-    // Collision detection auto-hides overlapping labels; more appear as user zooms in.
-    // Box color: gold (default), cream (viewed), rose (favorited), bright (hover)
+    // Price pins: GPU symbol layer. Collision detection hides overlapping pins;
+    // more appear as the user zooms in. Colours: _srPinPaint() (kit tokens).
     _srMap.addLayer({
       id:'unclustered-point', type:'symbol', source:'listings',
       layout:{
         'icon-image':'price-bg',
         'icon-text-fit':'both',
-        'icon-text-fit-padding':[3, 6, 3, 6],
+        'icon-text-fit-padding':[5, 10, 5, 10],
         'icon-allow-overlap':false,
         'text-field':['case',
           ['boolean',['get','isFav'],false], ['concat','\u2665 ',['get','priceLabel']],
           ['get','priceLabel']],
-        'text-font':['Open Sans Semibold','Arial Unicode MS Bold'],
-        'text-size':11,
+        // CARTO's glyph server has no "Open Sans Semibold" (404, so no pins drew).
+        'text-font':['Open Sans Bold','Arial Unicode MS Bold'],
+        'text-size':12,
         'text-allow-overlap':false,
         'text-ignore-placement':false,
         'text-anchor':'center',
-        'text-padding':2,
+        'text-padding':3,
         'symbol-sort-key':['get','price']
       },
-      paint:{
-        'icon-color':['case',
-          ['boolean',['feature-state','hover'],false], isDark ? '#E8D5B0' : '#A08850',
-          ['boolean',['get','isFav'],false], '#C0616B',
-          ['boolean',['feature-state','viewed'],false], isDark ? '#3D3A32' : '#D8D2C8',
-          isDark ? '#C4B08C' : '#8B7748'],
-        'text-color':['case',
-          ['boolean',['feature-state','hover'],false], isDark ? '#0C0B09' : '#FFFFFF',
-          ['boolean',['get','isFav'],false], '#FFFFFF',
-          ['boolean',['feature-state','viewed'],false], isDark ? '#8a8a7a' : '#777',
-          isDark ? '#1A1815' : '#FFFFFF'],
-        'text-halo-width':0
-      }
+      paint:_srPinPaint()
     });
   }
 
   // Town boundary overlay (loaded once, filtered dynamically by area selection)
   if(!_srMap.getSource('town-boundaries')){
+    // Root-relative so it also loads from /towns/ pages.
     _srMap.addSource('town-boundaries',{
       type:'geojson',
-      data:'data/town-boundaries.geojson'
+      data:'/data/town-boundaries.geojson'
     });
     _srMap.addLayer({
       id:'town-boundary-fill', type:'fill', source:'town-boundaries',
-      paint:{'fill-color':'#C4B08C','fill-opacity':0.06},
+      paint:{'fill-color':tok.gold,'fill-opacity':0.06},
       filter:['in','name','']
     }, 'town-labels');
     _srMap.addLayer({
       id:'town-boundary-line', type:'line', source:'town-boundaries',
-      paint:{'line-color': isDark ? '#C4B08C' : '#8B7748', 'line-width':2, 'line-opacity':0.5},
+      paint:{'line-color':tok.gold, 'line-width':2, 'line-opacity':0.5},
       filter:['in','name','']
     }, 'town-labels');
   }
 
-  // Drawing overlay source
+  // Drawing overlay source (drawn shapes survive a basemap swap)
   if(!_srMap.getSource('drawing')){
-    _srMap.addSource('drawing',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+    _srMap.addSource('drawing',{type:'geojson',data:{type:'FeatureCollection',features:_srDrawnShapes || []}});
     _srMap.addLayer({
       id:'drawing-fill', type:'fill', source:'drawing',
-      paint:{'fill-color':'#C4B08C','fill-opacity':0.12}
-    });
+      paint:{'fill-color':tok.gold,'fill-opacity':0.12}
+    }, 'unclustered-point');
     _srMap.addLayer({
       id:'drawing-line', type:'line', source:'drawing',
-      paint:{'line-color':'#C4B08C','line-width':2}
-    });
+      paint:{'line-color':tok.gold,'line-width':2}
+    }, 'unclustered-point');
     _srDrawnSourceAdded = true;
   }
 
@@ -5240,21 +6722,65 @@ function _srAddMapLayers(){
     _srMap.addSource('drawing-preview',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     _srMap.addLayer({
       id:'drawing-preview-line', type:'line', source:'drawing-preview',
-      paint:{'line-color':'#C4B08C','line-width':2,'line-dasharray':[6,4]}
-    });
+      paint:{'line-color':tok.gold,'line-width':2,'line-dasharray':[6,4]}
+    }, 'unclustered-point');
   }
 
   _srMapLayersReady = true;
+  _srApplyBoundaryFilter();
 }
+
+// The hidden map (phones and tablets in list view) still redraws on every
+// filter or camera change, a long frame on a phone. Those changes wait until
+// the browser is idle (or the map shows, whichever is first), so the map is
+// still framed and its tiles loaded when the person taps Map.
+var _srBoundaryPending = false, _srFitPending = null, _srMapSyncT = 0;
+function _srMapLater(){
+  if(_srMapSyncT) return;
+  var run = function(){ _srMapSyncT = 0; _srMapSync(); };
+  _srMapSyncT = window.requestIdleCallback ? requestIdleCallback(run, {timeout: 1200}) : setTimeout(run, 300);
+}
+function _srMapSync(){
+  if(!_srMap) return;
+  if(_srBoundaryPending){ _srBoundaryPending = false; _srApplyBoundaryFilter(true); }
+  if(_srFitPending && _srMapLayersReady){
+    var f = _srFitPending; _srFitPending = null;
+    _srProgrammaticMove = true;
+    f.opts.duration = 0;
+    _srMap.fitBounds(f.bounds, f.opts);
+  }
+}
+// fitBounds, unless the map is hidden: then it waits for _srMapSync.
+function _srFitOrLater(bounds, opts){
+  if(_srMapHidden()){ _srFitPending = {bounds: bounds, opts: opts}; _srProgrammaticMove = false; _srMapLater(); return; }
+  _srFitPending = null;
+  _srMap.fitBounds(bounds, opts);
+}
+// Outline the chosen towns on the map.
+function _srApplyBoundaryFilter(now){
+  if(!_srMapLayersReady || !_srMap || !_srMap.getLayer('town-boundary-fill')) return;
+  if(!now && _srMapHidden()){ _srBoundaryPending = true; _srMapLater(); return; }
+  _srBoundaryPending = false;
+  var names = [];
+  getSelectedAreas().forEach(function(a){
+    (AREA_CITIES[a] || [a]).forEach(function(c){ if(names.indexOf(c) === -1) names.push(c); });
+  });
+  var bFilter = ['in','name'].concat(names.length ? names : ['']);
+  _srMap.setFilter('town-boundary-fill', bFilter);
+  _srMap.setFilter('town-boundary-line', bFilter);
+}
+// Map camera moves honour reduced motion (a jump instead of a glide).
+function _srFitOpts(o){ if(_srReduced() || _srMapHidden()) o.duration = 0; return o; }
 
 function initSearchMap(){
   try {
+    var _styleUrl = _srMapStyle();
     _srMap = new maplibregl.Map({
       container:'srMap',
-      style:_srMapStyle(),
+      style:_styleUrl,
       center:[-83.20, 35.38],
       zoom:9,
-      attributionControl:true,
+      attributionControl:{compact:true},
       dragRotate:false,
       pitchWithRotate:false,
       touchZoomRotate:true,
@@ -5283,19 +6809,28 @@ function initSearchMap(){
 
     _srMap.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
 
+    _srMap._srStyleUrl = _styleUrl;
     // Once style loads, add data layers
     function _srOnMapReady(){
       if(_srMapLayersReady) return; // prevent double-call
       _srAddMapLayers();
+      var ld = document.getElementById('srMapLoading');
+      var swapped = _srStyleSwap; _srStyleSwap = false;
+      // First build: the map fades in over the map-ground placeholder (160ms)
+      // instead of cutting in. A theme swap redraws in place.
+      if(!swapped && window.Motion) Motion.swap(ld, document.getElementById('srMap'));
+      else if(ld) ld.hidden = true;
       // If listings already loaded, render markers + fit bounds + apply viewed/fav states
       if(_srAllFilteredResults && _srAllFilteredResults.length > 0){
         srRenderMarkers(_srAllFilteredResults);
         var withCoords = _srAllFilteredResults.filter(function(l){return l.lat && l.lng});
-        if(withCoords.length > 0){
+        if(withCoords.length > 0 && !swapped){
           _srProgrammaticMove = true;
           var bounds = new maplibregl.LngLatBounds();
           withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
-          _srMap.fitBounds(bounds, {padding:40, maxZoom:13});
+          _srMap.fitBounds(bounds, {padding:40, maxZoom:13, duration:0});
+          // The list was rendered before the map existed; narrow it to the view now.
+          if(_srIsSplit()) srFilterCardsByViewport();
         }
         srApplyViewedFavStates();
       }
@@ -5329,13 +6864,21 @@ function initSearchMap(){
         _srMap.setFeatureState({source:'listings',id:_srHoveredFeatureId},{hover:false});
         _srHoveredFeatureId = null;
       }
-      var h = document.querySelector('.sr-card.highlighted');
-      if(h) h.classList.remove('highlighted');
+      srUnhighlightCardById();
     });
 
+    // Pin tap: a popup card beside the list (desktop) or the card strip (phones).
     _srMap.on('click','unclustered-point',function(e){
-      if(e.features && e.features.length)
-        _srShowMarkerPopup(e.features[0].properties.id, e.features[0].geometry.coordinates);
+      if(_srIsDrawing()) return;
+      if(!e.features || !e.features.length) return;
+      e.originalEvent && (e.originalEvent._srPin = true);
+      var lid = e.features[0].properties.id;
+      if(_srIsSplit()) _srShowMarkerPopup(lid, e.features[0].geometry.coordinates);
+      else _srShowStripCard(lid);
+    });
+    _srMap.on('click', function(e){
+      if(e.originalEvent && e.originalEvent._srPin) return;
+      if(!_srIsSplit() && !_srIsDrawing()) _srHideStrip();
     });
 
     // Auto-filter cards to viewport after zoom/pan settles.
@@ -5351,23 +6894,31 @@ function initSearchMap(){
       }, 1000);
     });
 
-    // Freehand drawing events
-    _srMap.on('mousedown',function(e){
-      if(!_srFreedrawing) return;
+    // Freehand drawing events (mouse and one finger)
+    function _fdStart(e){
+      if(!_srFreedrawing || (e.points && e.points.length > 1)) return;
       _srFreedrawPoints = [[e.lngLat.lng, e.lngLat.lat]];
       _srFreedrawLine = {type:'Feature',geometry:{type:'LineString',coordinates:_srFreedrawPoints}};
       if(_srMap.getSource('drawing-preview')) _srMap.getSource('drawing-preview').setData({type:'FeatureCollection',features:[_srFreedrawLine]});
-    });
-    _srMap.on('mousemove',function(e){
+    }
+    function _fdMove(e){
       if(!_srFreedrawing || !_srFreedrawLine) return;
+      if(e.originalEvent && e.originalEvent.cancelable && e.type === 'touchmove') e.originalEvent.preventDefault();
       _srFreedrawPoints.push([e.lngLat.lng, e.lngLat.lat]);
       _srFreedrawLine.geometry.coordinates = _srFreedrawPoints;
       if(_srMap.getSource('drawing-preview')) _srMap.getSource('drawing-preview').setData({type:'FeatureCollection',features:[_srFreedrawLine]});
-    });
-    _srMap.on('mouseup',function(e){
+    }
+    _srMap.on('mousedown', _fdStart);
+    _srMap.on('touchstart', _fdStart);
+    _srMap.on('mousemove', _fdMove);
+    _srMap.on('touchmove', _fdMove);
+    _srMap.on('touchend', function(e){ _fdEnd(e); });
+    _srMap.on('mouseup', function(e){ _fdEnd(e); });
+    function _fdEnd(e){
       if(!_srFreedrawing || !_srFreedrawLine) return;
       _srFreedrawing = false;
       _srMap.dragPan.enable();
+      if(_srMap.touchZoomRotate) _srMap.touchZoomRotate.enable();
       _srMap.getCanvas().style.cursor = '';
       // Clear preview
       if(_srMap.getSource('drawing-preview')) _srMap.getSource('drawing-preview').setData({type:'FeatureCollection',features:[]});
@@ -5387,13 +6938,15 @@ function initSearchMap(){
       document.getElementById('srDrawClear').style.display = '';
       document.querySelectorAll('.sr-draw-btn').forEach(function(b){b.classList.remove('active')});
       document.getElementById('srDrawFree').classList.add('active');
-    });
+    }
 
   } catch(e) {
     console.error('Map init error:', e);
-    document.getElementById('srMapLoading').innerHTML = '<span style="color:var(--text-muted)">Map requires internet connection</span>';
+    var ld = document.getElementById('srMapLoading');
+    if(ld){ ld.hidden = false; ld.innerHTML = '<span>The map needs an internet connection. The list still works.</span>'; }
   }
 }
+function _srIsDrawing(){ return _srFreedrawing || !!(_srMap && _srMap.getCanvas().style.cursor === 'crosshair'); }
 
 function srApplyFilters(){
   var selectedAreas = getSelectedAreas();
@@ -5412,33 +6965,13 @@ function srApplyFilters(){
   }
   var sort = sortEl.value;
 
-  // Highlight active filters (select-based chips)
-  document.querySelectorAll('.sr-filter-chip:not(.sr-multi-chip)').forEach(function(c){
-    var sel = c.querySelector('select');
-    if(sel) c.classList.toggle('active', sel.value !== '');
-  });
-  // Location chip active state managed by updateLocLabel()
+  // Chip row, Filters badge and Clear all follow the filter state.
   updateLocLabel();
-  // Highlight text search chip if has content
-  var textChip = document.getElementById('srfTextChip');
-  if(textChip) textChip.classList.toggle('active', textQuery.length > 0);
+  srSyncChips();
+  if(!_srSkipMapFit) _srHideStrip();
 
   // Update town boundary outlines on map
-  if(_srMapLayersReady && _srMap && _srMap.getLayer('town-boundary-fill')){
-    if(selectedAreas.length > 0){
-      var boundaryNames = [];
-      selectedAreas.forEach(function(a){
-        var cities = AREA_CITIES[a] || [a];
-        cities.forEach(function(c){ if(boundaryNames.indexOf(c)===-1) boundaryNames.push(c); });
-      });
-      var bFilter = ['in','name'].concat(boundaryNames);
-      _srMap.setFilter('town-boundary-fill', bFilter);
-      _srMap.setFilter('town-boundary-line', bFilter);
-    } else {
-      _srMap.setFilter('town-boundary-fill', ['in','name','']);
-      _srMap.setFilter('town-boundary-line', ['in','name','']);
-    }
-  }
+  _srApplyBoundaryFilter();
 
   // Collection mode: show only curated properties when filters are all defaults
   if(_srCollectionMode && !type && !price && !beds && !baths && !lot && !restrict && !textQuery && selectedAreas.length === 0){
@@ -5458,14 +6991,14 @@ function srApplyFilters(){
         if(withCoords.length > 0){
           var bounds = new maplibregl.LngLatBounds();
           withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
-          _srMap.fitBounds(bounds, {padding:60, maxZoom:14});
+          _srFitOrLater(bounds, {padding:60, maxZoom:14});
         } else { _srProgrammaticMove = false; }
       } else { _srProgrammaticMove = false; }
     }
     if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
     window._srCardRenderRAF = requestAnimationFrame(function(){
       window._srCardRenderRAF = null;
-      document.getElementById('srCount').textContent = collectionResults.length + ' propert' + (collectionResults.length!==1?'ies':'y');
+      document.getElementById('srCount').textContent = collectionResults.length + (collectionResults.length !== 1 ? ' homes' : ' home');
       srRenderCards(collectionResults);
     });
     // Don't update URL hash for collection view
@@ -5485,8 +7018,10 @@ function srApplyFilters(){
   // Region title + URL hash reflect filter intent immediately, not response.
   var region = 'Western NC';
   if(selectedAreas.length === 1) region = AREA_LABELS[selectedAreas[0]] || selectedAreas[0];
-  else if(selectedAreas.length > 1) region = selectedAreas.length + ' Areas';
+  else if(selectedAreas.length > 1) region = selectedAreas.length + ' areas';
   document.getElementById('srRegion').textContent = region;
+  var _srPre = document.querySelector('#srHeading .sr-heading-pre');
+  if(_srPre && !_srCollectionMode) _srPre.textContent = 'Homes in ';
 
   var params = new URLSearchParams();
   if(selectedAreas.length > 0) params.set('location', selectedAreas.join(','));
@@ -5497,12 +7032,18 @@ function srApplyFilters(){
   if(lot) params.set('lot',lot);
   if(restrict) params.set('restrictions',restrict);
   var hashStr = '#search' + (params.toString() ? '?' + params.toString() : '');
-  history.replaceState({page:'search'},'',hashStr);
+  // replaceState is slow in Chrome (about 12ms on a phone): keep it out of the
+  // press frame. Only our own entry is rewritten, never a listing's.
+  clearTimeout(_srHashT);
+  _srHashT = setTimeout(function(){
+    if(history.state && history.state.page === 'search') history.replaceState({page:'search'}, '', hashStr);
+  }, 400);
 
   // Show a searching indicator while the RPC is in flight. The render
   // pipeline will overwrite this with the actual count.
   var _countEl = document.getElementById('srCount');
-  if(_countEl) _countEl.textContent = 'Searching…';
+  if(_countEl) _countEl.textContent = 'Searching';
+  _srMarkLoading(true);
 
   // ── Build the search_listings RPC parameter object ──
   // When a text query is present, skip area filter so address/MLS searches
@@ -5519,9 +7060,12 @@ function srApplyFilters(){
   }
   var rpcMinPrice = null, rpcMaxPrice = null;
   if(price) {
+    // '500000-' (and up) has no top; an empty half is unbounded, never NaN.
     var _pp = price.split('-');
     rpcMinPrice = parseInt(_pp[0], 10);
     rpcMaxPrice = parseInt(_pp[1], 10);
+    if(isNaN(rpcMinPrice) || rpcMinPrice <= 0) rpcMinPrice = null;
+    if(isNaN(rpcMaxPrice) || rpcMaxPrice >= 99999999) rpcMaxPrice = null;
   }
   // Lot size band, e.g. '1-3' → 1 to 3 acres, '25-' → 25 acres and up.
   // An empty half means unbounded on that side, so parseFloat('') → NaN → null.
@@ -5540,6 +7084,10 @@ function srApplyFilters(){
     var _sp = sort.split('-');
     rpcSortKey = _sp[0]; rpcSortDir = _sp[1] || 'asc';
   }
+  // search_listings sorts by relevance, daysOnMarket, price, priceSqft and priceAcre
+  // only; Most bedrooms and Largest home are sorted here once the rows arrive.
+  var clientSort = (rpcSortKey === 'beds' || rpcSortKey === 'sqft') ? rpcSortKey : null;
+  if(clientSort){ rpcSortKey = 'daysOnMarket'; rpcSortDir = 'asc'; }
 
   var rpcParams = {
     p_cities:        rpcCities,
@@ -5560,9 +7108,13 @@ function srApplyFilters(){
   // Sequence guard — fast typing in the text input fires srApplyFilters per
   // keystroke. The seq counter ensures only the latest RPC's response renders.
   var seq = ++_srSearchSeq;
+  _srLastRpc = rpcParams;
 
   MLS_GRID.searchListings(rpcParams).then(function(results) {
     if(seq !== _srSearchSeq) return; // a newer call superseded us
+    results = results || [];
+    // The search returns at most p_limit rows: say "1,000+" rather than a false total.
+    _srResultsCapped = results.length >= (rpcParams.p_limit || 1000) && !_srSpatialFilters.length;
 
     // Spatial-shape filter stays client-side — the shape predicates are
     // runtime functions, not server-evaluable.
@@ -5572,6 +7124,8 @@ function srApplyFilters(){
         return _srSpatialFilters.some(function(fn){ return fn(l.lat, l.lng); });
       });
     }
+    if(clientSort === 'beds') results = results.slice().sort(function(a, b){ return (b.beds || 0) - (a.beds || 0) || (b.price || 0) - (a.price || 0); });
+    else if(clientSort === 'sqft') results = results.slice().sort(function(a, b){ return (b.sqft || 0) - (a.sqft || 0); });
 
     // Store full filtered results (before viewport filtering)
     _srAllFilteredResults = results;
@@ -5582,34 +7136,20 @@ function srApplyFilters(){
 
   // Fit map to results — context-aware zoom based on selected areas
   // Skip when silently refreshing data (e.g., MLS init callback) to preserve user's zoom
+  var fitted = false;
   if(!_srSkipMapFit){
     // Flag suppresses "Search this area" button from the resulting moveend
     _srProgrammaticMove = true;
     if(_srMap && _srMapLayersReady){
       var withCoords = results.filter(function(l){return l.lat && l.lng});
       if(withCoords.length > 0){
-        if(selectedAreas.length === 1){
-          // Single town: fit bounds to all listings in area + town center
-          var tc = TOWN_COORDS[selectedAreas[0]];
-          var bounds = new maplibregl.LngLatBounds();
-          withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
-          if(tc) bounds.extend([tc.lng, tc.lat]);
-          _srMap.fitBounds(bounds, {padding:60, maxZoom:14});
-        } else if(selectedAreas.length > 1){
-          // Multiple towns: fit bounds including town centers for tight framing
-          var bounds = new maplibregl.LngLatBounds();
-          withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
-          selectedAreas.forEach(function(a){
-            var tc = TOWN_COORDS[a];
-            if(tc) bounds.extend([tc.lng, tc.lat]);
-          });
-          _srMap.fitBounds(bounds, {padding:60, maxZoom:13});
-        } else {
-          // No town filter: fit to all results
-          var bounds = new maplibregl.LngLatBounds();
-          withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
-          _srMap.fitBounds(bounds, {padding:40, maxZoom:13});
-        }
+        var bounds = new maplibregl.LngLatBounds();
+        withCoords.forEach(function(l){ bounds.extend([l.lng, l.lat]); });
+        // Town filters frame the town centres too, for a tighter view.
+        selectedAreas.forEach(function(a){ var tc = TOWN_COORDS[a]; if(tc) bounds.extend([tc.lng, tc.lat]); });
+        var pad = _srIsSplit() ? 60 : 40;
+        _srFitOrLater(bounds, _srFitOpts({padding:pad, maxZoom: selectedAreas.length === 1 ? 14 : 13, duration:400}));
+        fitted = true;
       } else {
         _srProgrammaticMove = false; // Nothing to animate to
       }
@@ -5622,121 +7162,233 @@ function srApplyFilters(){
   // Cancellable via window._srCardRenderRAF if a new zoom starts before cards finish.
   if(window._srCardRenderRAF) cancelAnimationFrame(window._srCardRenderRAF);
   var _cardResults = results; // capture for closure
-  var _listHidden = document.getElementById('srBody').classList.contains('list-hidden');
   window._srCardRenderRAF = requestAnimationFrame(function(){
     window._srCardRenderRAF = null;
-    // Skip card DOM when list is hidden (mobile map-only) — saves memory on iPhones
-    if(_listHidden){
-      document.getElementById('srCount').textContent = _cardResults.length + ' listing' + (_cardResults.length!==1?'s':'');
-      var _saBtn = document.getElementById('srSearchAreaBtn');
-      if(_saBtn) _saBtn.classList.remove('visible');
-      return;
-    }
-    var _mapVisible = _srMap && !document.getElementById('srBody').classList.contains('map-hidden');
-    // Only narrow the card list to the map viewport once the map's layers are
-    // actually loaded. On the very first overlay open the search RPC can resolve
-    // before the map finishes loading, so fitBounds is skipped and getBounds()
-    // still returns the default pre-fit view — which excludes the results. That
-    // produced an empty "0 of N in view" list on the first search until the user
-    // closed the overlay and searched again (the map was ready the second time).
-    // Until the map is ready, render the full result set instead of viewport-filtering.
-    var _mapReady = _mapVisible && _srMapLayersReady;
-    if(_srSpatialFilters.length > 0) {
-      document.getElementById('srCount').textContent = _cardResults.length + ' listing' + (_cardResults.length!==1?'s':'');
-      srRenderCards(_cardResults);
-    } else if(_mapReady) {
-      var bounds = _srMap.getBounds();
-      var inView = _cardResults.filter(function(l){
-        return l.lat && l.lng && bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
-      });
-      _srCurrentResults = inView;
-      document.getElementById('srCount').textContent = inView.length + ' of ' + _cardResults.length + ' listing' + (_cardResults.length!==1?'s':'') + ' in view';
-      srRenderCards(inView);
-    } else {
-      document.getElementById('srCount').textContent = _cardResults.length + ' listing' + (_cardResults.length!==1?'s':'');
-      srRenderCards(_cardResults);
-    }
     var _saBtn = document.getElementById('srSearchAreaBtn');
     if(_saBtn) _saBtn.classList.remove('visible');
+    // In the split view the list follows the map. After a fit every result is in
+    // view, so the list is the whole set; a silent refresh keeps the user's view.
+    // Homes without map coordinates (address withheld) always stay in the list.
+    var list = _cardResults;
+    var narrowed = _srIsSplit() && _srMap && _srMapLayersReady && !fitted && !_srSpatialFilters.length;
+    if(narrowed){
+      var b = _srMap.getBounds();
+      list = _cardResults.filter(function(l){ return !(l.lat && l.lng) || b.contains(new maplibregl.LngLat(l.lng, l.lat)); });
+    }
+    _srCurrentResults = list;
+    _srSetCount(list.length, _cardResults.length);
+    srRenderCards(list);
+    _srMapAfterCards();
   });
   }).catch(function(err){
     if(seq !== _srSearchSeq) return; // stale call's failure — ignore
     _warn('[search] RPC failed:', err && (err.message || err));
     var _countEl2 = document.getElementById('srCount');
-    if(_countEl2) _countEl2.textContent = 'Search unavailable. Please retry.';
+    if(_countEl2) _countEl2.textContent = 'Search unavailable';
+    _srRenderError();
   });
+}
+var _srLastRpc = null, _srResultsCapped = false, _srHashT = null, _srLockT = null;
+
+// Result count line: "128 homes", or "24 of 128 in view" when the map narrows it.
+function _srSetCount(shown, total){
+  var el = document.getElementById('srCount');
+  if(!el) return;
+  var word = function(n){ return n === 1 ? ' home' : ' homes'; };
+  var tot = total.toLocaleString() + (_srResultsCapped ? '+' : '');
+  el.textContent = shown === total ? tot + word(total) : shown.toLocaleString() + ' of ' + tot + ' in view';
+}
+// Results are loading: the first time a skeleton grid, later the current cards dim
+// slightly (after 120ms, so fast answers never flicker) until the new ones land.
+var _SR_SKEL = '<div class="lcard sr-skel-card" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="sr-skel"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>';
+function _srMarkLoading(on){
+  var c = document.getElementById('srCards');
+  if(!c) return;
+  c.setAttribute('aria-busy', on ? 'true' : 'false');
+  if(!on){ c.classList.remove('is-loading'); return; }
+  if(!c.querySelector('.sr-card')){
+    var n = _srIsSplit() ? 6 : 4, h = '';
+    for(var i = 0; i < n; i++) h += _SR_SKEL;
+    c.innerHTML = h;
+    c.classList.add('is-skeleton');
+  } else c.classList.add('is-loading');
+}
+function _srRenderError(){
+  var c = document.getElementById('srCards');
+  if(!c) return;
+  _srMarkLoading(false);
+  c.classList.remove('is-skeleton');
+  c.innerHTML = '<div class="empty sr-error" role="alert"><div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5M12 16.5v.01"/><circle cx="12" cy="12" r="9"/></svg></div>' +
+    '<h3 class="empty-title">Search is not loading right now</h3><p class="empty-text">Check your connection and try again. Cory can also send you listings directly at (828) 506-6413.</p>' +
+    '<button type="button" class="btn btn-primary" onclick="srApplyFilters()">Try again</button></div>';
+  if(window.Motion) Motion.swap(null, c);
 }
 
 var _srCardLookup = {}; // listing ID → listing object (for delegated click handler)
+// Restrictions line: only when the MLS says something. Everyone reads hoaFacts().
+function _srRestrictLine(l){
+  var known = (l.restrictions && l.restrictions !== 'unknown') || typeof l.hoaFee === 'number' || (l.restrictionsList && l.restrictionsList.length);
+  if(!known) return '';
+  var f = hoaFacts(l), r = f.restrictions.value;
+  var txt = r === 'Yes' ? 'Restrictions: Yes' : r === 'No' ? 'Restrictions: No, verify with the deed' : 'Restrictions: not stated, ask Cory';
+  if(/\$/.test(f.hoaFee.value)) txt += '. HOA ' + f.hoaFee.value;
+  else if(f.hoa.value === 'Yes') txt += '. HOA: yes';
+  else if(f.hoa.value === 'No') txt += '. No HOA';
+  return '<span class="lcard-restrict">' + _hEsc(txt) + '</span>';
+}
+// Search result card: the kit .lcard. Five pieces of text at most: price,
+// address, facts, restrictions, listing broker (IDX attribution on every card).
+var _SR_CMP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg>';
+function _srCardHtml(l, opts){
+  opts = opts || {};
+  var lid = _srLid(l);
+  var place = (l.address || '') + ', ' + (l.city || '') + ', NC';
+  var st = l.status || 'Active';
+  var dom = typeof l.daysOnMarket === 'number' ? l.daysOnMarket : null;
+  var isDemo = l.mlsId && String(l.mlsId).indexOf('DEMO') === 0;
+  var badge = isDemo ? '<span class="lcard-badge">Sample listing</span>'
+    : st === 'Pending' ? '<span class="lcard-badge">Pending</span>'
+    : (st === 'Under Contract' || st === 'Active Under Contract') ? '<span class="lcard-badge">Under contract</span>'
+    : (dom !== null && dom <= 7) ? '<span class="lcard-badge is-new">New</span>' : '';
+  var media = l.photo
+    ? '<img src="' + _hEsc(l.photo) + '" alt="' + _hEsc('Photo of ' + place) + '" loading="' + (opts.eager ? 'eager' : 'lazy') + '" decoding="async" width="800" height="600">'
+    : '<span class="sr-noimg">Photo coming soon</span>';
+  var facts = [];
+  // Some MLS rows carry 99999 acres as a "not entered" placeholder: leave it off.
+  var lotTxt = l.lot && _parseLotAcres(l.lot) < 9999 ? l.lot : '';
+  if(l.type === 'Land'){ facts.push('Land'); if(lotTxt) facts.push(lotTxt); }
+  else {
+    if(l.type && l.type !== 'Single Family') facts.push(_SR_TYPE_LABELS[l.type] || l.type);
+    if(l.beds) facts.push(l.beds + ' bd');
+    if(l.baths) facts.push(l.baths + ' ba');
+    if(_hasSqftData(l)) facts.push(_formatSqft(l).replace(/[\u2013\u2014]/g, ' to ') + ' sq ft');
+    if(lotTxt) facts.push(lotTxt);
+  }
+  // Sorting by value shows that value beside the price.
+  var est = '';
+  if(opts.sort === 'priceSqft-asc' && l.sqft > 0 && l.price) est = '$' + Math.round(l.price / l.sqft).toLocaleString('en-US') + ' / sq ft';
+  else if(opts.sort === 'priceAcre-asc'){ var ac = _parseLotAcres(l.lot); if(ac > 0 && l.price) est = '$' + Math.round(l.price / ac).toLocaleString('en-US') + ' / acre'; }
+  var by = []; if(l.listAgent) by.push(l.listAgent); if(l.listOffice) by.push(l.listOffice);
+  var mls = _formatMlsNums(l);
+  var attrib = (by.length ? 'Listed by ' + by.join(', ') : 'Listing courtesy of the MLS') + (mls ? '. ' + mls : '');
+  var id = l.mlsId || ((l.address || '') + ' ' + (l.city || '') + ' nc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  var cmpOn = !!_srCompare[lid];
+  var isPickCard = typeof opts.pick === 'boolean'; // saved-homes grid: a compare check on the photo
+  var cls = 'lcard sr-card' + (isPickCard ? ' sv-card' + (opts.pick ? ' is-picked' : '') : '') + (_srCurateMode && _srCurateSelected[lid] ? ' curate-selected' : '');
+  return '<article class="' + cls + '" data-lid="' + _hEsc(lid) + '"' + (l.listingKey ? ' data-lk="' + _hEsc(l.listingKey) + '"' : '') + (opts.compareKey ? ' data-compare-key="' + _hEsc(opts.compareKey) + '"' : '') + '>' +
+    '<div class="lcard-media sr-card-img">' + media + badge +
+      (_srCurateMode && !isPickCard ? '<div class="sr-curate-check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></div>' : '') +
+    '</div>' +
+    (isPickCard ? '<button type="button" class="sv-pick" aria-pressed="' + opts.pick + '" aria-label="' + _hEsc('Compare ' + (l.address || 'this home')) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></button>' : '') +
+    cardFavHtml(l.address || '', l.city || '') +
+    (opts.noCompare ? '' : '<button type="button" class="sr-cmp" aria-pressed="' + cmpOn + '" data-cmp="' + _hEsc(lid) + '" aria-label="' + _hEsc('Compare ' + (l.address || 'this home')) + '">' + _SR_CMP_SVG + '<span>Compare</span></button>') +
+    '<a class="lcard-link" href="?listing=' + encodeURIComponent(id) + '">' +
+      '<span class="lcard-price">$' + Number(l.price || 0).toLocaleString('en-US') + (est ? ' <span class="lcard-est">' + est + '</span>' : '') + '</span>' +
+      '<span class="lcard-addr">' + _hEsc(place) + '</span>' +
+      (facts.length ? '<span class="lcard-facts">' + facts.map(function(f){ return '<span>' + _hEsc(f) + '</span>'; }).join('') + '</span>' : '') +
+      _srRestrictLine(l) +
+      '<span class="lcard-attrib sr-card-office">' + _hEsc(attrib) + '</span>' +
+    '</a></article>';
+}
+
+// Zero state: say so plainly, then offer one-tap ways to widen the search, each
+// with how many homes it would bring back (counted with the same server search).
+function _srRenderZero(container){
+  var st = _srFilterState();
+  var opts = [];
+  if(st.text) opts.push(['text', 'Clear \u201C' + st.text + '\u201D']);
+  if(_srSpatialFilters.length) opts.push(['drawn', 'Remove the drawn area']);
+  if(st.price) opts.push(['price', 'Any price']);
+  if(st.beds) opts.push(['beds', 'Any number of beds']);
+  if(st.baths) opts.push(['baths', 'Any number of baths']);
+  if(st.lot) opts.push(['lot', 'Any lot size']);
+  if(st.type) opts.push(['type', 'Any home type']);
+  if(st.restrict) opts.push(['restrict', 'Any restrictions']);
+  if(st.areas.length) opts.push(['area', 'All areas']);
+  var btns = opts.slice(0, 4).map(function(o){
+    return '<button type="button" class="btn btn-secondary btn-sm sr-relax-btn" data-relax="' + o[0] + '" onclick="srChipRemove(\'' + o[0] + '\')">' + _hEsc(o[1]) + '<span class="sr-relax-n" hidden></span></button>';
+  }).join('');
+  container.innerHTML = '<div class="empty sr-zero" role="status"><div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>' +
+    '<h3 class="empty-title">No homes match all of that</h3>' +
+    '<p class="empty-text">' + (opts.length ? 'Try one of these to widen the search.' : 'New listings come on every week. Save this search and we will email you when one matches.') + '</p>' +
+    (btns ? '<div class="sr-relax">' + btns + '</div>' : '<button type="button" class="btn btn-primary" onclick="saveCurrentSearch()">Save this search</button>') +
+    '<p class="empty-text">Or call Cory at <a href="tel:8285066413">(828) 506-6413</a> about homes not online yet.</p></div>';
+  _srCountRelax(container);
+}
+// Count what each relaxation would return (one parallel search each, capped at 101).
+function _srCountRelax(container){
+  if(!_srLastRpc || !window.MLS_GRID || !MLS_GRID.searchListings) return;
+  var seq = _srSearchSeq;
+  container.querySelectorAll('.sr-relax-btn').forEach(function(b){
+    var kind = b.getAttribute('data-relax'), p = Object.assign({}, _srLastRpc, {p_limit: 101});
+    if(kind === 'price'){ p.p_min_price = null; p.p_max_price = null; }
+    else if(kind === 'beds') p.p_min_beds = null;
+    else if(kind === 'baths') p.p_min_baths = null;
+    else if(kind === 'lot'){ p.p_min_acres = null; p.p_max_acres = null; }
+    else if(kind === 'type') p.p_property_type = null;
+    else if(kind === 'restrict') p.p_restrict = null;
+    else if(kind === 'area') p.p_cities = null;
+    else if(kind === 'text') p.p_text_query = null;
+    else return; // a drawn area is filtered here, not on the server
+    MLS_GRID.searchListings(p).then(function(rows){
+      if(seq !== _srSearchSeq || !b.isConnected) return;
+      var n = (rows || []).length, span = b.querySelector('.sr-relax-n');
+      if(!span) return;
+      if(n === 0){ b.remove(); return; }
+      span.textContent = ', ' + (n > 100 ? '100+' : n) + (n === 1 ? ' home' : ' homes');
+      span.hidden = false;
+    }).catch(function(){});
+  });
+}
+
 function srRenderCards(results){
   var container = document.getElementById('srCards');
-  container.innerHTML = '';
+  // A render still finishing its cards below the first screen is superseded.
+  var tok = container._srTok = (container._srTok || 0) + 1;
   _srBindCardDelegation(); // Bind once
+  var wasSkeleton = container.classList.contains('is-skeleton');
+  _srMarkLoading(false);
+  container.classList.remove('is-skeleton');
+  container.innerHTML = '';
 
   if(results.length === 0){
-    if(ALL_LISTINGS.length === 0 && MLS_GRID.enabled) {
-      container.innerHTML = '<div class="sr-no-results"><div style="margin:0 auto 1rem;width:36px;height:36px;border:3px solid var(--gold);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite"></div><style>@keyframes spin{to{transform:rotate(360deg)}}</style><p>Loading properties...</p></div>';
-    } else {
-      container.innerHTML = '<div class="sr-no-results"><h3>No Properties Found</h3><p>Try adjusting your filters, or contact Cory for off-market opportunities.</p><a href="tel:8285066413" class="btn-primary" style="display:inline-flex"><span>Call (828) 506-6413</span></a></div>';
-    }
+    // The first, bulk listing load can still be on its way: keep the skeleton.
+    if(ALL_LISTINGS.length === 0 && MLS_GRID.enabled && !_srLastRpc) { _srMarkLoading(true); return; }
+    _srRenderZero(container);
+    if(wasSkeleton && window.Motion) Motion.swap(null, container);
+    _srSyncCompareUi();
     return;
   }
 
   _srCardLookup = {}; // Reset lookup for new result set
-  var frag = document.createDocumentFragment();
   // Hoist DOM read outside loop — avoids getElementById on every card iteration
   var _curSort = (document.getElementById('srSort')||{}).value || '';
-  // Cap initial render to 40 cards — "Show More" button loads the rest
-  var _SR_CARD_LIMIT = 40;
+  // Cap the render ("Show more" loads the rest): 40 beside the map, 20 on
+  // phones and tablets, where one card fills most of the screen.
+  var _SR_CARD_LIMIT = _srIsSplit() ? 40 : 20;
   var _fullResults = results;
   var _capped = results.length > _SR_CARD_LIMIT;
   if(_capped) results = results.slice(0, _SR_CARD_LIMIT);
+  // The cards on the first screen go in now; the rest follow in the next task,
+  // so one frame never parses and styles the whole list (a long frame on a
+  // phone when results land). Every card's data is in the lookup at once.
+  var _first = window.innerWidth < 600 ? 4 : 12, head = '', tail = ''; // one column under 600px
   results.forEach(function(l, i){
-    var card = document.createElement('div');
-    card.className = 'sr-card';
-    var lid = l.listingKey || l.mlsId || (l.address + '|' + l.city);
-    card.setAttribute('data-lid', lid);
-    _srCardLookup[lid] = l;
-
-    var feats = l.type === 'Land'
-      ? '<strong>' + l.lot + '</strong>'
-      : '<span><strong>' + l.beds + '</strong> Bed</span><span><strong>' + l.baths + '</strong> Bath</span>' + (_hasSqftData(l) ? '<span><strong>' + _formatSqft(l) + '</strong> ' + _sqftLabel(l) + '</span>' : (l.lot ? '<span><strong>' + l.lot + '</strong> Lot</span>' : ''));
-
-    var imgHtml = l.photo
-      ? '<img src="' + l.photo + '" alt="' + l.address + '" loading="lazy">'
-      : '<div style="width:100%;height:100%;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.55rem">Photo</div>';
-
-    var badgeClass = l.type === 'Land' ? 'sr-card-badge land' : 'sr-card-badge';
-    var statusTag = l.status === 'Under Contract' ? '<div class="card-status-tag">Under Contract</div>' : '';
-
-    var srBrokerParts=[];if(l.listAgent)srBrokerParts.push(l.listAgent);if(l.listOffice)srBrokerParts.push(l.listOffice);
-    var srMlsNums = _formatMlsNums(l);
-    var srBrokerHtml=srBrokerParts.length?'<div class="sr-card-office">Listed by '+srBrokerParts.join(' &bull; ')+(srMlsNums?' | '+srMlsNums:'')+'</div>':'';
-    var valueBadge = '';
-    if(_curSort === 'priceSqft-asc' && l.sqft && l.sqft > 0 && l.price) {
-      valueBadge = '<div class="sr-card-value">$' + Math.round(l.price / l.sqft).toLocaleString() + '/sqft</div>';
-    } else if(_curSort === 'priceAcre-asc') {
-      var _acres = _parseLotAcres(l.lot);
-      if(_acres > 0 && l.price) valueBadge = '<div class="sr-card-value">$' + Math.round(l.price / _acres).toLocaleString() + '/acre</div>';
-    }
-
-    if(l.listingKey) card.setAttribute('data-lk', l.listingKey);
-    var curateCheckHtml = _srCurateMode ? '<div class="sr-curate-check"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></div>' : '';
-    card.innerHTML = '<div class="sr-card-img">' + imgHtml + '<div class="' + badgeClass + '">' + l.type + '</div>' + statusTag + curateCheckHtml + cardFavHtml(l.address, l.city) + '</div>' +
-      '<div class="sr-card-body">' +
-        '<div class="sr-card-price">$' + l.price.toLocaleString() + valueBadge + '</div>' +
-        '<div class="sr-card-addr">' + l.address + '</div>' +
-        '<div class="sr-card-city">' + l.city + ', NC</div>' +
-        '<div class="sr-card-feats">' + feats + '</div>' +
-        srBrokerHtml +
-      '</div>';
-    // Restore curate selection state
-    if(_srCurateMode && _srCurateSelected[lid]) card.classList.add('curate-selected');
-
-    frag.appendChild(card);
+    _srCardLookup[_srLid(l)] = l;
+    var h = _srCardHtml(l, {sort: _curSort, eager: i < 4});
+    if(i < _first) head += h; else tail += h;
   });
-  container.appendChild(frag);
-
+  container.innerHTML = head;
+  // Data arriving: the skeleton crossfades to the cards (Motion.swap, 160ms).
+  if(wasSkeleton && window.Motion) Motion.swap(null, container);
+  var rest = function(){
+    if(container._srTok !== tok) return;
+    if(tail) container.insertAdjacentHTML('beforeend', tail);
+    _srRenderCardsRest(container, results, _fullResults, _capped, _SR_CARD_LIMIT, _curSort);
+  };
+  if(tail) setTimeout(rest, 0); else rest();
+}
+function _srRenderCardsRest(container, results, _fullResults, _capped, _SR_CARD_LIMIT, _curSort){
   // Self-healing: collect listings with missing photos and request backfill
   (function(){
     var missingKeys = [];
@@ -5760,49 +7412,33 @@ function srRenderCards(results){
     }
   })();
 
-  // "Show More" button — loads next batch of 40 cards at a time
+  // "Show more" loads the next 40 cards; focus moves to the first new card.
   if(_capped){
     var _srShown = _SR_CARD_LIMIT;
     var more = document.createElement('button');
-    more.className = 'sr-show-more';
-    more.textContent = 'Show More (' + (_fullResults.length - _srShown).toLocaleString() + ' remaining)';
+    more.type = 'button';
+    more.className = 'btn btn-secondary sr-show-more';
+    var moreLabel = function(){ var r = _fullResults.length - _srShown; return 'Show ' + Math.min(r, _SR_CARD_LIMIT) + ' more of ' + r.toLocaleString(); };
+    more.textContent = moreLabel();
     more.onclick = function(){
       var batch = _fullResults.slice(_srShown, _srShown + _SR_CARD_LIMIT);
-      var frag2 = document.createDocumentFragment();
-      batch.forEach(function(l){
-        var card = document.createElement('div');
-        card.className = 'sr-card';
-        var lid = l.listingKey || l.mlsId || (l.address + '|' + l.city);
-        card.setAttribute('data-lid', lid);
-        _srCardLookup[lid] = l;
-        if(l.listingKey) card.setAttribute('data-lk', l.listingKey);
-        var feats = l.type === 'Land' ? '<strong>' + l.lot + '</strong>' : '<span><strong>' + l.beds + '</strong> Bed</span><span><strong>' + l.baths + '</strong> Bath</span>' + (_hasSqftData(l) ? '<span><strong>' + _formatSqft(l) + '</strong> ' + _sqftLabel(l) + '</span>' : (l.lot ? '<span><strong>' + l.lot + '</strong> Lot</span>' : ''));
-        var imgHtml = l.photo ? '<img src="' + l.photo + '" alt="' + l.address + '" loading="lazy">' : '<div style="width:100%;height:100%;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.55rem">Photo</div>';
-        var badgeClass = l.type === 'Land' ? 'sr-card-badge land' : 'sr-card-badge';
-        var statusTag = l.status === 'Under Contract' ? '<div class="card-status-tag">Under Contract</div>' : '';
-        var srBrokerParts=[];if(l.listAgent)srBrokerParts.push(l.listAgent);if(l.listOffice)srBrokerParts.push(l.listOffice);
-        var srMlsNums = _formatMlsNums(l);
-        var srBrokerHtml=srBrokerParts.length?'<div class="sr-card-office">Listed by '+srBrokerParts.join(' &bull; ')+(srMlsNums?' | '+srMlsNums:'')+'</div>':'';
-        var curateCheckHtml2 = _srCurateMode ? '<div class="sr-curate-check"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></div>' : '';
-        card.innerHTML = '<div class="sr-card-img">' + imgHtml + '<div class="' + badgeClass + '">' + l.type + '</div>' + statusTag + curateCheckHtml2 + cardFavHtml(l.address, l.city) + '</div><div class="sr-card-body"><div class="sr-card-price">$' + l.price.toLocaleString() + '</div><div class="sr-card-addr">' + l.address + '</div><div class="sr-card-city">' + l.city + ', NC</div><div class="sr-card-feats">' + feats + '</div>' + srBrokerHtml + '</div>';
-        if(_srCurateMode && _srCurateSelected[lid]) card.classList.add('curate-selected');
-        frag2.appendChild(card);
-      });
-      container.insertBefore(frag2, more);
+      var h2 = '';
+      batch.forEach(function(l){ _srCardLookup[_srLid(l)] = l; h2 += _srCardHtml(l, {sort: _curSort}); });
+      more.insertAdjacentHTML('beforebegin', h2);
       _srPreloadCardPhotos(batch);
       _srShown += batch.length;
-      var remaining = _fullResults.length - _srShown;
-      if(remaining > 0){
-        more.textContent = 'Show More (' + remaining.toLocaleString() + ' remaining)';
-      } else {
-        more.remove();
-      }
+      var first = container.querySelectorAll('.sr-card')[_srShown - batch.length];
+      if(_fullResults.length - _srShown > 0) more.textContent = moreLabel();
+      else more.remove();
+      var link = first && first.querySelector('.lcard-link');
+      if(link) link.focus({preventScroll: true});
     };
     container.appendChild(more);
   }
 
   // Batch preload photos for visible cards (enables swipe + shows photo count)
   _srPreloadCardPhotos(results);
+  _srSyncCompareUi();
 }
 
 // Batch preload: fetch all photos for rendered cards in one query
@@ -5829,12 +7465,8 @@ function _srPreloadCardPhotos(listings) {
         var grouped = {};
         res.data.forEach(function(m){
           if(!grouped[m.listing_key]) grouped[m.listing_key] = [];
-          // Keep R2 copies and permanent CDN URLs, skip expired MLS Grid signed URLs
-          if(m.local_url) {
-            grouped[m.listing_key].push(m.local_url);
-          } else if(m.media_url && m.media_url.indexOf('mlsgrid.com') === -1) {
-            grouped[m.listing_key].push(m.media_url);
-          }
+          // Our own R2 copies only: listing photos are never hotlinked from the MLS.
+          if(m.local_url) grouped[m.listing_key].push(m.local_url);
         });
         // Populate swipe cache + add count badges to cards
         Object.keys(grouped).forEach(function(key){
@@ -5863,33 +7495,54 @@ function _srBindCardDelegation(){
   if(!container) return;
   _srCardDelegationBound = true;
 
-  container.addEventListener('click', function(e){
-    // Ignore clicks on fav heart buttons
-    if(e.target.closest('.card-fav-btn')) return;
-    // Curate mode: clicking the checkbox toggles selection
-    if(_srCurateMode && e.target.closest('.sr-curate-check')){
-      var card = e.target.closest('.sr-card');
-      if(card) _srToggleCurateCard(card);
-      return;
-    }
-    var card = e.target.closest('.sr-card');
-    if(!card) return;
-    if(window._cardSwiped){window._cardSwiped=false;return;}
-    var lid = card.getAttribute('data-lid');
-    var listing = _srCardLookup[lid];
-    if(!listing) return;
-    try { openProp({price:listing.price,address:listing.address,type:listing.type,beds:listing.beds,baths:listing.baths,sqft:listing.sqft,sqftRange:listing.sqftRange||'',lot:listing.lot,restrictions:listing.restrictions||'unknown',status:listing.status||'Active',photo:listing.photo||null,photos:listing.photos||[],description:listing.description||'',listAgent:listing.listAgent||'',listOffice:listing.listOffice||'',listOfficePhone:listing.listOfficePhone||'',attributionContact:listing.attributionContact||'',mlsId:listing.mlsId||'',daysOnMarket:listing.daysOnMarket||0,listingKey:listing.listingKey||'',originatingSystem:listing.originatingSystem||'',mlsSources:listing.mlsSources||[]}, listing.city, card); } catch(err){console.error(err)}
-  });
+  container.addEventListener('click', _srCardClick);
+  var strip = document.getElementById('srStrip');
+  if(strip) strip.addEventListener('click', _srCardClick);
 
+  // Hover a card: its pin turns gold (fine pointers only; touch has no hover).
   container.addEventListener('mouseenter', function(e){
-    var card = e.target.closest('.sr-card');
-    if(card) srHighlightMarkerById(card.getAttribute('data-lid'));
+    if(e.target.classList && e.target.classList.contains('sr-card')) srHighlightMarkerById(e.target.getAttribute('data-lid'));
   }, true);
-
   container.addEventListener('mouseleave', function(e){
-    var card = e.target.closest('.sr-card');
-    if(card) srUnhighlightMarkerById(card.getAttribute('data-lid'));
+    if(e.target.classList && e.target.classList.contains('sr-card')) srUnhighlightMarkerById(e.target.getAttribute('data-lid'));
   }, true);
+}
+// One click handler for result cards (list and phone map strip).
+function _srCardClick(e){
+  // The heart has its own handler (toggleCardFav)
+  if(e.target.closest('.card-fav-heart, .lcard-heart')) return;
+  var cmp = e.target.closest('.sr-cmp');
+  if(cmp){ e.preventDefault(); srCompareToggle(cmp.getAttribute('data-cmp'), cmp); return; }
+  var card = e.target.closest('.sr-card');
+  if(!card) return;
+  // Curate mode (admin): tapping a card picks it for the collection
+  if(_srCurateMode){ e.preventDefault(); _srToggleCurateCard(card); return; }
+  var link = e.target.closest('a.lcard-link');
+  if(link && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return; // a new tab keeps the deep link
+  e.preventDefault();
+  if(window._cardSwiped){ window._cardSwiped = false; return; }
+  var listing = _srCardLookup[card.getAttribute('data-lid')] || _srFindResult(card.getAttribute('data-lid'));
+  if(listing) _srOpenListing(listing, card);
+}
+function _srFindResult(lid){
+  var hit = null;
+  [_srAllFilteredResults, _srCurrentResults].some(function(arr){
+    hit = (arr || []).find(function(x){ return _srLid(x) === lid; });
+    return !!hit;
+  });
+  return hit;
+}
+// Open the listing page with the whole mapped listing (hoaFee, hoaFreq,
+// restrictionsList, listingKey and the rest), defaults filled over it.
+function _srOpenListing(l, card){
+  var full = Object.assign({}, l, {
+    sqftRange: l.sqftRange || '', restrictions: l.restrictions || 'unknown', restrictionsList: l.restrictionsList || [],
+    status: l.status || 'Active', photo: l.photo || null, photos: l.photos || [], description: l.description || '',
+    listAgent: l.listAgent || '', listOffice: l.listOffice || '', listOfficePhone: l.listOfficePhone || '',
+    attributionContact: l.attributionContact || '', mlsId: l.mlsId || '', daysOnMarket: l.daysOnMarket || 0,
+    listingKey: l.listingKey || '', originatingSystem: l.originatingSystem || '', mlsSources: l.mlsSources || []
+  });
+  try { openProp(full, l.city, card || undefined); } catch(err){ console.error(err); }
 }
 
 function _srListingsToGeoJSON(results){
@@ -5916,8 +7569,17 @@ function _srListingsToGeoJSON(results){
   };
 }
 
+// Phones and tablets in list view: the map is laid out but hidden. New pins
+// wait until it is shown, so a hidden canvas never redraws during a search.
+var _srMarkersPending = null;
+function _srMapHidden(){
+  var b = document.getElementById('srBody');
+  return !_srIsSplit() && !!b && b.classList.contains('map-hidden');
+}
 function srRenderMarkers(results){
   if(!_srMap) return;
+  if(_srMapHidden()){ _srMarkersPending = results; return; }
+  _srMarkersPending = null;
   if(_srPopup){ _srPopup.remove(); _srPopup = null; }
 
   // Build lid→numId lookup for card↔marker hover sync via feature-state
@@ -5925,44 +7587,95 @@ function srRenderMarkers(results){
   var geojson = _srListingsToGeoJSON(results);
   geojson.features.forEach(function(f){ _srLidToNumId[f.properties.id] = f.properties._numId; });
 
-  // Update GeoJSON source (drives GPU symbol layer with collision detection)
+  // Update GeoJSON source (drives GPU symbol layer with collision detection).
+  // Ids are reused across result sets, so old hover/selected/viewed states go first.
   var src = _srMap.getSource('listings');
-  if(src) src.setData(geojson);
+  if(src){
+    try { _srMap.removeFeatureState({source:'listings'}); } catch(e){}
+    _srSelectedNum = null;
+    src.setData(geojson);
+    if(typeof srApplyViewedFavStates === 'function') srApplyViewedFavStates();
+  }
 }
 
+// Desktop pin click: a small card on the map (photo, price, address, facts,
+// listing broker). The whole card opens the listing; the pin stays gold meanwhile.
+var _srSelectedNum = null;
+function _srSelectPin(lid){
+  if(!_srMap || !_srMapLayersReady) return;
+  if(_srSelectedNum !== null) _srMap.setFeatureState({source:'listings', id:_srSelectedNum}, {selected:false});
+  _srSelectedNum = (lid != null && _srLidToNumId[lid] !== undefined) ? _srLidToNumId[lid] : null;
+  if(_srSelectedNum !== null) _srMap.setFeatureState({source:'listings', id:_srSelectedNum}, {selected:true});
+}
 function _srShowMarkerPopup(lid, coords){
-  var l = _srAllFilteredResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
+  var l = _srFindResult(lid);
   if(!l) return;
   if(_srPopup){ _srPopup.remove(); _srPopup = null; }
-  var feats = l.type === 'Land' ? l.lot
-    : l.beds + ' Bed · ' + l.baths + ' Bath · ' + (_hasSqftData(l) ? _formatSqft(l) + ' ' + _sqftLabel(l) : (l.lot || ''));
-  var popupImg = l.photo
-    ? '<img class="sr-popup-img" src="' + l.photo + '" alt="' + l.address + '">'
-    : '<div style="width:100%;height:110px;background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:0.6rem">Property Photo</div>';
-  var popBroker = l.listOffice ? '<div class="sr-popup-office">Listed by ' + l.listOffice + '</div>' : '';
-  var popupHtml = '<div class="sr-popup-inner" onclick="srOpenFromMapById(\'' + lid.replace(/'/g,"\\'") + '\')">' + popupImg +
-    '<div class="sr-popup-body"><div class="sr-popup-price">$' + l.price.toLocaleString() + '</div>' +
-    '<div class="sr-popup-addr">' + l.address + '</div><div class="sr-popup-city">' + l.city + ', NC</div>' +
-    '<div class="sr-popup-feats">' + feats + '</div>' + popBroker +
-    '<button class="sr-popup-btn" onclick="event.stopPropagation();srOpenFromMapById(\'' + lid.replace(/'/g,"\\'") + '\')">View Details</button></div></div>';
-  _srPopup = new maplibregl.Popup({offset:25, closeButton:false, className:'sr-popup', maxWidth:'240px'})
+  var facts = l.type === 'Land' ? ['Land', l.lot || '']
+    : [l.beds ? l.beds + ' bd' : '', l.baths ? l.baths + ' ba' : '', _hasSqftData(l) ? _formatSqft(l).replace(/[\u2013\u2014]/g, ' to ') + ' sq ft' : (l.lot || '')];
+  var by = []; if(l.listAgent) by.push(l.listAgent); if(l.listOffice) by.push(l.listOffice);
+  var mls = _formatMlsNums(l);
+  var attrib = (by.length ? 'Listed by ' + by.join(', ') : 'Listing courtesy of the MLS') + (mls ? '. ' + mls : '');
+  var place = (l.address || '') + ', ' + (l.city || '') + ', NC';
+  var id = l.mlsId || ((l.address || '') + ' ' + (l.city || '') + ' nc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  var popupHtml = '<a class="sr-popup-inner" href="?listing=' + encodeURIComponent(id) + '" data-lid="' + _hEsc(lid) + '">' +
+    (l.photo ? '<img class="sr-popup-img" src="' + _hEsc(l.photo) + '" alt="' + _hEsc('Photo of ' + place) + '" width="520" height="325">' : '<span class="sr-popup-img sr-noimg">Photo coming soon</span>') +
+    '<span class="sr-popup-body"><span class="sr-popup-price">$' + Number(l.price || 0).toLocaleString('en-US') + '</span>' +
+    '<span class="sr-popup-addr">' + _hEsc(place) + '</span>' +
+    '<span class="sr-popup-feats">' + _hEsc(facts.filter(Boolean).join(' \u00b7 ')) + '</span>' +
+    '<span class="sr-popup-office">' + _hEsc(attrib) + '</span></span></a>';
+  _srPopup = new maplibregl.Popup({offset:18, closeButton:true, closeOnClick:true, className:'sr-popup', maxWidth:'260px', focusAfterOpen:false})
     .setLngLat(coords)
     .setHTML(popupHtml)
     .addTo(_srMap);
+  _srSelectPin(lid);
+  var el = _srPopup.getElement();
+  var cb = el && el.querySelector('.maplibregl-popup-close-button');
+  if(cb) cb.setAttribute('aria-label', 'Close');
+  var a = el && el.querySelector('.sr-popup-inner');
+  if(a) a.addEventListener('click', function(ev){
+    if(ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    srOpenFromMapById(lid);
+  });
+  // Popup in: the kit's small fade and lift (opacity and transform only).
+  if(el && window.Motion){
+    var inner = el.querySelector('.maplibregl-popup-content');
+    if(inner) inner.animate(_srReduced() ? [{opacity:0},{opacity:1}] : [{opacity:0, transform:'translateY(4px) scale(0.98)'},{opacity:1, transform:'none'}], {duration: Motion.t.fast, easing: Motion.t.easeOut});
+  }
+  _srPopup.on('close', function(){ _srSelectPin(null); });
+}
+
+// Phone map: a pin tap shows that home as a card above the Map / List toggle.
+function _srShowStripCard(lid){
+  var strip = document.getElementById('srStrip');
+  var l = _srFindResult(lid);
+  if(!strip || !l) return;
+  _srBindCardDelegation();
+  _srCardLookup[lid] = l;
+  var had = !!strip.firstElementChild;
+  strip.innerHTML = _srCardHtml(l, {noCompare: true, eager: true});
+  _srSelectPin(lid);
+  var card = strip.firstElementChild;
+  if(card && !had) card.animate(_srReduced() ? [{opacity:0},{opacity:1}] : [{opacity:0, transform:'translateY(12px)'},{opacity:1, transform:'none'}], {duration: (window.Motion ? Motion.t.ui : 240), easing: (window.Motion ? Motion.t.easeOut : 'ease-out')});
+  else if(card && window.Motion) Motion.swap(null, card);
+}
+function _srHideStrip(){
+  var strip = document.getElementById('srStrip');
+  if(!strip || !strip.firstElementChild) return;
+  strip.innerHTML = '';
+  _srSelectPin(null);
 }
 
 // Store filtered results for popup access
 var _srCurrentResults = [];
 function srOpenFromMap(idx){
   var l = _srCurrentResults[idx];
-  if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  if(l) _srOpenListing(l);
 }
 function srOpenFromMapById(lid){
-  var l = _srAllFilteredResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
-  if(!l) l = _srCurrentResults.find(function(x){return (x.listingKey||x.mlsId||(x.address+'|'+x.city))===lid});
-  if(!l) return;
-  openProp({price:l.price,address:l.address,type:l.type,beds:l.beds,baths:l.baths,sqft:l.sqft,lot:l.lot,restrictions:l.restrictions||'unknown',status:l.status||'Active',photo:l.photo||null,photos:l.photos||[],description:l.description||'',listAgent:l.listAgent||'',listOffice:l.listOffice||'',listOfficePhone:l.listOfficePhone||'',attributionContact:l.attributionContact||'',mlsId:l.mlsId||'',daysOnMarket:l.daysOnMarket||0,listingKey:l.listingKey||'',originatingSystem:l.originatingSystem||'',mlsSources:l.mlsSources||[]}, l.city);
+  var l = _srFindResult(lid);
+  if(l) _srOpenListing(l);
 }
 
 // ═══ Card Image Swipe — carousel slide with peek (touch to browse photos) ═══
@@ -5971,18 +7684,22 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
   var _photoCache = window._cardPhotoCache;  // listingKey → [url, ...]
   var _photoIdx = {};    // listingKey → current index
   var _swipe = null;     // active touch state
-  var EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+  // Kit motion: the release continues at finger speed on the drawer curve.
+  var EASE = window.Motion ? Motion.t.easeDrawer : 'cubic-bezier(0.32, 0.72, 0, 1)';
+  var DUR = window.Motion ? Motion.t.ui : 240;
   window._cardSwiped = false;
 
-  function findImgAndKey(target){
-    var el = target;
-    while(el && !el.classList.contains('sr-card-img')){
-      if(el.classList.contains('sr-cards')||el.classList.contains('sr-card-body')) return null;
-      el = el.parentElement;
-    }
+  // The kit card's link covers the whole card, so the touch is matched to the
+  // photo by position. Cards in the phone map strip do not swipe photos.
+  function findImgAndKey(target, x, y){
+    var card = target && target.closest ? target.closest('.sr-card') : null;
+    if(!card || card.closest('#srStrip')) return null;
+    if(target.closest('button')) return null;
+    var el = card.querySelector('.sr-card-img');
     if(!el) return null;
-    var card = el.closest('.sr-card');
-    var key = card ? card.getAttribute('data-lk') : null;
+    var r = el.getBoundingClientRect();
+    if(x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    var key = card.getAttribute('data-lk');
     return key ? {el:el, key:key} : null;
   }
 
@@ -6006,8 +7723,9 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
     }
     var n = Math.min(photos.length, 7);
     var html = '';
-    for(var i=0; i<n; i++) html += '<span'+(i===idx?' class="active"':'')+'></span>';
-    if(photos.length > 7) html += '<span class="more">…</span>';
+    var onIdx = Math.min(idx, n - 1);
+    for(var i=0; i<n; i++) html += '<span'+(i===onIdx?' class="on"':'')+'></span>';
+    if(photos.length > 7) html += '<span class="more"></span>';
     dots.innerHTML = html;
   }
 
@@ -6035,7 +7753,8 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
 
   // ─── Touch delegation ───
   document.addEventListener('touchstart', function(e){
-    var ci = findImgAndKey(e.target);
+    if(e.touches.length > 1){ _swipe = null; return; }
+    var ci = findImgAndKey(e.target, e.touches[0].clientX, e.touches[0].clientY);
     if(!ci) return;
     _swipe = {x:e.touches[0].clientX, y:e.touches[0].clientY, key:ci.key, el:ci.el, horizontal:false, decided:false, dx:0, peekSign:0};
     getPhotos(ci.key); // preload photo URLs
@@ -6100,10 +7819,11 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
       _photoIdx[key] = newIdx;
 
       var peek = imgEl.querySelector('.card-swipe-peek');
-      img.style.transition = 'transform 0.32s ' + EASE;
+      var d1 = _srReduced() ? 0 : DUR;
+      img.style.transition = 'transform ' + d1 + 'ms ' + EASE;
       img.style.transform = 'translateX(' + (advance > 0 ? -w : w) + 'px)';
       if(peek){
-        peek.style.transition = 'transform 0.32s ' + EASE;
+        peek.style.transition = 'transform ' + d1 + 'ms ' + EASE;
         peek.style.transform = 'translateX(0)';
       }
       setTimeout(function(){
@@ -6111,22 +7831,23 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
         img.style.transform = '';
         img.style.transition = '';
         cleanupPeek(imgEl);
-      }, 340);
+      }, d1 + 20);
       renderDots(imgEl, key);
 
     } else {
-      // ── Elastic snap-back ──
-      img.style.transition = 'transform 0.28s ' + EASE;
+      // ── Snap back (exits are faster) ──
+      var d2 = _srReduced() ? 0 : (window.Motion ? Motion.t.fast : 160);
+      img.style.transition = 'transform ' + d2 + 'ms ' + EASE;
       img.style.transform = '';
       var peek = imgEl.querySelector('.card-swipe-peek');
       if(peek){
-        peek.style.transition = 'transform 0.28s ' + EASE;
+        peek.style.transition = 'transform ' + d2 + 'ms ' + EASE;
         peek.style.transform = 'translateX(' + (dx < 0 ? w : -w) + 'px)';
       }
       setTimeout(function(){
         img.style.transition = '';
         cleanupPeek(imgEl);
-      }, 300);
+      }, d2 + 20);
     }
   });
 })();
@@ -6142,13 +7863,15 @@ function srUnhighlightMarkerById(lid){
   var n = _srLidToNumId[lid]; if(n === undefined) return;
   _srMap.setFeatureState({source:'listings',id:n},{hover:false});
 }
+// Pin hover: its card takes the kit's selected look (.is-selected), and back.
 function srHighlightCardById(lid){
-  var card = document.querySelector('.sr-card[data-lid="' + lid + '"]');
-  if(card) card.classList.add('highlighted');
+  srUnhighlightCardById();
+  var sel = window.CSS && CSS.escape ? CSS.escape(String(lid)) : String(lid).replace(/"/g, '\\"');
+  var card = document.querySelector('#srCards .sr-card[data-lid="' + sel + '"]');
+  if(card) card.classList.add('is-selected', 'highlighted');
 }
-function srUnhighlightCardById(lid){
-  var card = document.querySelector('.sr-card[data-lid="' + lid + '"]');
-  if(card) card.classList.remove('highlighted');
+function srUnhighlightCardById(){
+  document.querySelectorAll('#srCards .sr-card.is-selected').forEach(function(c){ c.classList.remove('is-selected', 'highlighted'); });
 }
 
 // ═══ VIEWPORT-BASED CARD FILTERING ═══
@@ -6163,14 +7886,18 @@ function srFilterCardsByViewport(){
   var allResults = _srAllFilteredResults;
   window._srCardRenderRAF = requestAnimationFrame(function(){
     window._srCardRenderRAF = null;
+    // Homes without map coordinates (address withheld) always stay in the list.
     var inView = allResults.filter(function(l){
-      return l.lat && l.lng && bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
+      return !(l.lat && l.lng) || bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
     });
-    _srCurrentResults = inView;
-    document.getElementById('srCount').textContent = inView.length + ' of ' + allResults.length + ' listing' + (allResults.length!==1?'s':'') + ' in view';
-    srRenderCards(inView);
     var btn = document.getElementById('srSearchAreaBtn');
     if(btn) btn.classList.remove('visible');
+    _srSetCount(inView.length, allResults.length);
+    // Same homes as now: leave the cards alone (no flash, scroll kept).
+    var cur = _srCurrentResults || [];
+    if(cur.length === inView.length && document.querySelector('#srCards .sr-card') && inView.every(function(l, i){ return cur[i] === l; })) return;
+    _srCurrentResults = inView;
+    srRenderCards(inView);
   });
 }
 
@@ -6217,10 +7944,11 @@ function srCancelDrawing(){
   _srFreedrawLine = null;
   if(_srMap){
     _srMap.dragPan.enable();
+    if(_srMap.touchZoomRotate) _srMap.touchZoomRotate.enable();
     _srMap.getCanvas().style.cursor = '';
     if(_srMap.getSource('drawing-preview')) _srMap.getSource('drawing-preview').setData({type:'FeatureCollection',features:[]});
   }
-  document.querySelectorAll('.sr-draw-btn').forEach(function(b){b.classList.remove('active')});
+  document.querySelectorAll('.sr-draw-btn').forEach(function(b){b.classList.remove('active'); b.setAttribute('aria-pressed', 'false');});
 }
 
 // Polygon drawing state
@@ -6236,14 +7964,21 @@ function srStartRadius(){
   document.getElementById('srDrawRadius').classList.add('active');
   _srMap.getCanvas().style.cursor = 'crosshair';
   // Radius: click for center, drag to set radius
-  var center = null;
+  // Mouse and touch both draw (one finger: press for the centre, drag out the radius).
+  var center = null, lastPt = null;
+  _srHideStrip();
+  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
   function onMouseDown(e){
+    if(e.points && e.points.length > 1) return;
     center = [e.lngLat.lng, e.lngLat.lat];
     _srMap.dragPan.disable();
+    if(_srMap.touchZoomRotate) _srMap.touchZoomRotate.disable();
   }
   function onMouseMove(e){
     if(!center) return;
+    if(e.originalEvent && e.originalEvent.cancelable && e.type === 'touchmove') e.originalEvent.preventDefault();
     var pt = [e.lngLat.lng, e.lngLat.lat];
+    lastPt = pt;
     var dist = turf.distance(turf.point(center), turf.point(pt), {units:'meters'});
     var circle = turf.circle(turf.point(center), dist, {units:'meters', steps:64});
     // Show preview: existing shapes + this circle
@@ -6252,10 +7987,13 @@ function srStartRadius(){
   function onMouseUp(e){
     if(!center) return;
     _srMap.dragPan.enable();
+    if(_srMap.touchZoomRotate) _srMap.touchZoomRotate.enable();
     _srMap.getCanvas().style.cursor = '';
-    var pt = [e.lngLat.lng, e.lngLat.lat];
+    // touchend has no touch left on the screen: use the last point the finger reached
+    var pt = (e.type === 'touchend' && lastPt) ? lastPt : [e.lngLat.lng, e.lngLat.lat];
+    lastPt = null;
     var radiusMeters = turf.distance(turf.point(center), turf.point(pt), {units:'meters'});
-    if(radiusMeters < 100){
+    if(!(radiusMeters >= 100)){
       // Too small — restore previous shapes
       if(_srMap.getSource('drawing')) _srMap.getSource('drawing').setData({type:'FeatureCollection',features:_srDrawnShapes});
       center = null; return;
@@ -6267,16 +8005,17 @@ function srStartRadius(){
     _srDrawnShapes.push(finalCircle);
     if(_srMap.getSource('drawing')) _srMap.getSource('drawing').setData({type:'FeatureCollection',features:_srDrawnShapes});
     // Clean up listeners
-    _srMap.off('mousedown', onMouseDown);
-    _srMap.off('mousemove', onMouseMove);
-    _srMap.off('mouseup', onMouseUp);
+    _srMap.off('mousedown', onMouseDown); _srMap.off('touchstart', onMouseDown);
+    _srMap.off('mousemove', onMouseMove); _srMap.off('touchmove', onMouseMove);
+    _srMap.off('mouseup', onMouseUp); _srMap.off('touchend', onMouseUp);
     srApplySpatialFilter();
     document.getElementById('srDrawClear').style.display = '';
+    document.querySelectorAll('.sr-draw-btn').forEach(function(b){ b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
     center = null;
   }
-  _srMap.on('mousedown', onMouseDown);
-  _srMap.on('mousemove', onMouseMove);
-  _srMap.on('mouseup', onMouseUp);
+  _srMap.on('mousedown', onMouseDown); _srMap.on('touchstart', onMouseDown);
+  _srMap.on('mousemove', onMouseMove); _srMap.on('touchmove', onMouseMove);
+  _srMap.on('mouseup', onMouseUp); _srMap.on('touchend', onMouseUp);
   // Store refs for cancel
   _srPolyClickHandler = onMouseDown;
   _srPolyMoveHandler = onMouseMove;
@@ -6341,16 +8080,19 @@ function srStartFreedraw(){
   _srFreedrawPoints = [];
   document.getElementById('srDrawFree').classList.add('active');
   _srMap.dragPan.disable();
+  if(_srMap.touchZoomRotate) _srMap.touchZoomRotate.disable(); // one finger draws
   _srMap.getCanvas().style.cursor = 'crosshair';
+  _srHideStrip();
+  if(_srPopup){ _srPopup.remove(); _srPopup = null; }
 }
 
 function srClearDrawingShape(){
   if(_srMap && _srMap.getSource('drawing')) _srMap.getSource('drawing').setData({type:'FeatureCollection',features:[]});
   if(_srMap && _srMap.getSource('drawing-preview')) _srMap.getSource('drawing-preview').setData({type:'FeatureCollection',features:[]});
   // Remove any lingering event handlers
-  if(_srPolyClickHandler && _srMap){ _srMap.off('click',_srPolyClickHandler); _srMap.off('mousedown',_srPolyClickHandler); }
-  if(_srPolyMoveHandler && _srMap) _srMap.off('mousemove',_srPolyMoveHandler);
-  if(_srPolyDblClickHandler && _srMap){ _srMap.off('dblclick',_srPolyDblClickHandler); _srMap.off('mouseup',_srPolyDblClickHandler); }
+  if(_srPolyClickHandler && _srMap){ _srMap.off('click',_srPolyClickHandler); _srMap.off('mousedown',_srPolyClickHandler); _srMap.off('touchstart',_srPolyClickHandler); }
+  if(_srPolyMoveHandler && _srMap){ _srMap.off('mousemove',_srPolyMoveHandler); _srMap.off('touchmove',_srPolyMoveHandler); }
+  if(_srPolyDblClickHandler && _srMap){ _srMap.off('dblclick',_srPolyDblClickHandler); _srMap.off('mouseup',_srPolyDblClickHandler); _srMap.off('touchend',_srPolyDblClickHandler); }
   _srPolyClickHandler = null; _srPolyMoveHandler = null; _srPolyDblClickHandler = null;
   _srPolyPoints = [];
 }
@@ -6378,215 +8120,132 @@ function srClearFilters(){
   if(srText) srText.value = '';
   var hsText = document.getElementById('hsTextQuery');
   if(hsText) hsText.value = '';
-  srClearDrawing(); // Also clear any drawn shapes
+  var nl = document.getElementById('srNlInput');
+  if(nl) nl.value = '';
+  var nlc = document.getElementById('srNlClear');
+  if(nlc) nlc.hidden = true;
+  _srNlNote(null);
+  srClearDrawing(); // Also clear any drawn shapes (re-runs the search)
+  var fb = document.getElementById('srFiltersBtn');
+  if(fb && document.activeElement === document.body) fb.focus({preventScroll: true});
 }
 
-// ── Mobile Filter Drawer ──────────────────────────────────
-var _srdSliderInit = false;
-
+// ── Filter sheet (kit .sheet via Motion.sheet: bottom sheet on phones, centred
+// modal from 768px). Edits stay in the sheet until "Show homes".
+function _srdSheetApi(){
+  var el = document.getElementById('srdDrawer');
+  if(!el) return null;
+  if(window.Motion && Motion.sheet) return Motion.sheet(el, {focus: '#srdApplyBtn'});
+  return {
+    open: function(){ el.setAttribute('data-state', 'open'); el.setAttribute('aria-hidden', 'false'); },
+    close: function(){ el.setAttribute('data-state', 'closed'); el.setAttribute('aria-hidden', 'true'); },
+    isOpen: function(){ return el.getAttribute('data-state') === 'open'; }
+  };
+}
 function srdOpen() {
-  if (!_srdSliderInit) {
-    initSlider('srd');
-    _srdSliderInit = true;
-  }
-  srdSyncFromFilters();
-  document.getElementById('srdOverlay').classList.add('open');
-  // Force display:flex before triggering transform transition
-  var drawer = document.getElementById('srdDrawer');
-  drawer.style.display = 'flex';
-  requestAnimationFrame(function(){ drawer.classList.add('open'); });
-  _lockScroll();
+  _srWireOnce();
+  _srCloseLayers();
+  // The press frame only sets state and starts the sheet; indicators measure next frame.
+  srdSyncFromFilters(true);
+  var api = _srdSheetApi();
+  if(!api) return;
+  api.open();
+  // Indicators measure after the sheet has its final width (modal or full).
+  requestAnimationFrame(function(){
+    ['srdBeds', 'srdBaths', 'srdRestrict'].forEach(function(id){
+      var seg = document.getElementById(id);
+      if(seg) _srSegSet(seg, _srSegVal(seg), true);
+    });
+  });
 }
 
 function srdClose() {
-  document.getElementById('srdOverlay').classList.remove('open');
-  var drawer = document.getElementById('srdDrawer');
-  drawer.classList.remove('open');
-  _unlockScroll();
+  var api = _srdSheetApi();
+  if(api && api.isOpen()) api.close();
 }
 
-function srdSyncFromFilters() {
-  // Areas
-  var origChecked = getSelectedAreas();
-  document.querySelectorAll('#srdAreas .srd-area-pill').forEach(function(pill) {
-    var cb = pill.querySelector('input');
-    var isActive = origChecked.indexOf(cb.value) !== -1;
-    cb.checked = isActive;
-    pill.classList.toggle('active', isActive);
+function srdSyncFromFilters(skipIndicators) {
+  var st = _srFilterState();
+  document.querySelectorAll('#srdAreas .chip').forEach(function(c){
+    c.setAttribute('aria-pressed', String(st.areas.indexOf(c.getAttribute('data-val')) !== -1));
   });
-  // Type
-  var typeVal = document.getElementById('srfTypeSelect').value;
-  document.querySelectorAll('#srdType .srd-pill').forEach(function(p) {
-    p.classList.toggle('active', p.getAttribute('data-val') === typeVal);
+  document.querySelectorAll('#srdType .chip').forEach(function(c){
+    c.setAttribute('aria-pressed', String((c.getAttribute('data-val') || '') === st.type));
   });
-  // Price: read the select, set slider if possible
-  var priceVal = document.getElementById('srfPriceSelect').value;
-  var srdHidden = document.getElementById('tps-price-srd');
-  if (srdHidden) srdHidden.value = priceVal;
-  var srdWrap = document.getElementById('ps-srd');
-  if (srdWrap && srdWrap._reset) srdWrap._reset();
-  if (priceVal && srdWrap && srdWrap._setRange) {
-    var parts = priceVal.split('-');
-    srdWrap._setRange(parseInt(parts[0]), parseInt(parts[1]));
-  }
-  // Highlight matching preset
-  document.querySelectorAll('.srd-preset').forEach(function(b) { b.classList.remove('active'); });
-  // Beds
-  var bedsVal = document.getElementById('srfBedsSelect').value;
-  document.querySelectorAll('#srdBeds .srd-pill').forEach(function(p) {
-    p.classList.toggle('active', p.getAttribute('data-val') === bedsVal);
-  });
-  // Baths
-  var bathsVal = document.getElementById('srfBathsSelect').value;
-  document.querySelectorAll('#srdBaths .srd-pill').forEach(function(p) {
-    p.classList.toggle('active', p.getAttribute('data-val') === bathsVal);
-  });
-  // Restrictions
-  var restrictVal = document.getElementById('srfRestrictSelect').value;
-  document.querySelectorAll('#srdRestrict .srd-pill').forEach(function(p) {
-    p.classList.toggle('active', p.getAttribute('data-val') === restrictVal);
-  });
-  var section = document.getElementById('srdRestrictSection');
-  if (section) section.classList.toggle('srd-restrict-unlocked', _acctLoggedIn);
+  // Price: the shared price control (#srdPriceMin / #srdPriceMax boxes over
+  // the slider) opens on the range in force.
+  var pw = document.getElementById('ps-srd');
+  if(pw && !pw._setStr){ initSlider('srd'); }
+  if(pw && pw._setStr) pw._setStr(st.price);
+  _srSegSet(document.getElementById('srdBeds'), st.beds, true, skipIndicators);
+  _srSegSet(document.getElementById('srdBaths'), st.baths, true, skipIndicators);
+  _srSegSet(document.getElementById('srdRestrict'), st.restrict, true, skipIndicators);
+  var lot = document.getElementById('srdLot');
+  if(lot){ lot.value = st.lot; if(lot.value !== st.lot) lot.value = ''; }
+}
+// Kept for old callers: one side of the sheet's price ('' = no limit).
+function _srdSetPrice(id, val){
+  var w = document.getElementById('ps-srd');
+  if(!w || !w._set) return;
+  var v = w._get(), n = parseInt(val, 10) || null;
+  if(id === 'srdPriceMin') w._set(n, v[1]); else w._set(v[0], n);
 }
 
 function srdApply() {
-  // Areas
-  var drawerAreas = [];
-  document.querySelectorAll('#srdAreas .srd-area-pill input:checked').forEach(function(cb) {
-    drawerAreas.push(cb.value);
-  });
-  setSelectedAreas(drawerAreas);
-  // Type
-  var typeVal = '';
-  var activeType = document.querySelector('#srdType .srd-pill.active');
-  if (activeType) typeVal = activeType.getAttribute('data-val');
-  document.getElementById('srfTypeSelect').value = typeVal;
-  // Price
-  var srdPrice = (document.getElementById('tps-price-srd') || {}).value || '';
-  var priceSel = document.getElementById('srfPriceSelect');
-  if (srdPrice) {
-    var existing = priceSel.querySelector('option[data-custom]');
-    if (existing) existing.remove();
-    priceSel.value = srdPrice;
-    if (priceSel.value !== srdPrice) {
-      var parts = srdPrice.split('-');
-      var lo = parseInt(parts[0]), hi = parseInt(parts[1]);
-      var fmtK = function(v) {
-        return v >= 1000000 ? '$' + (v/1000000).toFixed(1) + 'M' : '$' + Math.round(v/1000) + 'K';
-      };
-      var label = lo === 0 ? 'Under ' + fmtK(hi) : hi >= 99999999 ? fmtK(lo) + '+' : fmtK(lo) + ' \u2013 ' + fmtK(hi);
-      var opt = document.createElement('option');
-      opt.value = srdPrice;
-      opt.textContent = label;
-      opt.setAttribute('data-custom', '1');
-      priceSel.appendChild(opt);
-      priceSel.value = srdPrice;
-    }
-  } else {
-    priceSel.value = '';
-  }
-  // Beds
-  var bedsVal = '';
-  var activeBeds = document.querySelector('#srdBeds .srd-pill.active');
-  if (activeBeds) bedsVal = activeBeds.getAttribute('data-val');
-  document.getElementById('srfBedsSelect').value = bedsVal;
-  // Baths
-  var bathsVal = '';
-  var activeBaths = document.querySelector('#srdBaths .srd-pill.active');
-  if (activeBaths) bathsVal = activeBaths.getAttribute('data-val');
-  document.getElementById('srfBathsSelect').value = bathsVal;
-  // Restrictions
-  if (_acctLoggedIn) {
-    var restrictVal = '';
-    var activeRestrict = document.querySelector('#srdRestrict .srd-pill.active');
-    if (activeRestrict) restrictVal = activeRestrict.getAttribute('data-val');
-    document.getElementById('srfRestrictSelect').value = restrictVal;
-  }
-  srApplyFilters();
-  srdUpdateBar();
+  // Read the sheet, start it closing, then write the filter state: the sheet's
+  // close then runs on a clean style tree instead of recalculating these writes.
+  var areas = [];
+  document.querySelectorAll('#srdAreas .chip[aria-pressed="true"]').forEach(function(c){ areas.push(c.getAttribute('data-val')); });
+  var typeChip = document.querySelector('#srdType .chip[aria-pressed="true"]');
+  var typeVal = typeChip ? (typeChip.getAttribute('data-val') || '') : '';
+  // Price: the boxes as typed (read now: "Show homes" can land before their
+  // blur), back into one range ('lo-hi', open ends allowed; a max over $2M is real).
+  var pw = document.getElementById('ps-srd'), pv = [null, null];
+  if(pw && pw._get){ pw._flush(); pv = pw._get(); }
+  var lo = pv[0] || 0, hi = pv[1] || 0;
+  if(lo && hi && lo > hi){ var t = lo; lo = hi; hi = t; }
+  var price = (lo || hi) ? (lo + '-' + (hi || '')) : '';
+  var bedsVal = _srSegVal(document.getElementById('srdBeds'));
+  var bathsVal = _srSegVal(document.getElementById('srdBaths'));
+  var lotVal = (document.getElementById('srdLot') || {}).value || '';
+  var restrictVal = _srSegVal(document.getElementById('srdRestrict'));
   srdClose();
+
+  setSelectedAreas(areas);
+  updateLocLabel();
+  document.getElementById('srfTypeSelect').value = typeVal;
+  _srSetSelect(document.getElementById('srfPriceSelect'), price, _srPriceLabel(price));
+  document.getElementById('srfBedsSelect').value = bedsVal;
+  document.getElementById('srfBathsSelect').value = bathsVal;
+  var lotSel = document.getElementById('srfLotSelect');
+  if(lotSel) _srSetSelect(lotSel, lotVal, _srLotLabel(lotVal));
+  document.getElementById('srfRestrictSelect').value = restrictVal;
+  _srNlDetach();
+  srSyncChips();
+  _srApplySoon();
 }
 
 function srdReset() {
-  document.querySelectorAll('#srdAreas .srd-area-pill').forEach(function(p) {
-    p.querySelector('input').checked = false;
-    p.classList.remove('active');
-  });
-  document.querySelectorAll('#srdDrawer .srd-pill').forEach(function(p) {
-    p.classList.toggle('active', p.getAttribute('data-val') === '');
-  });
-  document.querySelectorAll('.srd-preset').forEach(function(b) { b.classList.remove('active'); });
-  var srdWrap = document.getElementById('ps-srd');
-  if (srdWrap && srdWrap._reset) srdWrap._reset();
-  var srdHidden = document.getElementById('tps-price-srd');
-  if (srdHidden) srdHidden.value = '';
+  document.querySelectorAll('#srdAreas .chip').forEach(function(c){ c.setAttribute('aria-pressed', 'false'); });
+  document.querySelectorAll('#srdType .chip').forEach(function(c){ c.setAttribute('aria-pressed', String(!c.getAttribute('data-val'))); });
+  var pw = document.getElementById('ps-srd');
+  if(pw && pw._reset) pw._reset(!!(window.event && window.event.detail > 0)); // pointer: the thumbs glide home
+  ['srdBeds', 'srdBaths', 'srdRestrict'].forEach(function(id){ _srSegSet(document.getElementById(id), '', false); });
+  var lot = document.getElementById('srdLot');
+  if(lot) lot.value = '';
 }
 
-function srdPricePreset(lo, hi, btn) {
-  document.querySelectorAll('.srd-preset').forEach(function(b) { b.classList.remove('active'); });
-  if (lo === 0 && hi === 0) {
-    var srdWrap = document.getElementById('ps-srd');
-    if (srdWrap && srdWrap._reset) srdWrap._reset();
-    var h = document.getElementById('tps-price-srd');
-    if (h) h.value = '';
-    return;
-  }
-  btn.classList.add('active');
-  var h = document.getElementById('tps-price-srd');
-  if (h) h.value = lo + '-' + hi;
-  var srdWrap = document.getElementById('ps-srd');
-  if (srdWrap && srdWrap._setRange) srdWrap._setRange(lo, hi);
-}
+// Kept for old callers: the sheet no longer has price presets.
+function srdPricePreset() {}
 
+// Filters badge, chip row and Clear all (the old phone filter bar is gone).
 function srdUpdateBar() {
-  var countEl = document.getElementById('srdBarCount');
-  var srCount = document.getElementById('srCount');
-  if (countEl && srCount) countEl.textContent = srCount.textContent;
-  var n = 0;
-  if (getSelectedAreas().length > 0) n++;
-  if (document.getElementById('srfTypeSelect').value) n++;
-  if (document.getElementById('srfPriceSelect').value) n++;
-  if (document.getElementById('srfBedsSelect').value) n++;
-  if (document.getElementById('srfBathsSelect').value) n++;
-  if ((document.getElementById('srfLotSelect')||{}).value) n++;
-  if (document.getElementById('srfRestrictSelect').value) n++;
-  var badge = document.getElementById('srdBadge');
-  if (badge) { badge.textContent = n; badge.classList.toggle('visible', n > 0); }
-  var parts = [];
-  var areas = getSelectedAreas();
-  if (areas.length === 1) parts.push(areas[0]);
-  else if (areas.length > 1) parts.push(areas.length + ' areas');
-  if (document.getElementById('srfTypeSelect').value) parts.push(document.getElementById('srfTypeSelect').value);
-  if (document.getElementById('srfPriceSelect').value) {
-    var pv = document.getElementById('srfPriceSelect');
-    parts.push(pv.options[pv.selectedIndex].textContent);
-  }
-  var lv = document.getElementById('srfLotSelect');
-  if (lv && lv.value) parts.push(lv.options[lv.selectedIndex].textContent);
-  var summary = document.getElementById('srdBarSummary');
-  if (summary) summary.textContent = parts.join(' \u00b7 ');
+  srSyncChips();
 }
-
-// Pill click delegation for drawer
-document.addEventListener('click', function(e) {
-  var pill = e.target.closest('.srd-pill');
-  if (!pill) return;
-  var row = pill.parentElement;
-  if (!row || !row.classList.contains('srd-pill-row')) return;
-  row.querySelectorAll('.srd-pill').forEach(function(p) { p.classList.remove('active'); });
-  pill.classList.add('active');
-});
-// Area pill toggle
-document.addEventListener('change', function(e) {
-  var pill = e.target.closest('.srd-area-pill');
-  if (!pill) return;
-  pill.classList.toggle('active', e.target.checked);
-});
 
 // Save current search filters from search results topbar
 async function saveCurrentSearch() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
+  if(!_acctLoggedIn) { openAcctModal('search'); return; }
   if(!_sb || !_currentUser) return;
   // Read current filter state from DOM
   var locations = [];
@@ -6602,115 +8261,93 @@ async function saveCurrentSearch() {
   var filters = {locations: locations, type: type, price: price, beds: beds, baths: baths, lot: lot, restrictions: restrict, textQuery: textQuery};
   // Build name
   var parts = [];
-  if(locations.length && locations.length <= 3) parts.push(locations.join(', '));
+  if(locations.length && locations.length <= 3) parts.push(locations.map(function(a){ return AREA_LABELS[a] || a; }).join(', '));
   else if(locations.length > 3) parts.push(locations.length + ' areas');
-  if(type) parts.push(type);
-  if(price) {
-    var pp = price.split('-');
-    if(pp[0]==='0'&&pp[1]) parts.push('Under $' + (parseInt(pp[1])/1000) + 'K');
-    else if(pp[1]&&parseInt(pp[1])>9999999) parts.push('$' + (parseInt(pp[0])/1000000) + 'M+');
-    else if(pp[0]&&pp[1]) parts.push('$' + (parseInt(pp[0])/1000) + 'K-$' + (parseInt(pp[1])/1000) + 'K');
-  }
+  if(type) parts.push(_SR_TYPE_LABELS[type] || type);
+  if(price) { var pl = _srPriceLabel(price); if(pl) parts.push(pl); }
   if(beds) parts.push(beds + '+ beds');
   if(baths) parts.push(baths + '+ baths');
-  if(lot) {
-    var ls = document.getElementById('srfLotSelect');
-    if(ls) parts.push(ls.options[ls.selectedIndex].textContent);
-  }
-  if(textQuery) parts.push('"' + textQuery + '"');
-  var searchName = parts.join(', ') || 'Custom Search';
-  var btn = document.getElementById('srSaveSearchBtn');
+  if(lot) parts.push(_srLotLabel(lot));
+  if(textQuery) parts.push('\u201C' + textQuery + '\u201D');
+  var searchName = parts.join(', ') || 'All of Western NC';
+  // Both save buttons (toolbar and the small one by the sort) show the state.
+  var btns = [document.getElementById('srSaveSearchBtn')].concat(Array.prototype.slice.call(document.querySelectorAll('.sr-save-mini'))).filter(Boolean);
+  var setState = function(state){
+    btns.forEach(function(b){
+      b.disabled = state === 'busy';
+      b.classList.toggle('is-busy', state === 'busy');
+      b.classList.toggle('is-saved', state === 'saved');
+      var span = b.querySelector('span');
+      if(span) span.textContent = state === 'saved' ? 'Saved' : 'Save search';
+      if(!b.hasAttribute('data-label')) b.setAttribute('data-label', b.getAttribute('aria-label') || '');
+      var base = b.getAttribute('data-label');
+      if(state === 'saved') b.setAttribute('aria-label', 'Search saved');
+      else if(base) b.setAttribute('aria-label', base);
+      else b.removeAttribute('aria-label');
+    });
+  };
   try {
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg> Saving...'; btn.disabled = true; }
-    await _sb.from('saved_searches').insert({user_id: _currentUser.id, search_name: searchName, filters: filters, notify_email: true});
-    showToast('Search saved! You\'ll get alerts for new matches.', 'success');
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg> Saved!'; }
-    setTimeout(function(){ if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg> Save Search'; btn.disabled = false; } }, 3000);
+    setState('busy');
+    var res = await _sb.from('saved_searches').insert({user_id: _currentUser.id, search_name: searchName, filters: filters, notify_email: true});
+    if(res && res.error) throw res.error;
+    showToast('Search saved. We will email you when new homes match.', 'success');
+    setState('saved');
+    setTimeout(function(){ setState('idle'); }, 3000);
   } catch(e) {
     _warn('[Search] Save error:', e);
-    showToast('Failed to save search', 'error');
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg> Save Search'; btn.disabled = false; }
+    showToast('That search did not save. Please try again.', 'error');
+    setState('idle');
   }
 }
 
-// Mobile view toggle
+// Phone and tablet: the floating Map / List toggle. One view at a time; the
+// incoming one crossfades in (Motion.swap, opacity only).
 function srToggleView(){
   var body = document.getElementById('srBody');
-  var label = document.getElementById('srToggleLabel');
-  var icon = document.getElementById('srToggleIcon');
+  if(!body || _srIsSplit()) return;
+  var _saBtn = document.getElementById('srSearchAreaBtn');
+  if(_saBtn) _saBtn.classList.remove('visible');
   if(_srMobileView === 'list'){
     body.classList.remove('map-hidden');
     body.classList.add('list-hidden');
-    label.textContent = 'Show List';
-    icon.innerHTML = '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>';
     _srMobileView = 'map';
-    if(_srMap) _srMap.resize();
-    // Hide search area button when showing map (will reappear on next user move)
-    var _saBtn = document.getElementById('srSearchAreaBtn');
-    if(_saBtn) _saBtn.classList.remove('visible');
+    _srSetToggle();
+    if(_srMap){
+      _srMap.resize();
+      if(_srMarkersPending) srRenderMarkers(_srMarkersPending);
+      _srMapSync();
+    }
+    else initSearchMap();
+    if(window.Motion) Motion.swap(null, document.getElementById('srMapPanel'));
   } else {
     body.classList.remove('list-hidden');
     body.classList.add('map-hidden');
-    label.textContent = 'Show Map';
-    icon.innerHTML = '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>';
     _srMobileView = 'list';
-    // Hide search area button (map is now hidden)
-    var _saBtn2 = document.getElementById('srSearchAreaBtn');
-    if(_saBtn2) _saBtn2.classList.remove('visible');
-    // Render cards filtered to current map viewport (user zoomed to area of interest)
-    if(_srMap && _srAllFilteredResults.length && _srSpatialFilters.length === 0) {
+    _srSetToggle();
+    _srHideStrip();
+    // The list shows the homes in the area the map was moved to.
+    if(_srMap && _srMapLayersReady && _srAllFilteredResults.length && _srSpatialFilters.length === 0) {
       var bounds = _srMap.getBounds();
       var inView = _srAllFilteredResults.filter(function(l){
-        return l.lat && l.lng && bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
+        return !(l.lat && l.lng) || bounds.contains(new maplibregl.LngLat(l.lng, l.lat));
       });
+      // Same homes as the list already shows (map not moved): keep the cards.
+      var same = _srCurrentResults && inView.length === _srCurrentResults.length &&
+        inView.every(function(l, i){ return l === _srCurrentResults[i]; });
       _srCurrentResults = inView;
-      document.getElementById('srCount').textContent = inView.length + ' of ' + _srAllFilteredResults.length + ' listing' + (_srAllFilteredResults.length!==1?'s':'') + ' in view';
-      srRenderCards(inView);
-    } else if(_srAllFilteredResults.length) {
-      _srCurrentResults = _srAllFilteredResults;
-      document.getElementById('srCount').textContent = _srAllFilteredResults.length + ' listing' + (_srAllFilteredResults.length!==1?'s':'');
-      srRenderCards(_srAllFilteredResults);
+      _srSetCount(inView.length, _srAllFilteredResults.length);
+      if(!same) srRenderCards(inView);
     }
+    if(window.Motion) Motion.swap(null, document.getElementById('srListPanel'));
   }
 }
 
-// Update map layer colors when theme changes (CSS filter handles base tile look)
+// Theme change: the map follows (CARTO basemap swap, pins and outlines from the
+// new CSS tokens). The theme buttons' sun and moon icons switch in CSS.
 var _origToggleTheme = toggleTheme;
 toggleTheme = function(){
-  _origToggleTheme();
-  // Update our custom layer colors (CSS filter on canvas handles the base tiles)
-  if(_srMap && _srMap.isStyleLoaded()){
-    var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-    // Town label colors
-    if(_srMap.getLayer('town-labels')){
-      _srMap.setPaintProperty('town-labels', 'text-color', isDark ? '#F5F0E8' : '#2A2520');
-      _srMap.setPaintProperty('town-labels', 'text-halo-color', isDark ? 'rgba(0,0,0,0.8)' : 'rgba(255,255,255,0.8)');
-    }
-    // Price label colors (SDF icon-color + text-color)
-    if(_srMap.getLayer('unclustered-point')){
-      _srMap.setPaintProperty('unclustered-point', 'icon-color', ['case',
-        ['boolean',['feature-state','hover'],false], isDark ? '#E8D5B0' : '#A08850',
-        ['boolean',['get','isFav'],false], '#C0616B',
-        ['boolean',['feature-state','viewed'],false], isDark ? '#3D3A32' : '#D8D2C8',
-        isDark ? '#C4B08C' : '#8B7748']);
-      _srMap.setPaintProperty('unclustered-point', 'text-color', ['case',
-        ['boolean',['feature-state','hover'],false], isDark ? '#0C0B09' : '#FFFFFF',
-        ['boolean',['get','isFav'],false], '#FFFFFF',
-        ['boolean',['feature-state','viewed'],false], isDark ? '#8a8a7a' : '#777',
-        isDark ? '#1A1815' : '#FFFFFF']);
-    }
-    // Town boundary line color
-    if(_srMap.getLayer('town-boundary-line')){
-      _srMap.setPaintProperty('town-boundary-line', 'line-color', isDark ? '#C4B08C' : '#8B7748');
-    }
-  }
-  // Update search overlay theme toggle icons
-  var searchOv = document.getElementById('searchOverlay');
-  if(searchOv){
-    var theme = document.documentElement.getAttribute('data-theme');
-    searchOv.querySelectorAll('.prop-toggle-sun').forEach(function(el){el.style.display=theme==='light'?'inline':'none'});
-    searchOv.querySelectorAll('.prop-toggle-moon').forEach(function(el){el.style.display=theme==='dark'?'inline':'none'});
-  }
+  _origToggleTheme.apply(this, arguments);
+  _srSwapMapTheme();
 };
 
 // ═══ REWIRE HERO SEARCH ═══
@@ -6724,15 +8361,20 @@ document.addEventListener('keydown', function(e){
       var propOv = document.getElementById('propOverlay');
       var lb = document.getElementById('propLightbox');
       if((propOv && propOv.classList.contains('active')) || (lb && lb.classList.contains('open'))) return;
-      closeSearch();
+      // Popovers and the filter sheet close first (Motion's layer stack); the
+      // overlay itself closes without animating because the keyboard asked.
+      var sheet = document.getElementById('srdDrawer');
+      if(sheet && sheet.getAttribute('data-state') === 'open') return;
+      if(document.querySelector('#searchOverlay .popover[data-state="open"], #searchOverlay .menu[data-state="open"]')) return;
+      closeSearch(true);
     }
   }
 });
 
-// Mobile: default to list view
+// Phones and tablets open on the list (the map is one tap away).
 (function(){
   var body = document.getElementById('srBody');
-  if(body && window.innerWidth <= 900){
+  if(body && !_srIsSplit()){
     body.classList.add('map-hidden');
   }
 })();
@@ -6757,26 +8399,26 @@ try { _sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 (function(){
   var grid = document.getElementById('reviewsGrid');
   if(!grid || !_sb) return;
-  var starSvg = '<svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
+  var starSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
   var stars5 = starSvg+starSvg+starSvg+starSvg+starSvg;
 
+  // Same markup as the three reviews in index.html (the no-JS fallback).
   function renderReviews(reviews){
     if(!reviews || reviews.length === 0) return; // keep fallback HTML
-    grid.innerHTML = '';
-    reviews.forEach(function(r){
-      var initials = (r.reviewer_name||'').split(' ').map(function(w){return w[0]}).join('').toUpperCase().slice(0,2);
-      var source = r.source || 'Google';
-      var card = document.createElement('div');
-      card.className = 'test-card reveal vis';
-      card.innerHTML = '<div class="test-quote">&ldquo;</div>' +
-        '<div class="test-text">' + (r.review_text||'') + '</div>' +
-        '<div class="test-author"><div class="test-avatar">' + initials + '</div><div>' +
-        '<div class="test-name">' + (r.reviewer_name||'') + '</div>' +
-        '<div class="test-source">' + source + '</div>' +
-        '<div class="test-stars">' + stars5 + '</div>' +
-        '</div></div>';
-      grid.appendChild(card);
-    });
+    var html = reviews.map(function(r){
+      var name = r.reviewer_name || '';
+      var initials = name.split(' ').map(function(w){return w[0]||''}).join('').toUpperCase().slice(0,2);
+      var source = (r.source || 'Google') + ' review';
+      return '<figure class="test-card">' +
+        '<div class="test-stars" role="img" aria-label="5 out of 5 stars">' + stars5 + '</div>' +
+        '<blockquote class="test-text">' + _hEsc(r.review_text || '') + '</blockquote>' +
+        '<figcaption class="test-author"><span class="test-avatar" aria-hidden="true">' + _hEsc(initials) + '</span>' +
+        '<span class="test-who"><span class="test-name">' + _hEsc(name) + '</span><span class="test-source">' + _hEsc(source) + '</span></span></figcaption>' +
+        '</figure>';
+    }).join('');
+    grid.innerHTML = html;
+    // Data arriving: the fetched reviews fade in over the fallback (160ms).
+    if(window.Motion) Motion.swap(null, grid);
   }
 
   // Defer query until testimonials section is near viewport
@@ -6841,14 +8483,18 @@ function saveFavs() { /* synced to cloud now — localStorage kept as cache */ t
 // --- Cloud favorites sync ---
 async function loadFavoritesFromCloud() {
   if(!_sb || !_currentUser) return;
+  var epoch = _favEpoch;
   try {
     var resp = await _sb.from('favorites').select('property_key').eq('user_id', _currentUser.id);
     if(resp.data) {
-      _favProps = {};
+      // A save made while this load was in flight is not in its rows yet: merge.
+      if(epoch === _favEpoch) _favProps = {};
       resp.data.forEach(function(f){ _favProps[f.property_key] = true; });
       saveFavs(); // cache locally
     }
   } catch(e){ _warn('[Supabase] Load favs error:', e); }
+  // A heart a guest tapped before signing in is saved now.
+  _finishPendingFav();
 }
 
 async function saveFavToCloud(key, isFav) {
@@ -6896,21 +8542,19 @@ async function initSupabaseAuth() {
         _currentUser = session.user;
         if(event === 'SIGNED_IN') {
           loadFavoritesFromCloud(); loadActiveParty().then(function(){ if(_activeParty) loadPartyFavorites(); }); checkAdminRole(); checkReengagement(); checkPartyInvite();
-          // Reset guest view counter on login
-          _guestViewCount = 0;
-          try { sessionStorage.removeItem('cc_guest_views'); } catch(e) {}
-          // Remove guest preview banner if visible
-          var gpb = document.getElementById('guestPreviewBanner');
-          if(gpb) gpb.remove();
           // OAuth: create profile + lead for social login users
           _handleOAuthProfile(session).then(function(){
             if(window._oauthNewUser){
               var u = window._oauthNewUser;
               window._oauthNewUser = null;
-              document.getElementById('acctPhoneName').textContent = u.first;
-              showAcctPhoneView();
-              openAcctModal();
-              return;
+              // Ask for a phone at most once per session, and never again after Skip
+              if(_phoneAskAllowed()){
+                try { sessionStorage.setItem('cc_phone_asked', '1'); } catch(e) {}
+                document.getElementById('acctPhoneName').textContent = u.first;
+                showAcctPhoneView();
+                openAcctModal();
+                return;
+              }
             }
             // Open pending property if user was gated (skip during smart signup flow)
             if(!_smartSignupInProgress) _openPendingProp();
@@ -7066,19 +8710,25 @@ function renderPartyTranscript(propertyKey) {
   if(!container) return;
   var notes = _partyNotes[propertyKey] || [];
   if(!notes.length) {
-    container.innerHTML = '<div class="party-empty-notes">No notes yet. Be the first to share your thoughts!</div>';
+    container.innerHTML = '<div class="party-empty-notes">No notes yet. Share what you think of this home.</div>';
+    container.dataset.count = '0';
     return;
   }
+  // Notes added since the last render (same home) rise in; a first render does not animate
+  var prev = container.dataset.key === propertyKey ? parseInt(container.dataset.count || '-1', 10) : -1;
+  container.dataset.key = propertyKey;
+  container.dataset.count = String(notes.length);
   var html = '';
-  notes.forEach(function(n) {
+  notes.forEach(function(n, i) {
     var isMe = _currentUser && n.user_id === _currentUser.id;
     var color = getPartyColor(n.user_id);
     var initials = getInitials(n.user_display_name);
-    html += '<div class="party-note' + (isMe ? ' mine' : '') + '">' +
-      '<div class="party-note-avatar" style="background:' + color + '">' + initials + '</div>' +
+    var fresh = prev >= 0 && i >= prev;
+    html += '<div class="party-note' + (isMe ? ' mine' : '') + (fresh ? ' is-new' : '') + '">' +
+      '<div class="party-note-avatar" style="background:' + color + '" aria-hidden="true">' + String(initials).replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</div>' +
       '<div class="party-note-body">' +
         '<div class="party-note-meta">' +
-          '<span class="party-note-name">' + (n.user_display_name || 'Party member') + '</span>' +
+          '<span class="party-note-name">' + String(n.user_display_name || 'Party member').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</span>' +
           '<span class="party-note-time">' + timeAgo(n.created_at) + '</span>' +
         '</div>' +
         '<div class="party-note-text">' + n.note_text.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>' +
@@ -7232,7 +8882,7 @@ function checkPartyInvite() {
     // Show invite banner on account modal
     setTimeout(function() {
       window._partyInvitePending = true;
-      openAcctModal();
+      openAcctModal('party');
     }, 500);
   }
 }
@@ -7240,6 +8890,9 @@ function checkPartyInvite() {
 setTimeout(checkPartyInvite, 1000);
 
 function showToast(msg, type) {
+  // One live toast, rendered by motion.js (rises in, swipe or tap x to dismiss).
+  // `type` stays in the signature for callers; the kit toast has one style.
+  if(window.Motion && Motion.toast){ Motion.toast(msg); return; }
   var existing = document.getElementById('ccToast');
   if(existing) existing.remove();
   var t = document.createElement('div');
@@ -7271,14 +8924,29 @@ function maybeShowAuthPopup(){
     }
   }, {passive:true});
 }
+// Popups rise in and fade out faster than they came in. Where CSS
+// @starting-style exists (css/account.css) display and .visible change in the
+// same frame and the rise starts on the next one; elsewhere .visible waits two
+// frames so the transition has a start state.
+function _popupIn(el){
+  clearTimeout(el._hideT);
+  el.style.display='';
+  if(window.CSSStartingStyleRule){ el.classList.add('visible'); return; }
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ el.classList.add('visible'); }); });
+}
+function _popupOut(el){
+  el.classList.remove('visible');
+  clearTimeout(el._hideT);
+  el._hideT=setTimeout(function(){ if(!el.classList.contains('visible')) el.style.display='none'; },200);
+}
 function showAuthPopup(){
   if(_acctLoggedIn) return;
   var el=document.getElementById('authPopup');
-  if(el){ el.style.display=''; requestAnimationFrame(function(){ el.classList.add('visible'); }); }
+  if(el) _popupIn(el);
 }
 function dismissAuthPopup(){
   var el=document.getElementById('authPopup');
-  if(el){ el.classList.remove('visible'); setTimeout(function(){ el.style.display='none'; },400); }
+  if(el) _popupOut(el);
   try{localStorage.setItem('cc_auth_popup_dismissed',Date.now().toString())}catch(e){}
   // After dismissing, try Google One Tap as a second chance
   setTimeout(initGoogleOneTap, 1000);
@@ -7286,26 +8954,33 @@ function dismissAuthPopup(){
 // Trigger popup after a brief delay for auth to initialize
 setTimeout(maybeShowAuthPopup, 1500);
 
-// --- Exit-Intent Popup (desktop only) ---
+// --- Exit-Intent Popup (desktop only: a mouse that leaves the window) ---
+function _exitIntentDevice(){ return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); }
 function showExitPopup(){
   if(_acctLoggedIn) return;
+  if(!_exitIntentDevice()) return; // phones and tablets have no exit intent
   if(sessionStorage.getItem('cc_exit_shown')) return;
+  // Not over a task in progress (chat, account or tour sheet)
+  if(chatOpen) return;
+  var _openSheet=document.querySelector('#acctModal[data-state="open"], #showingSheet[data-state="open"]');
+  if(_openSheet) return;
   // Dismiss auth popup if visible (don't stack popups)
   var authEl = document.getElementById('authPopup');
   if(authEl && authEl.classList.contains('visible')) dismissAuthPopup();
   var el=document.getElementById('exitPopup');
-  if(el){ el.style.display=''; requestAnimationFrame(function(){ el.classList.add('visible'); }); }
+  if(el) _popupIn(el);
   try{sessionStorage.setItem('cc_exit_shown','1')}catch(e){}
 }
 function dismissExitPopup(){
   var el=document.getElementById('exitPopup');
-  if(el){ el.classList.remove('visible'); setTimeout(function(){ el.style.display='none'; },400); }
+  if(el) _popupOut(el);
 }
 // Exit-intent detection: mouseleave toward top of viewport
 document.documentElement.addEventListener('mouseleave', function(e){
   if(e.clientY > 0) return; // Only trigger on top-exit (toward browser tabs/address bar)
+  if(!_exitIntentDevice()) return;
   if(_acctLoggedIn) return;
-  if(_guestViewCount < 1) return; // Only for users who have engaged
+  if(_lvViewsThisSession < 1) return; // only after they have opened a listing this session
   if(sessionStorage.getItem('cc_exit_shown')) return; // 1-session cooldown
   showExitPopup();
 });
@@ -7380,32 +9055,98 @@ function updateAcctUI() {
       if(emailEl) emailEl.textContent=prof.email||'';
     }catch(e){}
   }
-  // Unlock gated content
-  document.querySelectorAll('.gated-wrap').forEach(function(el){
-    if(_acctLoggedIn) el.classList.remove('locked');
-    else el.classList.add('locked');
-  });
-  // Update dynamically gated features
+  // An open listing refreshes in place (the guest Ask card, cost controls)
   updateGatedFeatures();
-  // Update restriction filters
+  // Restriction filters are open to everyone; this clears any old locked state
   gateRestrictionFilters();
   // Hide consultation form account opt-in if logged in
   var ctaOpt = document.getElementById('ctaAcctOpt');
   if(ctaOpt) ctaOpt.style.display = _acctLoggedIn ? 'none' : '';
 }
 
-// --- Account modal ---
-function openAcctModal() {
+// --- Account sheet (and the other B3 sheets: tour request, tools) ---
+// Motion.sheet: bottom sheet on phones, centred modal at 768px and up. All of
+// them share #acctScrim. No page scroll lock: the scrim and the sheet body
+// contain touch and wheel scrolling, and a listing underneath keeps its own lock.
+function _b3Sheet(id, focusSel) {
+  var el = document.getElementById(id);
+  if(!el) return null;
+  var scrim = document.getElementById('acctScrim');
+  if(window.Motion && Motion.sheet) return Motion.sheet(el, { scrim: scrim || undefined, focus: focusSel || undefined });
+  // Without motion.js: show and hide with no motion.
+  if(!el._b3Api) {
+    var api = {
+      open: function(){ el.inert = false; el.removeAttribute('aria-hidden'); el.setAttribute('data-state','open'); if(scrim) scrim.setAttribute('data-state','open'); return api; },
+      close: function(){ el.setAttribute('data-state','closed'); el.setAttribute('aria-hidden','true'); el.inert = true; if(scrim && !document.querySelector('.acct-sheet[data-state="open"], .tool-sheet[data-state="open"], .tour-sheet[data-state="open"]')) scrim.setAttribute('data-state','closed'); return api; },
+      isOpen: function(){ return el.getAttribute('data-state') === 'open'; }
+    };
+    if(scrim) scrim.addEventListener('click', function(){ api.close(); });
+    el.addEventListener('click', function(e){ if(e.target.closest('[data-close]')) api.close(); });
+    el._b3Api = api;
+  }
+  return el._b3Api;
+}
+function _acctApi() {
+  // A fine pointer gets the cursor in the first field; a phone does not (the
+  // keyboard would jump up while the sheet is still moving).
+  var fine = !!(window.matchMedia && matchMedia('(pointer: fine)').matches);
+  return _b3Sheet('acctModal', fine ? '.acct-view:not([style*="none"]) [data-focus]' : null);
+}
+// Dashboard sections load after the sheet has settled; until then a skeleton.
+var _ACCT_SKEL = '<div class="acct-skel" aria-hidden="true"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div>';
+function _acctLoading(c) {
+  if(!c || c.hasAttribute('data-filled')) return; // keep what is there; refresh quietly
+  c.setAttribute('aria-busy', 'true');
+  c.innerHTML = _ACCT_SKEL;
+}
+function _acctFilled(c) {
+  if(!c) return;
+  c.setAttribute('data-filled', '');
+  if(c.getAttribute('aria-busy') === 'true') {
+    if(window.Motion && Motion.swap) Motion.swap(null, c); else c.removeAttribute('aria-busy');
+  }
+}
+// Why the sheet asks for an account. Only saving homes and the things built on
+// an account (saved searches, email alerts, Search Party, tour requests) ask;
+// everything else on the site is open. A reason opens the sign-up view (Google
+// first, then create an account with email); no reason opens Sign in.
+var _ACCT_WHY = {
+  save:   {title: 'Save this home', sub: 'Save homes you love. Sign in so we can remember your saves.'},
+  saved:  {title: 'Your saved homes', sub: 'Sign in so we can remember the homes you save.'},
+  search: {title: 'Save this search', sub: 'Sign in so we can save your search and email you new matches.'},
+  alerts: {title: 'Price drop alerts', sub: 'Sign in so we can email you when the price drops.'},
+  tour:   {title: 'Tour with Cory', sub: 'Sign in so Cory knows who the tour is for and can confirm a time.'},
+  party:  {title: 'Join the Search Party', sub: 'Sign in so we can share saved homes and notes with your group.'}
+};
+var _ACCT_COPY = null; // the template's own titles, put back when no reason is given
+function _acctWhy(reason) {
+  var why = (typeof reason === 'string' && _ACCT_WHY[reason]) || null;
+  var lt = document.querySelector('#acctLoginView .acct-title'), ls = document.querySelector('#acctLoginView .acct-modal-sub');
+  var ft = document.querySelector('#acctFormView .acct-title'), fs = document.querySelector('#acctFormView .acct-modal-sub');
+  if(!_ACCT_COPY) _ACCT_COPY = {lt: lt ? lt.textContent : '', ls: ls ? ls.textContent : '', ft: ft ? ft.textContent : '', fs: fs ? fs.textContent : ''};
+  if(lt) lt.textContent = why ? why.title : _ACCT_COPY.lt;
+  if(ls) ls.textContent = why ? why.sub : _ACCT_COPY.ls;
+  if(ft) ft.textContent = why ? why.title : _ACCT_COPY.ft;
+  if(fs) fs.textContent = why ? why.sub : _ACCT_COPY.fs;
+  return why;
+}
+function openAcctModal(reason) {
   var modal = document.getElementById('acctModal');
   if(!modal) return;
-  _lockScroll(); // Lock background scroll
+  var api = _acctApi();
   if(_acctLoggedIn) {
     // Show account dashboard
     document.getElementById('acctFormView').style.display = 'none';
     document.getElementById('acctLoginView').style.display = 'none';
     document.getElementById('acctCompleteView').style.display = 'none';
     document.getElementById('acctSuccessView').style.display = 'none';
-    document.getElementById('acctDashView').style.display = '';
+    // After a Google/Facebook sign-up the phone ask (showAcctPhoneView) comes
+    // first, once. Closed without an answer, the dashboard shows from then on.
+    var phoneV = document.getElementById('acctPhoneView');
+    var phoneAsk = !!(phoneV && phoneV.style.display !== 'none' && !phoneV._b3Asked);
+    if(phoneV && phoneV._b3Asked) phoneV.style.display = 'none';
+    if(phoneAsk) phoneV._b3Asked = true;
+    document.getElementById('acctDashView').style.display = phoneAsk ? 'none' : '';
     // Populate dashboard
     try {
       var prof = localStorage.getItem('cc_profile');
@@ -7417,32 +9158,36 @@ function openAcctModal() {
     } catch(e){}
     // Fav count
     var favCount = Object.keys(_favProps).filter(function(k){return _favProps[k]}).length;
-    document.getElementById('acctFavCount').textContent = favCount ? favCount + ' saved propert' + (favCount===1?'y':'ies') : 'No favorites yet';
-    // Load saved searches
-    renderPartyDashboard();
-    loadSavedSearchesUI();
-    buildDashboardSuggestions();
-    loadViewingHistoryUI();
-    loadTimelineUI();
+    document.getElementById('acctFavCount').textContent = String(favCount);
     // Show admin button if admin
     var adminBtn = document.getElementById('acctAdminBtn');
     if(adminBtn) adminBtn.style.display = _isAdmin ? '' : 'none';
-    modal.classList.add('open');
+    if(api) api.open();
+    if(phoneAsk) return;
+    // Load the sections once the sheet has settled (the open is not delayed).
+    setTimeout(function(){
+      if(!_acctLoggedIn) return;
+      renderPartyDashboard();
+      loadSavedSearchesUI();
+      buildDashboardSuggestions();
+      loadViewingHistoryUI();
+      loadTimelineUI();
+    }, 380);
     return;
   }
-  document.getElementById('acctLoginView').style.display = '';
-  document.getElementById('acctFormView').style.display = 'none';
+  var why = _acctWhy(reason);
+  document.getElementById('acctLoginView').style.display = why ? 'none' : '';
+  document.getElementById('acctFormView').style.display = why ? '' : 'none';
   document.getElementById('acctCompleteView').style.display = 'none';
   document.getElementById('acctSuccessView').style.display = 'none';
   document.getElementById('acctDashView').style.display = 'none';
   clearAcctErrors();
-  modal.classList.add('open');
-  setTimeout(function(){ document.getElementById('acctLoginEmail').focus() }, 300);
+  if(api) api.open();
 }
 
 function closeAcctModal() {
-  var m=document.getElementById('acctModal');if(m)m.classList.remove('open');
-  _unlockScroll(); // Restore background scroll
+  var api = _acctApi();
+  if(api) api.close();
 }
 
 function signOutAcct() {
@@ -7454,6 +9199,10 @@ function signOutAcct() {
   saveFavs();
   updateAcctUI();
   closeAcctModal();
+  // The next person to sign in on this device starts from skeletons, not from this account's lists
+  ['acctSavedSearches','partyDashContent','acctViewingHistory','acctTimeline','acctSuggestionsPreview'].forEach(function(id){
+    var c = document.getElementById(id); if(c){ c.removeAttribute('data-filled'); c.innerHTML = ''; }
+  });
 }
 
 function renderPartyDashboard() {
@@ -7461,14 +9210,17 @@ function renderPartyDashboard() {
   var container = document.getElementById('partyDashContent');
   if(!section || !container) return;
 
+  var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
+
   if(!_activeParty) {
-    // No party — show create button
+    // No party: show create row
     container.innerHTML =
-      '<p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.75rem">Invite family or friends to search together. Share favorites, notes, and collaborate on finding the perfect home.</p>' +
-      '<div id="partyCreateRow" style="display:flex;gap:0.5rem;align-items:center">' +
-        '<input type="text" id="partyNameInput" placeholder="Party name (e.g. Our Home Search)" style="flex:1;padding:0.55rem 0.75rem;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:0.82rem;font-family:Outfit,sans-serif">' +
-        '<button onclick="handleCreateParty()" style="padding:0.55rem 1rem;border-radius:6px;border:none;background:var(--gold);color:var(--bg);cursor:pointer;font-size:0.75rem;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap">Create Party</button>' +
+      '<p class="party-intro">Invite family or friends to search together. Share favorites and notes, and find the right home together.</p>' +
+      '<div class="party-form" id="partyCreateRow">' +
+        '<input class="input" type="text" id="partyNameInput" placeholder="Party name, like Our Home Search" aria-label="Party name">' +
+        '<button class="btn btn-secondary" type="button" onclick="handleCreateParty()">Create</button>' +
       '</div>';
+    _acctFilled(container);
     return;
   }
 
@@ -7483,14 +9235,13 @@ function renderPartyDashboard() {
   _activeParty.members.forEach(function(m, i) {
     var color = PARTY_COLORS[i % PARTY_COLORS.length];
     var initials = getInitials(m.display_name || m.email);
-    var roleTag = m.role === 'owner' ? ' <span style="font-size:0.65rem;color:var(--gold)">(Owner)</span>' : '';
+    var roleTag = m.role === 'owner' ? ' <small>(Owner)</small>' : '';
     var isMe = _currentUser && m.user_id === _currentUser.id;
+    // The avatar colour is per-member data, so it stays an inline background.
     membersHtml +=
-      '<div style="display:flex;align-items:center;gap:0.5rem;padding:0.4rem 0">' +
-        '<div style="width:28px;height:28px;border-radius:50%;background:' + color + ';display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;color:#fff;flex-shrink:0">' + initials + '</div>' +
-        '<div style="flex:1;min-width:0">' +
-          '<div style="font-size:0.82rem;color:var(--text)">' + (m.display_name || m.email) + roleTag + (isMe ? ' <span style="font-size:0.65rem;color:var(--text-muted)">(you)</span>' : '') + '</div>' +
-        '</div>' +
+      '<div class="party-member">' +
+        '<div class="party-avatar" style="background:' + color + '" aria-hidden="true">' + esc(initials) + '</div>' +
+        '<span>' + esc(m.display_name || m.email) + roleTag + (isMe ? ' <small>(you)</small>' : '') + '</span>' +
       '</div>';
   });
 
@@ -7500,23 +9251,22 @@ function renderPartyDashboard() {
   Object.keys(_partyNotes).forEach(function(k){ noteCount += _partyNotes[k].length; });
 
   container.innerHTML =
-    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem">' +
-      '<div style="font-size:0.92rem;font-weight:600;color:var(--text)">' + _activeParty.name + '</div>' +
-      '<div style="font-size:0.7rem;color:var(--text-muted)">' + activeCount + ' member' + (activeCount !== 1 ? 's' : '') + '</div>' +
+    '<div class="party-head">' +
+      '<div class="party-name">' + esc(_activeParty.name) + '</div>' +
+      '<div class="party-count">' + activeCount + ' member' + (activeCount !== 1 ? 's' : '') + '</div>' +
     '</div>' +
-    '<div style="margin-bottom:0.75rem">' + membersHtml + '</div>' +
-    '<div style="display:flex;gap:0.75rem;margin-bottom:0.75rem;font-size:0.75rem;color:var(--text-muted)">' +
+    '<div class="party-members">' + membersHtml + '</div>' +
+    '<div class="party-stats">' +
       '<span>' + favCount + ' shared favorite' + (favCount !== 1 ? 's' : '') + '</span>' +
       '<span>' + noteCount + ' note' + (noteCount !== 1 ? 's' : '') + '</span>' +
     '</div>' +
-    '<div style="margin-bottom:0.5rem">' +
-      '<div style="font-size:0.78rem;color:var(--text);margin-bottom:0.35rem;font-weight:500">Invite Someone</div>' +
-      '<div style="display:flex;gap:0.4rem">' +
-        '<input type="email" id="partyInviteEmail" placeholder="Email address" style="flex:1;padding:0.5rem 0.65rem;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:0.8rem;font-family:Outfit,sans-serif">' +
-        '<button id="partyInviteBtn" onclick="handlePartyInvite()" style="padding:0.5rem 0.85rem;border-radius:6px;border:none;background:var(--gold);color:var(--bg);cursor:pointer;font-size:0.72rem;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap">Send</button>' +
-      '</div>' +
-      '<div id="partyInviteMsg" style="font-size:0.72rem;margin-top:0.25rem;display:none"></div>' +
-    '</div>';
+    '<label class="party-invite-label" for="partyInviteEmail">Invite someone</label>' +
+    '<div class="party-form">' +
+      '<input class="input" type="email" id="partyInviteEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" inputmode="email">' +
+      '<button class="btn btn-secondary" type="button" id="partyInviteBtn" onclick="handlePartyInvite()">Send</button>' +
+    '</div>' +
+    '<div class="party-msg" id="partyInviteMsg" role="status" style="display:none"></div>';
+  _acctFilled(container);
 }
 
 async function handleCreateParty() {
@@ -7537,72 +9287,94 @@ async function handlePartyInvite() {
   var btn = document.getElementById('partyInviteBtn');
   if(!input || !input.value.trim()) return;
   var email = input.value.trim();
+  var showMsg = function(text, ok){ if(!msg) return; msg.textContent = text; msg.className = 'party-msg ' + (ok ? 'is-ok' : 'is-error'); msg.style.display = ''; input.setAttribute('aria-invalid', ok ? 'false' : 'true'); };
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    if(msg) { msg.textContent = 'Please enter a valid email'; msg.style.color = '#c0392b'; msg.style.display = ''; }
+    showMsg('Please enter a valid email', false);
     return;
   }
-  if(btn) { btn.textContent = 'Sending...'; btn.disabled = true; }
+  if(btn) { btn.classList.add('is-busy'); btn.disabled = true; }
   var result = await inviteToParty(email);
   if(result.success) {
-    if(msg) { msg.textContent = 'Invite sent to ' + email + '!'; msg.style.color = 'var(--green,#27ae60)'; msg.style.display = ''; }
+    showMsg('Invite sent to ' + email + '!', true);
     input.value = '';
   } else {
-    if(msg) { msg.textContent = result.error || 'Failed to send invite'; msg.style.color = '#c0392b'; msg.style.display = ''; }
+    showMsg(result.error || 'Failed to send invite', false);
   }
-  if(btn) { btn.textContent = 'Send'; btn.disabled = false; }
+  if(btn) { btn.classList.remove('is-busy'); btn.disabled = false; }
 }
 
 async function loadSavedSearchesUI() {
   var container = document.getElementById('acctSavedSearches');
-  container.innerHTML = '<p style="color:var(--text-muted);font-size:0.8rem">Loading...</p>';
-  if(!_sb || !_currentUser) { container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">Sign in to see saved searches</p>'; return; }
+  if(!container) return;
+  var EMPTY = '<p class="acct-empty">No saved searches yet. Tell Cory\'s assistant what you\'re looking for, then save the search.</p>';
+  if(!_sb || !_currentUser) { container.innerHTML = '<p class="acct-empty">Sign in to see saved searches</p>'; return; }
+  _acctLoading(container);
   try {
     var {data, error} = await _sb.from('saved_searches').select('*').eq('user_id', _currentUser.id).order('created_at', {ascending:false});
     if(error) throw error;
     if(!data || !data.length) {
-      container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">No saved searches yet. Chat with our assistant to find properties and save your search!</p>';
+      container.innerHTML = EMPTY;
+      _acctFilled(container);
       return;
     }
-    container.innerHTML = '';
+    var esc = function(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
+    var frag = document.createDocumentFragment();
     data.forEach(function(s) {
+      var name = s.search_name || 'Custom search';
       var row = document.createElement('div');
-      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:0.5rem;margin-bottom:0.4rem;background:var(--card);border:1px solid var(--border);border-radius:6px;font-size:0.82rem';
-      var info = document.createElement('div');
-      info.style.cssText = 'flex:1;cursor:pointer';
-      info.innerHTML = '<strong style="color:var(--text)">' + (s.search_name||'Custom Search') + '</strong><br><span style="color:var(--text-muted);font-size:0.75rem">' + (s.notify_email ? 'Alerts on' : 'Alerts off') + '</span>';
+      row.className = 'ss-row';
+      // Name and alert state: opens the search
+      var info = document.createElement('button');
+      info.type = 'button';
+      info.className = 'ss-open';
+      info.innerHTML = '<span class="ss-name">' + esc(name) + '</span><span class="ss-meta">' + (s.notify_email ? 'Email alerts on' : 'Email alerts off') + '</span>';
       info.onclick = function(){ openSearchResults(s.filters); closeAcctModal(); };
-      var actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;gap:0.3rem;align-items:center';
-      // Toggle notifications
-      var toggleBtn = document.createElement('button');
-      toggleBtn.style.cssText = 'padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:transparent;cursor:pointer;font-size:0.7rem;color:var(--text-muted)';
-      toggleBtn.textContent = s.notify_email ? 'Alerts On' : 'Alerts Off';
-      toggleBtn.style.color = s.notify_email ? 'var(--green)' : 'var(--text-muted)';
-      toggleBtn.onclick = function(){ toggleSearchNotify(s.id, !s.notify_email, toggleBtn); };
-      // Delete
+      // Email alerts switch
+      var sw = document.createElement('label');
+      sw.className = 'switch';
+      sw.innerHTML = '<input type="checkbox" role="switch"' + (s.notify_email ? ' checked' : '') + ' aria-label="Email alerts for ' + esc(name) + '"><span class="switch-ui" aria-hidden="true"></span>';
+      var swInput = sw.querySelector('input');
+      swInput.onchange = function(){ var v = swInput.checked; toggleSearchNotify(s.id, v, swInput).then(function(ok){ if(ok) s.notify_email = v; }); };
+      // Remove
       var delBtn = document.createElement('button');
-      delBtn.style.cssText = 'padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:transparent;cursor:pointer;font-size:0.7rem;color:#c0392b';
-      delBtn.textContent = 'X';
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn ss-del';
+      delBtn.setAttribute('aria-label', 'Remove ' + name);
+      delBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>';
       delBtn.onclick = function(){ deleteSearchSaved(s.id, row); };
-      actions.appendChild(toggleBtn);
-      actions.appendChild(delBtn);
       row.appendChild(info);
-      row.appendChild(actions);
-      container.appendChild(row);
+      row.appendChild(sw);
+      row.appendChild(delBtn);
+      frag.appendChild(row);
     });
+    container.innerHTML = '';
+    container.appendChild(frag);
+    _acctFilled(container);
   } catch(e) {
     _warn('[Acct] Load saved searches error:', e);
-    container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">Could not load saved searches</p>';
+    container.innerHTML = '<p class="acct-empty">Could not load saved searches</p>';
+    _acctFilled(container);
   }
 }
 
 async function toggleSearchNotify(id, newValue, btn) {
-  if(!_sb) return;
+  if(!_sb) return false;
+  var isSwitch = btn && btn.type === 'checkbox';
+  var row = btn && btn.closest ? btn.closest('.ss-row') : null;
+  var meta = row ? row.querySelector('.ss-meta') : null;
   try {
-    await _sb.from('saved_searches').update({notify_email: newValue}).eq('id', id);
-    btn.textContent = newValue ? 'Alerts On' : 'Alerts Off';
-    btn.style.color = newValue ? 'var(--green)' : 'var(--text-muted)';
-  } catch(e){ _warn('[Acct] Toggle notify error:', e); }
+    var r = await _sb.from('saved_searches').update({notify_email: newValue}).eq('id', id);
+    if(r && r.error) throw r.error;
+    if(isSwitch) btn.checked = newValue;
+    else if(btn) btn.textContent = newValue ? 'Alerts On' : 'Alerts Off';
+    if(meta) meta.textContent = newValue ? 'Email alerts on' : 'Email alerts off';
+    return true;
+  } catch(e){
+    _warn('[Acct] Toggle notify error:', e);
+    if(isSwitch) btn.checked = !newValue; // put the switch back
+    showToast('Could not change alerts. Try again.', 'error');
+    return false;
+  }
 }
 
 async function deleteSearchSaved(id, rowEl) {
@@ -7610,7 +9382,13 @@ async function deleteSearchSaved(id, rowEl) {
   if(!confirm('Delete this saved search?')) return;
   try {
     await _sb.from('saved_searches').delete().eq('id', id);
-    rowEl.remove();
+    // Fade the row out, then take it out of the list
+    var list = rowEl.parentNode;
+    rowEl.classList.add('is-leaving');
+    setTimeout(function(){
+      rowEl.remove();
+      if(list && !list.querySelector('.ss-row')) list.innerHTML = '<p class="acct-empty">No saved searches yet. Tell Cory\'s assistant what you\'re looking for, then save the search.</p>';
+    }, 140);
   } catch(e){ _warn('[Acct] Delete search error:', e); }
 }
 
@@ -7656,7 +9434,7 @@ function showAcctSignup() {
         '<button class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"></path></svg> Continue with Facebook</button>';
       var orDiv = document.createElement('div');
       orDiv.className = 'acct-or';
-      orDiv.innerHTML = '&mdash; or sign up with email &mdash;';
+      orDiv.textContent = 'or create an account with email';
       sub.after(oauthDiv, orDiv);
     }
   }
@@ -7683,7 +9461,7 @@ async function completeAcctSetup() {
   var last = document.getElementById('acctCompleteLast').value.trim();
   var phone = (document.getElementById('acctCompletePhone').value || '').trim();
   clearAcctErrors();
-  if(!first){ document.getElementById('acctCompleteFirst').focus(); document.getElementById('acctCompleteFirst').style.borderColor='#c07070'; return; }
+  if(!first){ document.getElementById('acctCompleteFirst').focus(); document.getElementById('acctCompleteFirst').setAttribute('aria-invalid','true'); showAcctError('acctCompleteError', 'Please add your first name.'); return; }
   // Last name is optional
   var btn = document.querySelector('#acctCompleteView .acct-submit');
   btn.textContent = 'Finishing...'; btn.disabled = true;
@@ -7706,6 +9484,7 @@ async function completeAcctSetup() {
     document.getElementById('acctCompleteView').style.display = 'none';
     document.getElementById('acctSuccessView').style.display = '';
     updateAcctUI();
+    _finishPendingFav(); // the home they tapped before making the account
     if(_pendingProp){
       setTimeout(function(){ closeAcctModal(); openProp(_pendingProp.listing, _pendingProp.townName); _pendingProp = null; }, 1200);
     } else {
@@ -7713,7 +9492,7 @@ async function completeAcctSetup() {
     }
   } catch(e) {
     showAcctError('acctCompleteError', 'Something went wrong. Please try again.');
-    btn.textContent = 'Get Free Access'; btn.disabled = false;
+    btn.textContent = 'Finish'; btn.disabled = false;
     _smartSignupInProgress = false;
   }
 }
@@ -7757,7 +9536,16 @@ async function saveOAuthPhone() {
   }
 }
 
+// Phone ask after an OAuth sign-up: once per session, never after Skip.
+function _phoneAskAllowed() {
+  try {
+    if(localStorage.getItem('cc_phone_ask_skip')) return false;
+    if(sessionStorage.getItem('cc_phone_asked')) return false;
+  } catch(e) {}
+  return true;
+}
 function skipOAuthPhone() {
+  try { localStorage.setItem('cc_phone_ask_skip', '1'); } catch(e) {} // remembered: never asked again
   document.getElementById('acctPhoneView').style.display = 'none';
   if(_pendingProp){
     closeAcctModal();
@@ -7804,7 +9592,8 @@ async function mobileCompleteSignup() {
     _smartSignupInProgress = false;
     try{ localStorage.setItem('cc_profile', JSON.stringify({firstName:first, lastName:last, email:email, phone:phone, password:true})) }catch(e){}
     updateAcctUI(); checkAdminRole();
-    btn.textContent = 'Get Free Access'; btn.disabled = false;
+    _finishPendingFav(); // the home they tapped before making the account
+    btn.textContent = 'Finish'; btn.disabled = false;
     // Reset form
     document.getElementById('mobileCompleteFields').style.display = 'none';
     document.getElementById('mobileLoginFields').style.display = '';
@@ -7814,7 +9603,7 @@ async function mobileCompleteSignup() {
     if(_pendingProp){ closeMobile(); setTimeout(function(){ openProp(_pendingProp.listing, _pendingProp.townName); _pendingProp = null; }, 600); }
   } catch(e) {
     _showMobileError('mobileCompleteError', 'Something went wrong. Please try again.');
-    btn.textContent = 'Get Free Access'; btn.disabled = false;
+    btn.textContent = 'Finish'; btn.disabled = false;
     _smartSignupInProgress = false;
   }
 }
@@ -7822,6 +9611,8 @@ async function mobileCompleteSignup() {
 function clearAcctErrors() {
   var errs = document.querySelectorAll('.acct-error');
   errs.forEach(function(el){ el.style.display = 'none'; el.textContent = ''; });
+  // Fields marked invalid by the last attempt go back to normal
+  document.querySelectorAll('#acctModal [aria-invalid="true"]').forEach(function(el){ el.removeAttribute('aria-invalid'); });
 }
 
 function showAcctError(id, msg) {
@@ -7830,8 +9621,9 @@ function showAcctError(id, msg) {
 }
 
 function closeAcctModal() {
-  var m=document.getElementById('acctModal');if(m)m.classList.remove('open');
-  _unlockScroll(); // Restore background scroll
+  // Same as the definition above (this later one is the one that runs).
+  var api = _acctApi();
+  if(api) api.close();
 }
 
 // --- Create account Step 1: Email + Password (Supabase) ---
@@ -7840,12 +9632,12 @@ async function submitAcct() {
   var pass = document.getElementById('acctPass').value;
   clearAcctErrors();
   // Validate required fields
-  if(!email || email.indexOf('@')<1){ document.getElementById('acctEmail').focus(); document.getElementById('acctEmail').style.borderColor='#c07070'; return; }
-  if(!pass || pass.length < 6){ document.getElementById('acctPass').focus(); document.getElementById('acctPass').style.borderColor='#c07070'; return; }
+  if(!email || email.indexOf('@')<1){ document.getElementById('acctEmail').focus(); document.getElementById('acctEmail').setAttribute('aria-invalid','true'); showAcctError('acctSignupError', 'Please enter a valid email.'); return; }
+  if(!pass || pass.length < 6){ document.getElementById('acctPass').focus(); document.getElementById('acctPass').setAttribute('aria-invalid','true'); showAcctError('acctSignupError', 'Your password needs at least 6 characters.'); return; }
 
   // Disable button while working
   var btn = document.querySelector('#acctFormView .acct-submit');
-  btn.textContent = 'Creating Account...';
+  btn.textContent = 'Creating account...';
   btn.disabled = true;
 
   if(!_sb) { showAcctError('acctSignupError', 'Service unavailable. Please try again later.'); btn.textContent='Continue'; btn.disabled=false; return; }
@@ -7956,14 +9748,14 @@ async function loginAcct() {
   var email = document.getElementById('acctLoginEmail').value.trim();
   var pass = document.getElementById('acctLoginPass').value;
   clearAcctErrors();
-  if(!email || email.indexOf('@')<1){ document.getElementById('acctLoginEmail').focus(); document.getElementById('acctLoginEmail').style.borderColor='#c07070'; return; }
-  if(!pass || pass.length < 6){ document.getElementById('acctLoginPass').focus(); document.getElementById('acctLoginPass').style.borderColor='#c07070'; return; }
+  if(!email || email.indexOf('@')<1){ document.getElementById('acctLoginEmail').focus(); document.getElementById('acctLoginEmail').setAttribute('aria-invalid','true'); showAcctError('acctLoginError', 'Please enter a valid email.'); return; }
+  if(!pass || pass.length < 6){ document.getElementById('acctLoginPass').focus(); document.getElementById('acctLoginPass').setAttribute('aria-invalid','true'); showAcctError('acctLoginError', 'Passwords have at least 6 characters.'); return; }
 
   var btn = document.querySelector('#acctLoginView .acct-submit');
-  btn.textContent = 'Signing In...';
+  btn.textContent = 'Signing in...';
   btn.disabled = true;
 
-  if(!_sb) { showAcctError('acctLoginError', 'Service unavailable. Please try again later.'); btn.textContent='Sign In'; btn.disabled=false; return; }
+  if(!_sb) { showAcctError('acctLoginError', 'Service unavailable. Please try again later.'); btn.textContent='Sign in'; btn.disabled=false; return; }
 
   try {
     var result = await _sb.auth.signInWithPassword({ email: email, password: pass });
@@ -7982,14 +9774,14 @@ async function loginAcct() {
           } else {
             showAcctError('acctLoginError', errMsg || 'Something went wrong. Please try again.');
           }
-          btn.textContent = 'Sign In'; btn.disabled = false;
+          btn.textContent = 'Sign in'; btn.disabled = false;
           return;
         }
         // No account existed — user just got created. Show completion form.
         if(probe.data && probe.data.user) {
           _currentUser = probe.data.user;
           _log('[Auth] No account found, created via smart probe. Showing completion form.');
-          btn.textContent = 'Sign In'; btn.disabled = false;
+          btn.textContent = 'Sign in'; btn.disabled = false;
           showAcctComplete(email);
           // Safety timeout to clear flag
           setTimeout(function(){ _smartSignupInProgress = false; }, 30000);
@@ -7998,11 +9790,11 @@ async function loginAcct() {
         // Unexpected: no error but no user
         _smartSignupInProgress = false;
         showAcctError('acctLoginError', 'Something went wrong. Please try again.');
-        btn.textContent = 'Sign In'; btn.disabled = false;
+        btn.textContent = 'Sign in'; btn.disabled = false;
       } catch(probeErr) {
         _smartSignupInProgress = false;
         showAcctError('acctLoginError', 'Something went wrong. Please try again.');
-        btn.textContent = 'Sign In'; btn.disabled = false;
+        btn.textContent = 'Sign in'; btn.disabled = false;
       }
       return;
     }
@@ -8022,15 +9814,11 @@ async function loginAcct() {
     }
   } catch(e) {
     showAcctError('acctLoginError', 'Something went wrong. Please try again.');
-    btn.textContent = 'Sign In';
+    btn.textContent = 'Sign in';
     btn.disabled = false;
   }
 }
 
-// Click on gated blurred area
-function onGatedClick() {
-  if(!_acctLoggedIn) openAcctModal();
-}
 
 // --- Consultation form submit (with optional account creation) ---
 async function submitConsultation(btn) {
@@ -8107,80 +9895,79 @@ async function submitConsultation(btn) {
   setTimeout(function(){ btn.textContent='Send Message'; btn.style.background=''; }, 3000);
 }
 
-// Close modal on bg click (deferred — modal HTML loads after this script)
-document.addEventListener('DOMContentLoaded', function(){
-  var m = document.getElementById('acctModal');
-  if(m) m.addEventListener('click', function(e){ if(e.target === this) closeAcctModal(); });
+// The account sheet closes from its scrim (#acctScrim), its close button and
+// Escape (Motion.sheet). #acctModal is the sheet itself now, so a click on it
+// must not close it.
+// Return in a field submits that step (there is no <form> around the views).
+document.addEventListener('keydown', function(e){
+  if(e.key !== 'Enter' || e.isComposing) return;
+  var t = e.target;
+  if(!t || t.tagName !== 'INPUT' || !t.closest) return;
+  var view = t.closest('#acctModal .acct-view');
+  var b = view && view.querySelector('.acct-submit');
+  if(b && !b.disabled){ e.preventDefault(); b.click(); }
 });
 
-// --- Gated features (restrictions/HOA) in property detail ---
+// --- Listing details (restrictions, HOA, cost) are open to everyone. On sign in
+// or out (updateAcctUI) an open listing refreshes in place: the values, the
+// guest Ask card and the cost controls.
 function updateGatedFeatures() {
-  // Gate restriction values in features grid
-  var feats = document.querySelectorAll('#propFeatures .prop-feat');
-  feats.forEach(function(f){
-    var label = f.querySelector('.prop-feat-label');
-    if(!label) return;
-    var txt = label.textContent.toLowerCase();
-    if(txt.indexOf('restriction') > -1 || txt.indexOf('hoa') > -1) {
-      applyGateToElement(f.querySelector('.prop-feat-val'));
-    }
-  });
-  // Gate restriction values in stats ribbon
-  var stats = document.querySelectorAll('#propStats .prop-stat');
-  stats.forEach(function(s){
-    var label = s.querySelector('.prop-stat-label');
-    if(!label) return;
-    var txt = label.textContent.toLowerCase();
-    if(txt.indexOf('restriction') > -1 || txt.indexOf('hoa') > -1) {
-      applyGateToElement(s.querySelector('.prop-stat-val'));
-    }
-  });
+  var l = _lv.l;
+  if(!l || !_lvOpen()) return;
+  _lvFillGated(l);
+  _lvGuest();
+  _lvSegInit();
 }
 
-function applyGateToElement(valEl) {
-  if(!valEl) return;
-  var parentBox = valEl.closest('.prop-stat') || valEl.closest('.prop-feat') || valEl.parentElement;
-  if(!_acctLoggedIn) {
-    if(!valEl.getAttribute('data-gated')) {
-      valEl.setAttribute('data-gated','1');
-      valEl.setAttribute('data-original', valEl.textContent);
-      valEl.style.filter = 'blur(6px)';
-      valEl.style.userSelect = 'none';
-      // Make entire parent box clickable
-      parentBox.style.cursor = 'pointer';
-      parentBox.title = 'Unlock this detail \u2014 Free';
-      parentBox.setAttribute('data-gated-parent','1');
-      parentBox.onclick = function(e){ e.stopPropagation(); openAcctModal(); };
-      // Add "Create Account" hint below the blurred text
-      if(!parentBox.querySelector('.gated-hint')){
-        var hint = document.createElement('div');
-        hint.className = 'gated-hint';
-        hint.textContent = 'Unlock \u2014 Free';
-        hint.style.cssText = 'font-size:0.5rem;color:var(--gold);letter-spacing:0.1em;text-transform:uppercase;margin-top:0.25rem;opacity:0.7;pointer-events:none';
-        parentBox.appendChild(hint);
-      }
-    }
-  } else {
-    if(valEl.getAttribute('data-gated')) {
-      valEl.style.filter = '';
-      valEl.style.userSelect = '';
-      valEl.onclick = null;
-      valEl.removeAttribute('data-gated');
-      parentBox.style.cursor = '';
-      parentBox.title = '';
-      parentBox.onclick = null;
-      parentBox.removeAttribute('data-gated-parent');
-      var hint = parentBox.querySelector('.gated-hint');
-      if(hint) hint.remove();
-    }
+// --- Saving a home is the one thing that needs an account (the saves are
+// stored with it). A guest's heart tap is remembered for this tab
+// (sessionStorage outlives the Google and Facebook redirects) and finished once
+// they are signed in: _finishPendingFav runs after the cloud favorites load
+// (every sign-in path loads them) and when a new email account is finished.
+var _FAV_PENDING = 'cc_pending_fav';
+var _favEpoch = 0; // bumped by a pending save: a favorites load already in flight then merges instead of replacing
+function _askToSave(key) {
+  if(key) try { sessionStorage.setItem(_FAV_PENDING, JSON.stringify({key: key, t: Date.now()})); } catch(e) {}
+  openAcctModal('save');
+}
+function _favRefreshUi(key) {
+  var _keySel = window.CSS && CSS.escape ? CSS.escape(key) : key.replace(/["\\]/g, '\\$&');
+  document.querySelectorAll('.card-fav-heart[data-key="'+_keySel+'"]').forEach(function(h){
+    h.classList.toggle('saved', !!_favProps[key]);
+    h.setAttribute('aria-pressed', _favProps[key] ? 'true' : 'false');
+  });
+  if(_srSavedOpen()) renderCompareFavGrid();
+  if(_currentPropKey === key) updateFavBtn();
+  if(_srMap && _srAllFilteredResults && _srAllFilteredResults.length) srRenderMarkers(_srAllFilteredResults);
+  srApplyViewedFavStates();
+  var fc = document.getElementById('acctFavCount');
+  if(fc) fc.textContent = Object.keys(_favProps).filter(function(k){return _favProps[k]}).length;
+  if(typeof _homeSyncTabbar === 'function') _homeSyncTabbar();
+}
+function _finishPendingFav() {
+  // A new email account saves once its name step is done (completeAcctSetup).
+  if(!_acctLoggedIn || !_currentUser || _smartSignupInProgress) return;
+  var p = null;
+  try { p = JSON.parse(sessionStorage.getItem(_FAV_PENDING) || 'null'); sessionStorage.removeItem(_FAV_PENDING); } catch(e) {}
+  if(!p || !p.key || Date.now() - (p.t || 0) > 30 * 60 * 1000) return; // a tap from long ago is dropped
+  var key = p.key;
+  if(!_favProps[key]) {
+    _favEpoch++;
+    _favProps[key] = true;
+    saveFavs();
+    saveFavToCloud(key, true);
+    logActivity('favorite', key, {});
   }
+  _favRefreshUi(key);
+  showToast('Home saved. Find it any time under Saved.', 'success');
 }
 
 // --- Favorite toggle from property card heart icon ---
 function toggleCardFav(e, address, city) {
   e.stopPropagation(); // Don't open property details
-  if(!_acctLoggedIn) { openAcctModal(); return; }
   var key = (address + '|' + (city||'')).toLowerCase();
+  if(!_acctLoggedIn) { _askToSave(key); return; }
+  _favEpoch++;
   if(_favProps[key]) {
     delete _favProps[key];
     saveFavs();
@@ -8191,9 +9978,15 @@ function toggleCardFav(e, address, city) {
     saveFavToCloud(key, true);
   }
   // Update all heart icons on page for this property
-  document.querySelectorAll('.card-fav-heart[data-key="'+key+'"]').forEach(function(h){
+  var _keySel = window.CSS && CSS.escape ? CSS.escape(key) : key.replace(/["\\]/g, '\\$&');
+  document.querySelectorAll('.card-fav-heart[data-key="'+_keySel+'"]').forEach(function(h){
     h.classList.toggle('saved', !!_favProps[key]);
+    h.setAttribute('aria-pressed', _favProps[key] ? 'true' : 'false');
   });
+  // Saving gets the kit's heart pop (scale 0.85 to 1 on the settle curve).
+  var _heart = e.currentTarget && e.currentTarget.classList ? e.currentTarget : (e.target && e.target.closest ? e.target.closest('.card-fav-heart') : null);
+  if(_favProps[key] && _heart && window.Motion) Motion.pop(_heart);
+  if(_srSavedOpen()) renderCompareFavGrid();
   // Update property detail save button if same property is open
   if(_currentPropKey === key) updateFavBtn();
   srApplyViewedFavStates();
@@ -8207,10 +10000,11 @@ function toggleCardFav(e, address, city) {
 var _currentPropKey = '';
 function toggleFavProp() {
   if(!_acctLoggedIn) {
-    openAcctModal();
+    _askToSave(_currentPropKey);
     return;
   }
   if(!_currentPropKey) return;
+  _favEpoch++;
   var isFav = !!_favProps[_currentPropKey];
   if(isFav) {
     delete _favProps[_currentPropKey];
@@ -8289,158 +10083,37 @@ function updateFavBtn() {
   }
 }
 
-// ═══ CORY'S TAKE — Dynamic market insights (Fair Housing compliant) ═══
-function buildCorysTake(listing, townName) {
-  var container = document.getElementById('corysTake');
-  var insightsEl = document.getElementById('corysTakeInsights');
-  if(!container || !insightsEl) return;
-
-  // Find the town slug
-  var townSlug = null;
-  Object.keys(TOWN_LISTINGS).forEach(function(k){
-    if(TOWN_LISTINGS[k].display === townName) townSlug = k;
-  });
-  if(!townSlug || !TOWN_LISTINGS[townSlug]) { container.style.display='none'; return; }
-
-  var areaListings = TOWN_LISTINGS[townSlug].listings;
-  var insights = [];
-  var dollarIcon = '<svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>';
-  var clockIcon = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
-  var checkIcon = '<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>';
-  var lotIcon = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>';
-  var homeIcon = '<svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>';
-  var starIcon = '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-
-  // --- Insight: $/sqft vs area median (homes) ---
-  if(listing.type !== 'Land' && listing.sqft > 0) {
-    // Filter to homes with reasonable $/sqft (exclude data errors: tiny sqft, extreme ratios)
-    var homes = areaListings.filter(function(l){
-      if(l.type === 'Land' || l.sqft <= 0 || l.price <= 0) return false;
-      var psf = l.price / l.sqft;
-      return l.sqft >= 200 && psf >= 20 && psf <= 1500; // reasonable WNC range
-    });
-    if(homes.length >= 3) {
-      // Use median $/sqft — immune to outliers unlike mean
-      var psfValues = homes.map(function(l){ return l.price / l.sqft; }).sort(function(a,b){ return a - b; });
-      var medianPsf = psfValues[Math.floor(psfValues.length / 2)];
-      var thisPsf = listing.price / listing.sqft;
-      var psfDiff = ((thisPsf - medianPsf) / medianPsf * 100);
-      var absDiff = Math.abs(Math.round(psfDiff));
-      if(absDiff >= 5) {
-        if(psfDiff < 0) {
-          insights.push({ icon: dollarIcon, text: 'Priced at <strong>$'+Math.round(thisPsf)+'/sqft</strong> — <span class="insight-great">'+absDiff+'% below</span> the '+townName+' median of $'+Math.round(medianPsf)+'/sqft. Strong value positioning.' });
-        } else {
-          insights.push({ icon: dollarIcon, text: 'At <strong>$'+Math.round(thisPsf)+'/sqft</strong>, this property reflects <span class="insight-note">premium quality</span> for '+townName+' (median $'+Math.round(medianPsf)+'/sqft) — often indicative of superior finishes or setting.' });
-        }
-      }
-    }
+// ═══ AREA LISTINGS — the pool Similar homes picks from ═══
+// Real listings in one city, for Similar homes: one small
+// search_listings call per city per page (the bulk load behind
+// MLS_GRID.ensureInit times out on the server). A town page that already
+// loaded its own listings is reused. Sample rows never count.
+function _lvAreaPool(city){
+  city = String(city || '').trim();
+  if(!city) return Promise.resolve([]);
+  var real = function(rows){ return (rows || []).filter(function(l){ return l && !(l.mlsId && String(l.mlsId).indexOf('DEMO') === 0); }); };
+  var have = [];
+  Object.keys(TOWN_LISTINGS).forEach(function(k){ if(TOWN_LISTINGS[k].display === city) have = real(TOWN_LISTINGS[k].listings); });
+  if(have.length >= 6) return Promise.resolve(have);
+  _lv.pools = _lv.pools || {};
+  if(!_lv.pools[city]){
+    _lv.pools[city] = (MLS_GRID.enabled && typeof MLS_GRID.searchListings === 'function'
+      ? MLS_GRID.searchListings({ p_cities: [city], p_limit: 400 })
+      : Promise.resolve([])
+    ).then(real, function(err){ _warn('[Listing] area listings failed:', err && err.message || err); delete _lv.pools[city]; return []; });
   }
+  return _lv.pools[city];
+}
 
-  // --- Insight: $/acre vs area median (land) ---
-  if(listing.type === 'Land' && listing.lot) {
-    var acres = parseFloat(listing.lot);
-    if(acres > 0) {
-      var lands = areaListings.filter(function(l){
-        if(l.type !== 'Land' || !l.lot || l.price <= 0) return false;
-        var la = parseFloat(l.lot);
-        return la > 0 && l.price / la >= 500 && l.price / la <= 5000000; // reasonable range
-      });
-      if(lands.length >= 2) {
-        var ppaValues = lands.map(function(l){ return l.price / parseFloat(l.lot); }).sort(function(a,b){ return a - b; });
-        var medianPpa = ppaValues[Math.floor(ppaValues.length / 2)];
-        var thisPpa = listing.price / acres;
-        var ppaDiff = ((thisPpa - medianPpa) / medianPpa * 100);
-        var absPpaDiff = Math.abs(Math.round(ppaDiff));
-        if(absPpaDiff >= 8) {
-          if(ppaDiff < 0) {
-            insights.push({ icon: lotIcon, text: 'At <strong>$'+Math.round(thisPpa).toLocaleString()+'/acre</strong>, this parcel is <span class="insight-great">'+absPpaDiff+'% below</span> the '+townName+' median of $'+Math.round(medianPpa).toLocaleString()+'/acre — excellent value for the area.' });
-          } else {
-            insights.push({ icon: lotIcon, text: 'At <strong>$'+Math.round(thisPpa).toLocaleString()+'/acre</strong>, this parcel commands a <span class="insight-note">premium</span> over the area median — often reflecting views, access, or desirable topography.' });
-          }
-        }
-      }
-    }
-  }
-
-  // --- Insight: Days on market ---
-  var dom = listing.daysOnMarket || listing.days || 0;
-  if(dom > 0) {
-    var listingsWithDom = areaListings.filter(function(l){ var d = l.daysOnMarket || 0; return d > 0 && d < 730; }); // exclude stale >2yr
-    if(listingsWithDom.length >= 3) {
-      var domValues = listingsWithDom.map(function(l){ return l.daysOnMarket; }).sort(function(a,b){ return a - b; });
-      var medianDom = domValues[Math.floor(domValues.length / 2)];
-      if(dom < medianDom * 0.6) {
-        insights.push({ icon: clockIcon, text: 'Only <strong>'+dom+' days on market</strong> — well below the '+townName+' median of '+Math.round(medianDom)+' days. <span class="insight-note">Fresh listing generating early interest.</span>' });
-      } else if(dom > medianDom * 1.5 && dom > 30) {
-        insights.push({ icon: clockIcon, text: 'At <strong>'+dom+' days on market</strong> ('+townName+' median: '+Math.round(medianDom)+'), <span class="insight-great">this listing may present a strong negotiation opportunity.</span>' });
-      } else {
-        insights.push({ icon: clockIcon, text: 'At <strong>'+dom+' days on market</strong>, this property is tracking near the '+townName+' median of '+Math.round(medianDom)+' days — healthy market activity.' });
-      }
-    }
-  }
-
-  // --- Insight: Price vs median for similar properties ---
-  if(listing.type !== 'Land' && listing.beds > 0 && listing.price > 0) {
-    var similar = areaListings.filter(function(l){
-      return l.type === listing.type && l.beds >= listing.beds-1 && l.beds <= listing.beds+1 && l.price > 0;
-    });
-    if(similar.length >= 3) {
-      var prices = similar.map(function(l){ return l.price; }).sort(function(a,b){ return a-b; });
-      var median = prices[Math.floor(prices.length/2)];
-      var valDiff = ((listing.price - median) / median * 100);
-      var absValDiff = Math.abs(Math.round(valDiff));
-      if(valDiff < -8) {
-        insights.push({ icon: checkIcon, text: '<span class="insight-great">Priced '+absValDiff+'% below the median</span> for comparable '+listing.beds+'-bedroom '+listing.type.toLowerCase()+'s in '+townName+'. Well-positioned for value-minded buyers.' });
-      } else if(valDiff > 15) {
-        insights.push({ icon: starIcon, text: 'This '+listing.beds+'-bedroom '+listing.type.toLowerCase()+' is positioned at the <span class="insight-note">upper end of the market</span> — likely reflecting upgraded features, views, or lot quality.' });
-      }
-    }
-  }
-
-  // --- Insight: Lot size advantage ---
-  if(listing.lot) {
-    var thisAcres = parseFloat(listing.lot);
-    if(thisAcres > 0) {
-      var sameTypeWithLot = areaListings.filter(function(l){ return l.lot && parseFloat(l.lot) > 0 && l.type === listing.type; });
-      if(sameTypeWithLot.length >= 3) {
-        var lotValues = sameTypeWithLot.map(function(l){ return parseFloat(l.lot); }).sort(function(a,b){ return a - b; });
-        var medianLot = lotValues[Math.floor(lotValues.length / 2)];
-        if(thisAcres > medianLot * 1.5 && thisAcres - medianLot > 0.5) {
-          insights.push({ icon: lotIcon, text: '<strong>'+listing.lot+'</strong> — <span class="insight-great">significantly more land</span> than the '+townName+' median of '+medianLot.toFixed(1)+' acres for this property type. Great for privacy and outdoor space.' });
-        }
-      }
-    }
-  }
-
-  // --- Insight: Year built ---
-  if(listing.yearBuilt && listing.yearBuilt > 1900) {
-    var currentYear = new Date().getFullYear();
-    var age = currentYear - listing.yearBuilt;
-    if(age <= 5) {
-      insights.push({ icon: homeIcon, text: 'Built in <strong>'+listing.yearBuilt+'</strong> — <span class="insight-great">newer construction</span> with modern building standards, energy efficiency, and current design features.' });
-    } else if(age >= 40) {
-      insights.push({ icon: homeIcon, text: 'Built in <strong>'+listing.yearBuilt+'</strong> — an established property with <span class="insight-note">proven construction</span> and mature landscaping. Character and craftsmanship from a different era.' });
-    }
-  }
-
-  // --- Insight: Overall value score ---
-  if(insights.length >= 2 && listing.price > 0) {
-    var positiveCount = 0;
-    insights.forEach(function(ins){ if(ins.text.indexOf('insight-great') > -1) positiveCount++; });
-    if(positiveCount >= 2) {
-      insights.push({ icon: starIcon, text: '<span class="insight-great">Multiple value indicators</span> suggest this property is well-positioned in the '+townName+' market. Worth a closer look.' });
-    }
-  }
-
-  // Show max 5 insights
-  insights = insights.slice(0, 5);
-
-  if(insights.length === 0) { container.style.display='none'; return; }
-
-  insightsEl.innerHTML = insights.map(function(ins){
-    return '<div class="corys-take-insight"><div class="corys-take-insight-icon">'+ins.icon+'</div><div>'+ins.text+'</div></div>';
-  }).join('');
-  container.style.display = '';
+// The same home carried by both MLSes can slip past the server's dedup when
+// one feed spells the address differently ("824 Battle Branch Road Battle
+// Branch Road"): same listing key, or same city, house number and street word.
+function _lvSameHome(a, b){
+  if(!a || !b) return false;
+  if(a === b || (a.listingKey && a.listingKey === b.listingKey)) return true;
+  var k = function(x){ var m = String(x.address || '').toLowerCase().match(/^(\d+)\s+([a-z]+)/); return m ? m[1] + ' ' + m[2] + '|' + String(x.city || '').toLowerCase() : ''; };
+  var ka = k(a);
+  return !!ka && ka === k(b);
 }
 
 // ═══ CORY'S SUGGESTIONS — Personalized recommendations ═══
@@ -8518,12 +10191,13 @@ function _listingAgeDays(l, now) {
 }
 
 // Fallback: find suggestions based on current property (for non-logged-in users)
-function findSuggestionsFromCurrent(currentListing) {
+function findSuggestionsFromCurrent(currentListing, pool) {
   if(!currentListing) return [];
   var scored = [];
   var now = Date.now();
-  ALL_LISTINGS.forEach(function(l){
+  (pool || ALL_LISTINGS).forEach(function(l){
     if(l.address === currentListing.address && l.price === currentListing.price) return;
+    if(_lvSameHome(l, currentListing)) return;
     var score = 0;
     if(l.type === currentListing.type) score += 3;
     if(l.city === (currentListing.city || window._currentTownName)) score += 3;
@@ -8546,66 +10220,73 @@ function findSuggestionsFromCurrent(currentListing) {
 
 function buildCorysSuggestions(currentListing, townName) {
   var container = document.getElementById('corysSuggestions');
-  if(!container) return;
-
+  if(!container || !currentListing) return;
+  container.hidden = true;
+  var seq = _lv.seq;
+  _lvAreaPool(currentListing.city || townName).then(function(pool){
+    // Its own task, so the render never joins the fetch's task as one long task.
+    setTimeout(function(){ if(seq === _lv.seq) _lvSimilarRender(currentListing, townName, pool, container); }, 0);
+  });
+}
+function _lvSimilarRender(currentListing, townName, pool, container) {
   var patterns = analyzeFavoritePatterns();
   var suggestions, reason;
 
   if(patterns) {
     suggestions = findSuggestionsFromPatterns(patterns, currentListing ? currentListing.address : null);
     if(suggestions.length > 0) {
-      reason = 'You\'ve saved ' + patterns.topTypeCount + ' ' + patterns.topType.toLowerCase() +
-        (patterns.topTypeCount > 1 ? ' properties':'') +
-        (patterns.topTownCount >= 2 ? ' in '+patterns.topTown : '') +
-        ' \u2014 here are '+suggestions.length+' more you might like.';
+      var n = patterns.topTypeCount;
+      reason = 'You saved ' + n + ' ' + String(patterns.topType || 'home').toLowerCase() + (n === 1 ? ' listing' : ' listings') +
+        (patterns.topTownCount >= 2 ? ' in ' + patterns.topTown : '') + '. These are close to them.';
     }
   }
 
-  // Fallback for non-logged-in users or no favorites match
+  // Fallback for non-logged-in users or no favorites match: listings in the
+  // same city, closest in type and price.
   if(!suggestions || suggestions.length === 0) {
-    suggestions = findSuggestionsFromCurrent(currentListing);
-    if(suggestions.length > 0) {
-      var tn = townName || (currentListing ? currentListing.city : 'this area');
-      reason = 'Based on this '+((currentListing && currentListing.type) || 'property').toLowerCase()+' in '+tn+', here are similar listings you might want to explore.';
-    }
+    suggestions = findSuggestionsFromCurrent(currentListing, pool.length ? pool : null);
+    if(suggestions.length > 0) reason = 'Listings in ' + (currentListing.city || townName || 'the area') + ' close to this one in type and price.';
   }
+  // Sample rows are never shown as real listings.
+  suggestions = (suggestions || []).filter(function(l){ return !(l.mlsId && String(l.mlsId).indexOf('DEMO') === 0); }).slice(0, 4);
 
-  if(!suggestions || suggestions.length === 0) {
-    container.style.display = 'none';
+  if(!suggestions.length) {
+    container.hidden = true;
     return;
   }
 
   document.getElementById('corysSuggestionsReason').textContent = reason;
   var grid = document.getElementById('corysSuggestionsGrid');
-  grid.innerHTML = '';
-  suggestions.forEach(function(l){
-    var c = document.createElement('div');
-    c.className = 'f-card'; c.style.cursor = 'pointer';
-    var feats = _cardFeats(l);
-    var imgSrc = l.photo || (PROP_IMAGES[l.type]||PROP_IMAGES['Single Family'])[0].replace('w=1200','w=700');
-    var sgStatus=l.status==='Under Contract'?'<div class="card-status-tag">Under Contract</div>':'';
-    c.innerHTML = '<div class="f-card-img"><img src="'+imgSrc+'" alt="'+l.address+'" loading="lazy"><div class="f-card-badge'+(l.type==='Land'?' land':'')+'">' + l.type + '</div><div class="f-card-badge" style="right:auto;left:0.75rem;background:var(--gold);color:var(--bg);font-size:0.5rem">Suggested</div>'+sgStatus+cardFavHtml(l.address, l.city||townName)+'</div><div class="f-card-body"><div class="f-card-price">$'+l.price.toLocaleString()+'</div><div class="f-card-addr">'+l.address+'</div><div class="f-card-city">'+(l.city||townName)+', NC</div><div class="f-card-features">'+feats+'</div></div>';
-    c.onclick = function(){ openProp(l, l.city||townName); };
-    grid.appendChild(c);
-  });
-  // "View More Like This" button
-  var moreBtn = document.getElementById('suggestViewMore');
-  if(!moreBtn) {
-    moreBtn = document.createElement('button');
-    moreBtn.id = 'suggestViewMore';
-    moreBtn.className = 'suggest-view-more';
-    moreBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg> View More Like This';
-    grid.parentElement.appendChild(moreBtn);
+  grid._items = suggestions;
+  grid.innerHTML = suggestions.map(_homeCardHtml).join('');
+  if(!grid._wired){
+    grid._wired = true;
+    // Same card rules as the home page: the heart handles itself, a modified
+    // click keeps the deep link (new tab).
+    grid.addEventListener('click', function(e){
+      var card = e.target.closest('.lcard[data-i]');
+      if(!card || e.target.closest('button')) return;
+      var link = e.target.closest('a.lcard-link');
+      if(link && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
+      e.preventDefault();
+      var l = (grid._items || [])[+card.getAttribute('data-i')];
+      if(!l) return;
+      var o = Object.assign({}, l); if(!o.restrictions) o.restrictions = 'unknown'; if(!o.status) o.status = 'Active';
+      openProp(o, l.city || townName, card);
+    });
   }
-  moreBtn.onclick = function() {
-    // Pre-fill search with similar filters
+  var more = document.getElementById('lvSimilarMore');
+  if(!more){
+    grid.insertAdjacentHTML('afterend', '<button type="button" class="btn btn-secondary lv-similar-more" id="lvSimilarMore">See more like this</button>');
+    more = document.getElementById('lvSimilarMore');
+  }
+  more.onclick = function() {
     var l0 = suggestions[0];
-    if(l0) {
-      closeProp();
-      openSearchResults({locations: [l0.city || townName], type: l0.type || '', price: '', beds: '', baths: ''});
-    }
+    if(!l0) return;
+    closeProp();
+    openSearchResults({locations: [l0.city || townName], type: l0.type || '', price: '', beds: '', baths: ''});
   };
-  container.style.display = '';
+  container.hidden = false;
 }
 
 function buildDashboardSuggestions() {
@@ -8613,20 +10294,23 @@ function buildDashboardSuggestions() {
   if(!container) return;
   var patterns = analyzeFavoritePatterns();
   if(!patterns) {
-    container.innerHTML = '<p style="font-size:0.85rem;color:var(--text-muted)">Save at least 2 properties to unlock personalized suggestions.</p>';
+    container.innerHTML = '<p class="acct-empty">Save at least 2 homes to see suggestions picked for you.</p>';
     return;
   }
   var suggestions = findSuggestionsFromPatterns(patterns);
   if(suggestions.length === 0) {
-    container.innerHTML = '<p style="font-size:0.85rem;color:var(--text-muted)">No new suggestions right now. Save more favorites and check back!</p>';
+    container.innerHTML = '<p class="acct-empty">No new suggestions right now. Save more favorites and check back.</p>';
     return;
   }
+  var esc = function(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
   container.innerHTML = '';
   suggestions.forEach(function(l){
-    var card = document.createElement('div');
+    var card = document.createElement('button');
+    card.type = 'button';
     card.className = 'suggestion-mini';
-    var imgSrc = l.photo || 'https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=200&q=80';
-    card.innerHTML = '<img class="suggestion-mini-img" src="'+imgSrc+'" alt="'+l.address+'"><div class="suggestion-mini-info"><div class="suggestion-mini-price">$'+l.price.toLocaleString()+'</div><div class="suggestion-mini-addr">'+l.address+', '+(l.city||'')+', NC</div></div>';
+    // Listing photo only (no outside stock image); a plain tile when there is none
+    var media = l.photo ? '<img class="suggestion-mini-img" src="'+esc(l.photo)+'" alt="'+esc(l.address)+'" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
+    card.innerHTML = media + '<span class="suggestion-mini-info"><span class="suggestion-mini-price">$'+l.price.toLocaleString()+'</span><span class="suggestion-mini-addr">'+esc(l.address)+', '+esc(l.city||'')+', NC</span></span>';
     card.onclick = function(){ closeAcctModal(); openProp(l, l.city||''); };
     container.appendChild(card);
   });
@@ -8641,145 +10325,296 @@ var _compareRowLabels = {
   restrictions:'Restrictions', location:'Location', listingBroker:'Listing Office'
 };
 
-function openCompare() {
+// Saved homes (the tab bar's Saved) and compare. One overlay, two phases: the
+// saved grid with compare picks, then the side-by-side table. Favorites are
+// stored as "address|city" keys, so the listings are found in memory first and
+// the rest looked up with the same search the results use (allowed statuses only).
+function _srSavedOpen(){ var o = document.getElementById('compareOverlay'); return !!(o && o.classList.contains('active')); }
+function openSaved(){ openCompare(); }
+function openCompare(preselect) {
   hideMobileCta();
-  if(!_acctLoggedIn) { openAcctModal(); return; }
-  _compareSelected = [];
-  var overlay = document.getElementById('compareOverlay');
-  overlay.classList.add('active');
-  _lockScroll();
-  showCompareSelect();
-  try{history.pushState({page:'compare'},'','#compare')}catch(e){}
-}
-
-function closeCompare() {
-  showMobileCta();
+  // The saved homes list needs an account (saves live in it). Comparing homes
+  // picked from the search results does not.
+  var picked = !!(preselect && preselect.length >= 2);
+  if(!_acctLoggedIn && !picked) { openAcctModal('saved'); return; }
   var overlay = document.getElementById('compareOverlay');
   if(!overlay) return;
+  _srCloseLayers();
+  overlay.classList.remove('is-instant');
+  var wasOpen = overlay.classList.contains('active');
+  overlay.classList.add('active');
+  if(!wasOpen){
+    _lockScroll();
+    try{history.pushState({page:'compare'},'','#compare')}catch(e){}
+  }
+  if(preselect && preselect.length >= 2){
+    _compareSelected = preselect.slice(0, 10);
+    runCompare();
+  } else showCompareSelect();
+  var back = overlay.querySelector('.sr-back');
+  if(back) back.focus({preventScroll: true});
+}
+
+function closeCompare(instant) {
+  var overlay = document.getElementById('compareOverlay');
+  if(!overlay || !overlay.classList.contains('active')) return;
+  showMobileCta();
+  overlay.classList.toggle('is-instant', instant === true);
   overlay.classList.remove('active');
-  _unlockScroll();
-  if(history.state && history.state.page === 'compare') history.back();
+  // The search view under it keeps the page locked.
+  var so = document.getElementById('searchOverlay');
+  if(!(so && so.classList.contains('active'))) _unlockScroll();
+  // Pop our own history entry; the flag stops that popstate from also
+  // closing the search view underneath.
+  if(history.state && history.state.page === 'compare'){ window._compareJustClosed = true; history.back(); }
 }
 
 function showCompareSelect() {
-  document.getElementById('compareSelect').style.display = '';
-  document.getElementById('compareTableWrap').style.display = 'none';
-  _compareSelected = [];
+  var sel = document.getElementById('compareSelect'), wrap = document.getElementById('compareTableWrap'), foot = document.getElementById('compareFoot');
+  if(sel) sel.hidden = false;
+  if(wrap) wrap.hidden = true;
+  if(foot) foot.hidden = false;
+  var t = document.getElementById('compareTitle');
+  if(t) t.textContent = 'Saved homes';
   updateCompareBtn();
   renderCompareFavGrid();
 }
 
+// Resolve saved keys to listings: memory first, then one address search per
+// missing key. Homes that are no longer for sale do not come back (IDX rules).
+var _svCache = {};
+function _svResolveFavs(keys){
+  var found = {}, pools = [ALL_LISTINGS, _srAllFilteredResults, _srCurrentResults];
+  Object.keys(TOWN_LISTINGS || {}).forEach(function(t){ if(TOWN_LISTINGS[t] && TOWN_LISTINGS[t].listings) pools.push(TOWN_LISTINGS[t].listings); });
+  pools.push(Object.keys(_srCardLookup || {}).map(function(k){ return _srCardLookup[k]; }));
+  pools.forEach(function(arr){ (arr || []).forEach(function(l){ if(!l || !l.address) return; var k = propKey(l, l.city); if(keys.indexOf(k) !== -1 && !found[k]) found[k] = l; }); });
+  keys.forEach(function(k){ if(!found[k] && _svCache[k]) found[k] = _svCache[k]; });
+  var missing = keys.filter(function(k){ return !found[k] && _svCache[k] !== null; });
+  if(!missing.length || !window.MLS_GRID || !MLS_GRID.searchListings || !MLS_GRID.enabled) return Promise.resolve(found);
+  return Promise.all(missing.slice(0, 40).map(function(k){
+    var addr = k.split('|')[0];
+    return MLS_GRID.searchListings({p_text_query: addr, p_sort_key: 'relevance', p_sort_dir: 'asc', p_limit: 5}).then(function(rows){
+      var hit = (rows || []).find(function(l){ return propKey(l, l.city) === k; });
+      _svCache[k] = hit || null;
+      if(hit) found[k] = hit;
+    }).catch(function(){});
+  })).then(function(){ return found; });
+}
+
+var _svSeq = 0;
 function renderCompareFavGrid() {
   var grid = document.getElementById('compareFavGrid');
-  grid.innerHTML = '';
-  var favKeys = Object.keys(_favProps).filter(function(k){return _favProps[k]});
-  if(favKeys.length === 0) {
-    grid.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;grid-column:1/-1">No saved properties yet. Favorite some listings first, then come back to compare them.</p>';
+  if(!grid) return;
+  var keys = Object.keys(_favProps).filter(function(k){return _favProps[k]});
+  var hint = document.querySelector('#compareSelect .sv-hint');
+  var sub = document.getElementById('compareCount');
+  if(keys.length === 0) {
+    if(hint) hint.hidden = true;
+    if(sub) sub.textContent = '';
+    grid.setAttribute('aria-busy', 'false');
+    grid.innerHTML = '<div class="empty sv-empty"><div class="empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></div>' +
+      '<h3 class="empty-title">No saved homes yet</h3><p class="empty-text">Tap the heart on any home to keep it here. Then compare up to 10 side by side.</p>' +
+      '<button type="button" class="btn btn-primary" onclick="closeCompare();openSearchResults({})">Find homes</button></div>';
+    updateCompareBtn();
     return;
   }
-  var favListings = [];
-  ALL_LISTINGS.forEach(function(l){
-    var key = propKey(l, l.city);
-    if(_favProps[key]) { l._compareKey = key; favListings.push(l); }
+  if(hint) hint.hidden = keys.length < 2;
+  // Skeleton only when a lookup is needed (memory hits render at once).
+  var seq = ++_svSeq;
+  var shown = false;
+  var t = setTimeout(function(){
+    if(seq !== _svSeq || shown) return;
+    grid.setAttribute('aria-busy', 'true');
+    var h = ''; for(var i = 0; i < Math.min(keys.length, 4); i++) h += _SR_SKEL;
+    grid.innerHTML = h;
+    grid.classList.add('is-skeleton');
+  }, 80);
+  _svResolveFavs(keys).then(function(found){
+    if(seq !== _svSeq) return;
+    shown = true; clearTimeout(t);
+    var wasSkel = grid.classList.contains('is-skeleton');
+    grid.classList.remove('is-skeleton');
+    grid.setAttribute('aria-busy', 'false');
+    var list = keys.map(function(k){ var l = found[k]; if(l) l._compareKey = k; return l; }).filter(Boolean);
+    // Picks survive a re-render (a heart tapped here, a theme change)
+    var pickKeys = _compareSelected.map(function(s){ return s._compareKey; });
+    _compareSelected = list.filter(function(l){ return pickKeys.indexOf(l._compareKey) !== -1; });
+    _srBindSavedGrid(grid);
+    var gone = keys.length - list.length;
+    grid.innerHTML = list.map(function(l){
+      _srCardLookup[_srLid(l)] = l;
+      return _srCardHtml(l, {noCompare: true, pick: pickKeys.indexOf(l._compareKey) !== -1, compareKey: l._compareKey});
+    }).join('') + (gone > 0 ? '<p class="sv-gone">' + (gone === 1 ? 'One saved home is' : gone + ' saved homes are') + ' no longer for sale, so ' + (gone === 1 ? 'it is' : 'they are') + ' not shown.</p>' : '');
+    if(wasSkel && window.Motion) Motion.swap(null, grid);
+    if(sub) sub.textContent = list.length + (list.length === 1 ? ' home' : ' homes');
+    updateCompareBtn();
   });
-  favListings.forEach(function(l){
-    var card = document.createElement('div');
-    card.className = 'compare-fav-card';
-    card.setAttribute('data-compare-key', l._compareKey);
-    var imgSrc = l.photo || (PROP_IMAGES[l.type]||PROP_IMAGES['Single Family'])[0].replace('w=1200','w=400');
-    var cmpMlsNums = _formatMlsNums(l);
-    var cmpBroker = l.listOffice ? '<div class="compare-fav-card-office">Listed by '+l.listOffice+(cmpMlsNums?' | '+cmpMlsNums:'')+'</div>' : '';
-    card.innerHTML = '<img class="compare-fav-card-img" src="'+imgSrc+'" alt="'+l.address+'" loading="lazy">'+
-      '<div class="compare-fav-card-price">$'+l.price.toLocaleString()+'</div>'+
-      '<div class="compare-fav-card-addr">'+l.address+'</div>'+
-      '<div class="compare-fav-card-city">'+(l.city||'')+', NC</div>'+
-      '<div class="compare-fav-card-type">'+l.type+'</div>'+
-      cmpBroker;
-    card.onclick = function(){
-      var isSelected = card.classList.contains('selected');
-      if(isSelected){
-        card.classList.remove('selected');
-        _compareSelected = _compareSelected.filter(function(s){return s._compareKey !== l._compareKey});
-      } else {
-        if(_compareSelected.length >= 10) return;
-        card.classList.add('selected');
-        _compareSelected.push(l);
+}
+// Saved grid clicks: the check picks for compare (max 10); the card opens the home.
+function _srBindSavedGrid(grid){
+  if(grid._svBound) return;
+  grid._svBound = true;
+  grid.addEventListener('click', function(e){
+    if(e.target.closest('.card-fav-heart, .lcard-heart')) return;
+    var card = e.target.closest('.sv-card');
+    if(!card) return;
+    var key = card.getAttribute('data-compare-key');
+    var l = _srCardLookup[card.getAttribute('data-lid')];
+    var pick = e.target.closest('.sv-pick');
+    if(pick){
+      e.preventDefault();
+      var on = pick.getAttribute('aria-pressed') === 'true';
+      if(on) _compareSelected = _compareSelected.filter(function(s){ return s._compareKey !== key; });
+      else {
+        if(_compareSelected.length >= 10){ showToast('You can compare up to 10 homes at a time.', 'info'); return; }
+        if(l) _compareSelected.push(l);
       }
+      pick.setAttribute('aria-pressed', String(!on));
+      card.classList.toggle('is-picked', !on);
+      if(!on && window.Motion) Motion.pop(pick);
       updateCompareBtn();
-    };
-    grid.appendChild(card);
+      return;
+    }
+    var link = e.target.closest('a.lcard-link');
+    if(link && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
+    e.preventDefault();
+    if(!l) return;
+    // The listing opens above Saved homes (search.css z-index), so Back
+    // closes the listing and leaves this view where it was.
+    _srOpenListing(l, card);
   });
 }
 
 function updateCompareBtn() {
   var btn = document.getElementById('compareGoBtn');
   var count = _compareSelected.length;
-  var total = Object.keys(_favProps).filter(function(k){return _favProps[k]}).length;
-  btn.textContent = 'Compare Selected ('+count+')';
-  btn.disabled = count < 2;
-  document.getElementById('compareCount').textContent = count+' of '+total+' favorites selected';
+  if(btn){
+    btn.textContent = count >= 2 ? 'Compare ' + count + ' homes' : 'Compare';
+    btn.disabled = count < 2;
+  }
+  var tc = document.getElementById('compareTrayCount');
+  if(tc) tc.textContent = count === 0 ? 'Pick 2 to 10 homes' : count === 1 ? '1 picked. Pick one more.' : count + ' picked';
 }
 
 function runCompare() {
   if(_compareSelected.length < 2) return;
-  document.getElementById('compareSelect').style.display = 'none';
-  document.getElementById('compareTableWrap').style.display = '';
+  var sel = document.getElementById('compareSelect'), wrap = document.getElementById('compareTableWrap'), foot = document.getElementById('compareFoot');
+  if(sel) sel.hidden = true;
+  if(foot) foot.hidden = true;
+  if(wrap){ wrap.hidden = false; wrap.scrollLeft = 0; }
+  var t = document.getElementById('compareTitle');
+  if(t) t.textContent = 'Compare ' + _compareSelected.length + ' homes';
+  var sub = document.getElementById('compareCount');
+  if(sub) sub.textContent = '';
   renderCompareTable();
+  if(wrap && window.Motion) Motion.swap(null, wrap);
 }
 
+// The table: one column per home (photo, price, address, listing broker), one
+// row per fact. Restrictions and HOA come from hoaFacts(); the best value in a
+// row gets a gold dot. "Only differences" hides rows where every home matches.
 function renderCompareTable() {
   var head = document.getElementById('compareHead');
   var body = document.getElementById('compareBody');
+  if(!head || !body) return;
+  var diffOnly = !!(document.getElementById('compareDiffOnly') || {}).checked;
 
-  // Header
-  var headHtml = '<tr><th>Criteria</th>';
+  var headHtml = '<tr><th scope="col" class="compare-crit-head"><span class="sr-only">Fact</span></th>';
   _compareSelected.forEach(function(l, idx){
-    var imgSrc = l.photo || (PROP_IMAGES[l.type]||PROP_IMAGES['Single Family'])[0].replace('w=1200','w=300');
-    headHtml += '<th><div class="compare-th-card" data-compare-idx="'+idx+'">'+
-      '<img class="compare-th-img" src="'+imgSrc+'" alt="'+l.address+'">'+
-      '$'+l.price.toLocaleString()+
-      '<div class="compare-th-addr">'+l.address+'<br>'+(l.city||'')+', NC</div></div></th>';
+    var place = (l.address || '') + ', ' + (l.city || '') + ', NC';
+    var by = []; if(l.listAgent) by.push(l.listAgent); if(l.listOffice) by.push(l.listOffice);
+    var mls = _formatMlsNums(l);
+    headHtml += '<th scope="col"><button type="button" class="compare-th-card" data-compare-idx="' + idx + '">' +
+      (l.photo ? '<img class="compare-th-img" src="' + _hEsc(l.photo) + '" alt="' + _hEsc('Photo of ' + place) + '" loading="lazy" decoding="async">' : '<span class="compare-th-img sr-noimg">Photo coming soon</span>') +
+      '<span class="compare-th-price">$' + Number(l.price || 0).toLocaleString('en-US') + '</span>' +
+      '<span class="compare-th-addr">' + _hEsc(place) + '</span></button>' +
+      '<span class="compare-th-office">' + _hEsc((by.length ? 'Listed by ' + by.join(', ') : 'Listing courtesy of the MLS') + (mls ? '. ' + mls : '')) + '</span></th>';
   });
-  headHtml += '</tr>';
-  head.innerHTML = headHtml;
-
-  // Bind click events to header cards
+  head.innerHTML = headHtml + '</tr>';
   head.querySelectorAll('.compare-th-card').forEach(function(card){
     card.addEventListener('click', function(){
-      var idx = parseInt(card.getAttribute('data-compare-idx'));
-      var listing = _compareSelected[idx];
-      if(listing) { closeCompare(); setTimeout(function(){ openProp(listing, listing.city||''); }, 150); }
+      var listing = _compareSelected[parseInt(card.getAttribute('data-compare-idx'), 10)];
+      if(listing) _srOpenListing(listing); // opens above the compare view
     });
   });
 
-  // Body rows
-  body.innerHTML = '';
+  var html = '', shown = 0;
+  var n = _compareRowOrder.length;
   _compareRowOrder.forEach(function(field, rowIdx){
-    var tr = document.createElement('tr');
-    tr.setAttribute('data-field', field);
-
-    var th = document.createElement('td');
-    th.className = 'compare-criteria-cell';
-    th.innerHTML = '<div class="compare-row-header">'+
-      '<div class="compare-move-zone compare-move-up" data-row="'+rowIdx+'" title="Move up">&#9650;</div>'+
-      '<span class="compare-criteria-label">'+_compareRowLabels[field]+'</span>'+
-      '<div class="compare-move-zone compare-move-down" data-row="'+rowIdx+'" title="Move down">&#9660;</div>'+
-    '</div>';
-    th.querySelector('.compare-move-up').addEventListener('click', function(){ compareMove(rowIdx, -1); });
-    th.querySelector('.compare-move-down').addEventListener('click', function(){ compareMove(rowIdx, 1); });
-    tr.appendChild(th);
-
-    var vals = _compareSelected.map(function(l){return getCompareVal(l, field)});
-    var bestIdx = findBestValue(vals, field);
-
-    _compareSelected.forEach(function(l, colIdx){
-      var td = document.createElement('td');
-      td.textContent = formatCompareVal(l, field);
-      if(colIdx === bestIdx) td.classList.add('compare-best');
-      tr.appendChild(td);
+    var rows = field === 'restrictions' ? ['restrictions', 'hoa', 'hoaFee'] : [field];
+    rows.forEach(function(f, sub){
+      var texts = _compareSelected.map(function(l){ return formatCompareVal(l, f); });
+      if(diffOnly && texts.every(function(t){ return t === texts[0]; })) return;
+      shown++;
+      var vals = _compareSelected.map(function(l){ return getCompareVal(l, f); });
+      var bestIdx = findBestValue(vals, f);
+      var label = f === 'hoa' ? 'HOA' : f === 'hoaFee' ? 'HOA fee' : _compareRowLabels[f];
+      var moves = sub ? '' : '<span class="compare-move">' +
+        '<button type="button" class="icon-btn icon-btn-sm compare-move-zone" data-move="' + rowIdx + ',-1" aria-label="' + _hEsc('Move ' + label + ' up') + '"' + (rowIdx === 0 ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>' +
+        '<button type="button" class="icon-btn icon-btn-sm compare-move-zone" data-move="' + rowIdx + ',1" aria-label="' + _hEsc('Move ' + label + ' down') + '"' + (rowIdx === n - 1 ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></span>';
+      html += '<tr data-field="' + f + '"><th scope="row" class="compare-criteria-cell"><span class="compare-row-header"><span class="compare-criteria-label">' + _hEsc(label) + '</span>' + moves + '</span></th>' +
+        texts.map(function(t, i){ return '<td' + (i === bestIdx ? ' class="compare-best"' : '') + '>' + _hEsc(t) + (i === bestIdx ? '<span class="sr-only"> (best)</span>' : '') + '</td>'; }).join('') + '</tr>';
     });
-    body.appendChild(tr);
   });
+  if(!shown) html = '<tr><td colspan="' + (_compareSelected.length + 1) + '" class="compare-same">These homes match on every fact listed here.</td></tr>';
+  body.innerHTML = html;
+  body.querySelectorAll('[data-move]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var p = b.getAttribute('data-move').split(',');
+      compareMove(parseInt(p[0], 10), parseInt(p[1], 10));
+      // Keyboard users keep their place on the moved row.
+      var to = parseInt(p[0], 10) + parseInt(p[1], 10);
+      var nb = body.querySelector('[data-move="' + to + ',' + p[1] + '"]') || body.querySelector('[data-move="' + to + ',' + (-p[1]) + '"]');
+      if(nb && !nb.disabled) nb.focus(); else if(nb) { var other = body.querySelector('[data-move="' + to + ',' + (-p[1]) + '"]'); if(other) other.focus(); }
+    });
+  });
+}
+
+// ── Compare from the search results (desktop tray) ──
+var _srCompare = {};
+function srCompareToggle(lid, btn){
+  if(_srCompare[lid]) delete _srCompare[lid];
+  else {
+    if(Object.keys(_srCompare).length >= 10){ showToast('You can compare up to 10 homes at a time.', 'info'); return; }
+    var l = _srCardLookup[lid] || _srFindResult(lid);
+    if(!l) return;
+    _srCompare[lid] = l;
+    if(btn && window.Motion) Motion.pop(btn);
+  }
+  _srSyncCompareUi();
+}
+function srCompareClear(){ _srCompare = {}; _srSyncCompareUi(); }
+function srCompareGo(){
+  var picks = Object.keys(_srCompare).map(function(k){ return _srCompare[k]; });
+  if(picks.length < 2) return;
+  picks.forEach(function(l){ l._compareKey = propKey(l, l.city); });
+  openCompare(picks);
+}
+// Card toggles and the tray follow the picks. The tray slides up (kit
+// transform recipe in search.css) when the first home is picked.
+function _srSyncCompareUi(){
+  var ids = Object.keys(_srCompare);
+  document.querySelectorAll('#srCards .sr-cmp').forEach(function(b){
+    b.setAttribute('aria-pressed', String(!!_srCompare[b.getAttribute('data-cmp')]));
+  });
+  var tray = document.getElementById('srCompareTray');
+  if(!tray) return;
+  var n = ids.length;
+  var cnt = document.getElementById('srTrayCount');
+  if(cnt) cnt.textContent = n === 1 ? '1 home picked. Pick one more to compare.' : n + ' homes picked';
+  var go = document.getElementById('srTrayGo');
+  if(go){ go.disabled = n < 2; go.textContent = n >= 2 ? 'Compare ' + n : 'Compare'; }
+  var th = document.getElementById('srTrayThumbs');
+  if(th) th.innerHTML = ids.slice(0, 5).map(function(k){
+    var l = _srCompare[k];
+    return l.photo ? '<img src="' + _hEsc(l.photo) + '" alt="" width="48" height="36" decoding="async">' : '<span class="sr-tray-noimg" aria-hidden="true"></span>';
+  }).join('');
+  if(n > 0 && tray.hidden){ tray.hidden = false; void tray.offsetWidth; }
+  tray.classList.toggle('is-open', n > 0);
+  if(n === 0 && !tray.hidden){
+    clearTimeout(tray._hideT);
+    tray._hideT = setTimeout(function(){ if(!Object.keys(_srCompare).length) tray.hidden = true; }, 200);
+  }
 }
 
 function getCompareVal(listing, field) {
@@ -8801,10 +10636,13 @@ function formatCompareVal(listing, field) {
     case 'beds': return (listing.beds||0)+' Bed'+(listing.beds!==1?'s':'');
     case 'baths': return (listing.baths||0)+' Bath'+(listing.baths!==1?'s':'');
     case 'sqft': var _sf = _formatSqft(listing); return _sf !== '—' ? _sf + ' ' + _sqftLabel(listing) : 'N/A';
-    case 'lot': return listing.lot || 'N/A';
+    case 'lot': return listing.lot && _parseLotAcres(listing.lot) < 9999 ? listing.lot : 'N/A'; // 99999 ac = not entered
     case 'daysOnMarket': return (listing.daysOnMarket||0)+' days';
     case 'type': return listing.type || 'N/A';
-    case 'restrictions': return RESTRICT_LABELS[listing.restrictions]||listing.restrictions||'N/A';
+    // Restrictions and HOA: the same facts the listing page shows (hoaFacts).
+    case 'restrictions': return typeof hoaFacts === 'function' ? hoaFacts(listing).restrictions.value : (RESTRICT_LABELS[listing.restrictions]||listing.restrictions||'N/A');
+    case 'hoa': return typeof hoaFacts === 'function' ? hoaFacts(listing).hoa.value : 'Not stated';
+    case 'hoaFee': return typeof hoaFacts === 'function' ? hoaFacts(listing).hoaFee.value : 'Not stated';
     case 'location': return (listing.city||'')+', NC';
     case 'listingBroker': return listing.listOffice || 'N/A';
     default: return 'N/A';
@@ -8841,84 +10679,102 @@ function compareMove(fromIdx, direction) {
 
 // ═══ COMPARE PRINT ═══
 
+// Letter landscape, same look as the property sheet. Rows follow the on-screen
+// order (_compareRowOrder); Restrictions prints hoaFacts() and is followed by
+// HOA and HOA fee. Best values get weight and a "Best" tag, never a colour fill.
+var _CP_LABELS = {price: 'Price', beds: 'Bedrooms', baths: 'Bathrooms', sqft: 'Square feet', lot: 'Land',
+  daysOnMarket: 'Days on market', type: 'Property type', restrictions: 'Restrictions', hoa: 'HOA',
+  hoaFee: 'HOA fee', location: 'Location', listingBroker: 'Listing office'};
+var _CP_BEST = {price: -1, daysOnMarket: -1, beds: 1, baths: 1, sqft: 1, lot: 1}; // -1 lower is best, 1 higher
+function _cpCell(l, field) {
+  var hf, land = l.type === 'Land';
+  switch(field) {
+    case 'price': return {v: l.price ? _pMoney(l.price) : 'Not stated', n: l.price || 0};
+    case 'beds': return land ? {v: 'n/a'} : {v: l.beds ? String(l.beds) : 'Not stated', n: l.beds || 0};
+    case 'baths': return land ? {v: 'n/a'} : {v: l.baths ? String(l.baths) : 'Not stated', n: l.baths || 0};
+    case 'sqft': if(land) return {v: 'n/a'}; var sq = _pSqft(l); return sq ? {v: sq.v + (sq.range ? ' (range)' : ''), n: sq.range ? 0 : l.sqft} : {v: 'Not stated'};
+    case 'lot': var a = _pAcres(l); return a ? {v: _pNum(a) + (a === 1 ? ' acre' : ' acres'), n: a} : {v: 'Not stated'};
+    case 'daysOnMarket': var d = _pDom(l); return {v: _pPl(d, 'day', 'days'), n: d};
+    case 'type': return {v: l.type || 'Not stated'};
+    case 'restrictions': hf = hoaFacts(l); return {v: hf.restrictions.value, sub: hf.restrictions.sub};
+    case 'hoa': hf = hoaFacts(l); return {v: hf.hoa.value, sub: hf.hoa.sub};
+    case 'hoaFee': hf = hoaFacts(l); return {v: hf.hoaFee.value, sub: hf.hoaFee.sub};
+    case 'location': return {v: (l.city || '') + ', NC'};
+    case 'listingBroker': return {v: l.listOffice || 'Not stated'};
+    default: return {v: (typeof formatCompareVal === 'function') ? formatCompareVal(l, field) : ''};
+  }
+}
+// Best numeric value among the cells (dir -1 lowest, 1 highest), or null when
+// fewer than two homes have the value or they all tie.
+function _cpBest(cells, dir) {
+  var nums = cells.map(function(c) { return c.n > 0 ? c.n : null; }).filter(function(n) { return n !== null; });
+  var distinct = nums.filter(function(n, i, a) { return a.indexOf(n) === i; });
+  if(nums.length < 2 || distinct.length < 2) return null;
+  return dir < 0 ? Math.min.apply(null, nums) : Math.max.apply(null, nums);
+}
+function _fillCompareSheet(props) {
+  var page = document.getElementById('comparePrintPage');
+  var head = document.getElementById('cpTableHead'), body = document.getElementById('cpTableBody');
+  if(!page || !head || !body || !props || props.length < 2) return null;
+
+  document.getElementById('cpDate').textContent = 'Prepared ' + _pToday() + ' for you by Cory Coleman';
+
+  // One column per home: photo, price, address. Price and town live here, so
+  // the table skips the Price and Location rows; the lowest price is marked here.
+  var bestPrice = _cpBest(props.map(function(l) { return _cpCell(l, 'price'); }), -1);
+  var h = '<tr><th class="cp-crit" scope="col"><span class="sr-only">Criteria</span></th>';
+  props.forEach(function(l, i) {
+    var bp = bestPrice !== null && l.price === bestPrice;
+    h += '<th class="cp-home" scope="col"><img class="cp-home-img" data-cp-img="' + i + '" alt="" hidden><div class="cp-home-img cp-no-photo" data-cp-none="' + i + '">No photo</div>' +
+      '<div class="cp-home-price">' + _pEsc(l.price ? _pMoney(l.price) : 'Price not stated') + (bp ? ' <span class="cp-best-tag">Best</span>' : '') + '</div>' +
+      '<div class="cp-home-addr">' + _pEsc(l.address || 'Address not shown') + '</div>' +
+      '<div class="cp-home-city">' + _pEsc((l.city || '') + ', NC') + '</div></th>';
+  });
+  head.innerHTML = h + '</tr>';
+  props.forEach(function(l, i) {
+    var img = head.querySelector('[data-cp-img="' + i + '"]'), none = head.querySelector('[data-cp-none="' + i + '"]');
+    var src = _pPhotos(l)[0];
+    _pSetImg(img, src, 'Photo of ' + (l.address || 'the property') + ', ' + (l.city || '') + ', NC', function() { if(none) none.hidden = false; });
+    if(none) none.hidden = !!src;
+  });
+
+  // Rows.
+  var order = (typeof _compareRowOrder !== 'undefined' && _compareRowOrder && _compareRowOrder.length)
+    ? _compareRowOrder : ['price', 'beds', 'baths', 'sqft', 'lot', 'daysOnMarket', 'type', 'restrictions', 'location', 'listingBroker'];
+  var fields = [];
+  order.forEach(function(f) {
+    if(f === 'price' || f === 'location') return;
+    if(f === 'restrictions') fields.push('restrictions', 'hoa', 'hoaFee'); else fields.push(f);
+  });
+  if(fields.indexOf('restrictions') === -1) fields.push('restrictions', 'hoa', 'hoaFee');
+  body.innerHTML = fields.map(function(field) {
+    var cells = props.map(function(l) { return _cpCell(l, field); });
+    var best = _CP_BEST[field] ? _cpBest(cells, _CP_BEST[field]) : null;
+    var label = _CP_LABELS[field] || (typeof _compareRowLabels !== 'undefined' && _compareRowLabels[field]) || field;
+    return '<tr><th class="cp-crit" scope="row">' + _pEsc(label) + '</th>' + cells.map(function(c) {
+      var isBest = best !== null && c.n === best;
+      return '<td' + (isBest ? ' class="cp-best"' : '') + '>' + _pEsc(c.v) + (isBest ? ' <span class="cp-best-tag">Best</span>' : '') +
+        (c.sub ? '<span class="cp-sub">' + _pEsc(c.sub) + '</span>' : '') + '</td>';
+    }).join('') + '</tr>';
+  }).join('');
+
+  // Listing broker attribution for every home (IDX).
+  document.getElementById('cpBrokers').innerHTML = props.map(function(l) {
+    var t = _pBrokerText(l);
+    return t ? '<p class="cp-broker-line"><strong>' + _pEsc(l.address || 'Property') + ':</strong> ' + _pEsc(t) + '</p>' : '';
+  }).join('');
+  document.getElementById('cpUpdated').textContent = 'Listing data as of ' + _pDataAsOf() + '. Printed ' + _pToday() + '.';
+
+  page.className = 'compare-print-page cp-cols-' + Math.min(props.length, 10);
+  _pHeadshot(page);
+  _pPageStyle(null); // one page with the NAP in its footer: no running footer
+  return page;
+}
 function printComparison() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
-  var props = _compareSelected;
-  if(!props || props.length < 2) return;
-
-  // Date
-  document.getElementById('cpDate').textContent = 'Prepared: ' + new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
-
-  // Property photo cards
-  var propsRow = document.getElementById('cpPropsRow');
-  propsRow.innerHTML = '';
-  props.forEach(function(l) {
-    var imgSrc = (l.photos && l.photos.length) ? l.photos[0] : l.photo || (PROP_IMAGES[l.type] || PROP_IMAGES['Single Family'])[0].replace('w=1200','w=400');
-    var card = document.createElement('div');
-    card.className = 'cp-prop-card';
-    card.innerHTML =
-      '<img class="cp-prop-img" src="' + imgSrc + '" alt="' + (l.address||'') + '">' +
-      '<div class="cp-prop-price">$' + (l.price||0).toLocaleString() + '</div>' +
-      '<div class="cp-prop-addr">' + (l.address||'') + '</div>' +
-      '<div class="cp-prop-city">' + (l.city||'') + ', NC</div>';
-    propsRow.appendChild(card);
-  });
-
-  // Table header
-  var thead = document.getElementById('cpTableHead');
-  var headHtml = '<tr><th class="cp-criteria-th">Criteria</th>';
-  props.forEach(function(l) { headHtml += '<th>' + (l.address||'Property') + '</th>'; });
-  thead.innerHTML = headHtml + '</tr>';
-
-  // Table body
-  var tbody = document.getElementById('cpTableBody');
-  tbody.innerHTML = '';
-  _compareRowOrder.forEach(function(field) {
-    var tr = document.createElement('tr');
-    var th = document.createElement('td');
-    th.className = 'cp-criteria-cell';
-    th.textContent = _compareRowLabels[field];
-    tr.appendChild(th);
-    var vals = props.map(function(l){ return getCompareVal(l, field); });
-    var bestIdx = findBestValue(vals, field);
-    props.forEach(function(l, colIdx) {
-      var td = document.createElement('td');
-      td.textContent = formatCompareVal(l, field);
-      if(colIdx === bestIdx) td.classList.add('cp-best');
-      tr.appendChild(td);
-    });
-    tbody.appendChild(tr);
-  });
-
-  // Broker attribution per property (multi-MLS aware)
-  var brokersEl = document.getElementById('cpBrokers');
-  var _brokerParts = [];
-  props.forEach(function(l) {
-    var parts = [];
-    if(l.listAgent) parts.push(l.listAgent);
-    if(l.listOffice) parts.push(l.listOffice);
-    if(l.attributionContact) parts.push(l.attributionContact);
-    var cpMlsNums = _formatMlsNums(l);
-    if(cpMlsNums) parts.push(cpMlsNums);
-    if(parts.length > 0) {
-      _brokerParts.push('<div class="cp-broker-line">' + (l.address||'') + ': Listed by ' + parts.join(' \u2022 ') + '</div>');
-    }
-  });
-  brokersEl.innerHTML = _brokerParts.join('');
-
-  // Timestamp
-  document.getElementById('cpUpdated').textContent = 'Data last updated: ' + new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
-
-  // Column count class for responsive scaling
-  var printEl = document.getElementById('comparePrintPage');
-  printEl.className = 'compare-print-page cp-cols-' + props.length;
-
-  // Hide single-property print page, show compare print page
-  var singlePrint = document.getElementById('printPage');
-  if(singlePrint) singlePrint.style.display = 'none';
-  window.print();
-  // Restore after print
-  if(singlePrint) singlePrint.style.display = '';
+  var props =(typeof _compareSelected !== 'undefined' && _compareSelected) || [];
+  var trigger = _pTrigger();
+  var page = _fillCompareSheet(props);
+  if(page) _pRun('compare', page, [], trigger);
 }
 
 // ═══ PROPERTY HISTORY (Price + Tax) ═══
@@ -8933,14 +10789,16 @@ async function loadPropertyHistory(listing) {
   var taxTable = document.getElementById('propTaxHistoryTable');
   if(!historyEl) return;
 
-  // Reset
-  priceBody.innerHTML = '';
-  taxBody.innerHTML = '';
-  priceEmpty.style.display = 'none';
-  taxEmpty.style.display = 'none';
-  priceTable.style.display = '';
-  taxTable.style.display = '';
-  historyEl.style.display = '';
+  // Reset. The tables wait as skeleton rows until the records arrive.
+  var seq = _lv.seq;
+  var skel = function(cols){ var r = '<tr aria-hidden="true">'; for(var c = 0; c < cols; c++) r += '<td><span class="skeleton skeleton-line"></span></td>'; return r + '</tr>'; };
+  priceBody.innerHTML = skel(5) + skel(5);
+  taxBody.innerHTML = skel(4) + skel(4);
+  priceEmpty.hidden = true;
+  taxEmpty.hidden = true;
+  priceTable.hidden = false;
+  taxTable.hidden = false;
+  historyEl.hidden = false;
 
   var hasPriceData = false;
   var hasTaxData = false;
@@ -8953,6 +10811,7 @@ async function loadPropertyHistory(listing) {
         .select('price, event_type, recorded_at, source, previous_price')
         .eq('listing_key', listingKey)
         .order('recorded_at', { ascending: false });
+      if(seq !== _lv.seq) return; // another home opened meanwhile
       if(resp.data && resp.data.length > 0) {
         hasPriceData = true;
         var _priceParts = [];
@@ -8966,14 +10825,14 @@ async function loadPropertyHistory(listing) {
             change = sign + '$' + Math.abs(diff).toLocaleString() + ' (' + sign + pct + '%)';
             changeClass = diff > 0 ? 'prop-history-up' : diff < 0 ? 'prop-history-down' : '';
           }
-          var dateStr = row.recorded_at ? new Date(row.recorded_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '—';
-          var eventLabel = (row.event_type || 'Price Change').replace(/_/g,' ').replace(/\b\w/g, function(c){return c.toUpperCase();});
+          var dateStr = row.recorded_at ? new Date(row.recorded_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'Date not stated';
+          var eventLabel = (row.event_type || 'Price change').replace(/_/g,' ').toLowerCase().replace(/^\w/, function(c){return c.toUpperCase();});
           _priceParts.push(
             '<tr><td>' + dateStr + '</td>' +
-            '<td><span class="prop-history-event">' + eventLabel + '</span></td>' +
-            '<td class="prop-history-price">' + (row.price ? '$' + row.price.toLocaleString() : '—') + '</td>' +
-            '<td class="' + changeClass + '">' + change + '</td>' +
-            '<td class="prop-history-source">' + (row.source || 'MLS') + '</td></tr>');
+            '<td><span class="prop-history-event">' + _hEsc(eventLabel) + '</span></td>' +
+            '<td class="prop-history-price num">' + (row.price ? '$' + row.price.toLocaleString() : 'Not stated') + '</td>' +
+            '<td class="num ' + changeClass + '">' + change + '</td>' +
+            '<td class="prop-history-source">' + _hEsc(row.source || 'MLS') + '</td></tr>');
         });
         priceBody.innerHTML = _priceParts.join('');
       }
@@ -8984,23 +10843,24 @@ async function loadPropertyHistory(listing) {
   if(!hasPriceData && listing.price && listing.mlsId) {
     if(listing.originalListPrice && listing.originalListPrice !== listing.price) {
       hasPriceData = true;
-      var listDate = listing.listDate ? new Date(listing.listDate).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '—';
+      var listDate = listing.listDate ? new Date(listing.listDate).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'Date not stated';
       var diff = listing.price - listing.originalListPrice;
       var pct = ((diff / listing.originalListPrice) * 100).toFixed(1);
       var sign = diff > 0 ? '+' : '';
       var cls = diff > 0 ? 'prop-history-up' : 'prop-history-down';
       priceBody.innerHTML =
         '<tr><td>' + listDate + '</td><td><span class="prop-history-event">Listed</span></td>' +
-        '<td class="prop-history-price">$' + listing.originalListPrice.toLocaleString() + '</td><td></td><td class="prop-history-source">MLS</td></tr>' +
-        '<tr><td>—</td><td><span class="prop-history-event">Price Change</span></td>' +
-        '<td class="prop-history-price">$' + listing.price.toLocaleString() + '</td>' +
-        '<td class="' + cls + '">' + sign + '$' + Math.abs(diff).toLocaleString() + ' (' + sign + pct + '%)</td><td class="prop-history-source">MLS</td></tr>';
+        '<td class="prop-history-price num">$' + listing.originalListPrice.toLocaleString() + '</td><td></td><td class="prop-history-source">MLS</td></tr>' +
+        '<tr><td>Since listing</td><td><span class="prop-history-event">Price change</span></td>' +
+        '<td class="prop-history-price num">$' + listing.price.toLocaleString() + '</td>' +
+        '<td class="num ' + cls + '">' + sign + '$' + Math.abs(diff).toLocaleString() + ' (' + sign + pct + '%)</td><td class="prop-history-source">MLS</td></tr>';
     }
   }
 
   if(!hasPriceData) {
-    priceEmpty.style.display = '';
-    priceTable.style.display = 'none';
+    priceBody.innerHTML = '';
+    priceEmpty.hidden = false;
+    priceTable.hidden = true;
   }
 
   // --- Tax History from Supabase ---
@@ -9010,6 +10870,7 @@ async function loadPropertyHistory(listing) {
         .select('year, tax_amount, assessed_value, land_value, improved_value, source_county')
         .eq('listing_key', listingKey)
         .order('year', { ascending: false });
+      if(seq !== _lv.seq) return;
       if(taxResp.data && taxResp.data.length > 0) {
         hasTaxData = true;
         var _taxParts = [];
@@ -9026,10 +10887,10 @@ async function loadPropertyHistory(listing) {
             }
           }
           _taxParts.push(
-            '<tr><td>' + row.year + '</td>' +
-            '<td class="prop-history-price">$' + Math.round(row.tax_amount || 0).toLocaleString() + '</td>' +
-            '<td class="prop-history-price">$' + Math.round(row.assessed_value || 0).toLocaleString() + '</td>' +
-            '<td class="' + changeClass + '">' + change + '</td></tr>');
+            '<tr><td>' + _hEsc(row.year) + '</td>' +
+            '<td class="prop-history-price num">' + (row.tax_amount ? '$' + Math.round(row.tax_amount).toLocaleString() : 'Not stated') + '</td>' +
+            '<td class="prop-history-price num">' + (row.assessed_value ? '$' + Math.round(row.assessed_value).toLocaleString() : 'Not stated') + '</td>' +
+            '<td class="num ' + changeClass + '">' + change + '</td></tr>');
         });
         taxBody.innerHTML = _taxParts.join('');
       }
@@ -9041,44 +10902,38 @@ async function loadPropertyHistory(listing) {
   // 2026-12-21), so a Canopy listing never shows it.
   if(!hasTaxData && listing.taxYear && listing.taxAmount && MLS_GRID._mlsLabel(listing.originatingSystem) !== 'Canopy MLS') {
     hasTaxData = true;
-    taxBody.innerHTML = '<tr><td>' + listing.taxYear + '</td>' +
-      '<td class="prop-history-price">$' + Math.round(listing.taxAmount).toLocaleString() + '</td>' +
-      '<td>—</td><td>—</td></tr>';
+    taxBody.innerHTML = '<tr><td>' + _hEsc(listing.taxYear) + '</td>' +
+      '<td class="prop-history-price num">$' + Math.round(listing.taxAmount).toLocaleString() + '</td>' +
+      '<td class="num">Not stated</td><td></td></tr>';
   }
 
   if(!hasTaxData) {
-    taxEmpty.style.display = '';
-    taxTable.style.display = 'none';
+    taxBody.innerHTML = '';
+    taxEmpty.hidden = false;
+    taxTable.hidden = true;
   }
 }
 
-// --- Gate the print button for non-logged-in users ---
+// --- Print is open to everyone. This only clears the old gated state from the
+// Print buttons (the class and attribute an older build set for guests).
 function updatePrintGate() {
-  var printBtn = document.getElementById('propPrintBtn');
-  var shareWrap = printBtn ? printBtn.closest('.prop-share') : null;
-  if(!printBtn || !shareWrap) return;
-  var existingOverlay = shareWrap.querySelector('.gated-print-overlay');
-  if(!_acctLoggedIn) {
-    printBtn.classList.add('gated');
-    shareWrap.classList.add('has-gated-print');
-    if(!existingOverlay) {
-      var ov = document.createElement('div');
-      ov.className = 'gated-print-overlay';
-      ov.textContent = 'Create account to print';
-      ov.onclick = function(e){ e.stopPropagation(); openAcctModal(); };
-      shareWrap.appendChild(ov);
-    }
-  } else {
-    printBtn.classList.remove('gated');
-    shareWrap.classList.remove('has-gated-print');
-    if(existingOverlay) existingOverlay.remove();
-  }
+  ['propPrintBtn', 'propInfoPrintBtn'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if(!b) return;
+    b.classList.remove('gated');
+    b.removeAttribute('data-print-gated');
+  });
+  // Older markup added a label over the share row; the button itself carries it now.
+  document.querySelectorAll('.gated-print-overlay').forEach(function(ov) { ov.remove(); });
+  document.querySelectorAll('.has-gated-print').forEach(function(w) { w.classList.remove('has-gated-print'); });
 }
 
 // --- Hook into openProp to track views & update fav button ---
 var _origOpenProp = openProp;
-openProp = function(listing, townName) {
-  _origOpenProp(listing, townName);
+openProp = function(listing, townName, sourceCardEl) {
+  // false: the guest preview limit sent the visitor to the account sheet.
+  if(_origOpenProp(listing, townName, sourceCardEl) === false) return false;
+  townName = townName || (listing && listing.city) || '';
   // Store current listing for features
   window._currentListing = listing;
   window._currentTownName = townName;
@@ -9086,47 +10941,53 @@ openProp = function(listing, townName) {
   var key = propKey(listing, townName);
   _currentPropKey = key;
   _viewedProps[key] = true;
+  // Notes box: emptied and back to its resting size now (writes only, no
+  // reads), filled after the landing (_lvNotesOpen below).
+  _lvTry(_lvNotesReset, !!(_acctLoggedIn && _activeParty));
+  // Everything below waits until the open has landed (keyboard and deep-link
+  // opens: at once), so none of it competes with the flight.
+  _lvAfterOpen(function(){
   saveViewed();
   // Feature hint: suggest saving on 2nd or 3rd unique property view
   var _uvCount = Object.keys(_viewedProps).length;
   if (_uvCount === 2 || _uvCount === 3) _maybeShowHint('hint_save_listing');
-  // Update fav button
-  updateFavBtn();
-  // Update gated features
-  setTimeout(updateGatedFeatures, 50);
   // Update print gate
-  setTimeout(updatePrintGate, 60);
+  updatePrintGate();
   // Show/hide party share button
   var partyShareBtn = document.getElementById('propPartyShareBtn');
   if(partyShareBtn) partyShareBtn.style.display = _activeParty ? '' : 'none';
   // Reset price drop button state
   var pdBtn = document.getElementById('propPriceDropBtn');
-  if(pdBtn) { pdBtn.classList.remove('subscribed'); pdBtn.disabled = false; pdBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 17H2"/><path d="M6 17V4"/><path d="M12 17V10"/><path d="M18 17V7"/><path d="M3 7l3-3 3 3"/></svg> Get Price Drop Alerts'; }
+  if(pdBtn) { pdBtn.classList.remove('subscribed', 'is-busy'); pdBtn.removeAttribute('aria-busy'); pdBtn.setAttribute('aria-pressed', 'false'); pdBtn.disabled = false; pdBtn.innerHTML = _PD_ICON_OFF + ' Get price drop alerts'; }
   // Check if already subscribed to price drops
   if(_acctLoggedIn && _sb && _currentUser && pdBtn) {
     _sb.from('price_drop_subscriptions').select('id').eq('user_id', _currentUser.id).eq('property_key', key).single().then(function(r) {
-      if(r.data) { pdBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg> Subscribed'; pdBtn.classList.add('subscribed'); }
+      if(r.data && _currentPropKey === key) { pdBtn.innerHTML = _PD_ICON_ON + ' Price alerts on'; pdBtn.classList.add('subscribed'); pdBtn.setAttribute('aria-pressed', 'true'); }
     });
   }
-  // Show notes for logged-in users — party transcript or personal textarea
-  var notesWrap = document.getElementById('propNotesWrap');
+  // Notes: everyone gets the personal box (#propNotesWrap, _lvNotesOpen); a
+  // signed-in Search Party member gets the shared transcript in the aside
+  // card (#partyNotesWrap) instead.
+  var _notesParty = !!(_acctLoggedIn && _activeParty);
+  var notesWrap = document.getElementById('partyNotesWrap');
+  if(notesWrap) notesWrap.hidden = !_notesParty;
+  _lvNotesOpen(key, _notesParty);
   if(notesWrap) {
-    notesWrap.style.display = _acctLoggedIn ? '' : 'none';
-    if(_acctLoggedIn && _activeParty) {
+    if(_notesParty) {
       // === Search Party Notes (transcript mode) ===
       var memberCount = _activeParty.members ? _activeParty.members.length : 0;
       notesWrap.innerHTML =
         '<div class="prop-notes-header">' +
-          '<svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--gold);fill:none;stroke-width:2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>' +
-          '<div class="prop-notes-title">Search Party Notes</div>' +
+          '<svg class="prop-notes-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>' +
+          '<div class="prop-notes-title">Search Party notes</div>' +
           '<span class="party-member-badge">' + memberCount + ' member' + (memberCount !== 1 ? 's' : '') + '</span>' +
         '</div>' +
-        '<div class="party-transcript" id="partyTranscript"><div class="party-empty-notes">Loading notes...</div></div>' +
+        '<div class="party-transcript" id="partyTranscript" role="log" aria-label="Search Party notes"><div class="party-empty-notes"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>' +
         '<div class="party-note-input-row">' +
-          '<textarea class="party-note-ta" id="partyNoteInput" placeholder="Share your thoughts with the party..." rows="2"></textarea>' +
-          '<button class="party-note-send" onclick="sendPartyNote(\'' + key.replace(/'/g, "\\'") + '\')">Send</button>' +
+          '<textarea class="textarea party-note-ta" id="partyNoteInput" placeholder="Share your thoughts with the party" aria-label="Note for your Search Party" rows="2" enterkeyhint="send"></textarea>' +
+          '<button type="button" class="btn btn-primary btn-sm party-note-send" onclick="sendPartyNote(\'' + key.replace(/'/g, "\\'") + '\')">Send</button>' +
         '</div>' +
-        '<div class="prop-notes-hint"><svg viewBox="0 0 24 24" width="12" height="12" style="stroke:var(--text-muted);fill:none;stroke-width:2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Shared with your Search Party. All notes appear on printed property sheets.</div>';
+        '<div class="prop-notes-hint"><svg class="prop-notes-hint-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Shared with your Search Party. All notes appear on printed property sheets.</div>';
       // Enter key sends note
       setTimeout(function() {
         var inp = document.getElementById('partyNoteInput');
@@ -9141,32 +11002,8 @@ openProp = function(listing, townName) {
       }, 50);
       // Load party notes
       loadPartyNotes(key).then(function(){ renderPartyTranscript(key); });
-    } else if(_acctLoggedIn) {
-      // === Solo mode (personal textarea — original behavior) ===
-      notesWrap.innerHTML =
-        '<div class="prop-notes-header">' +
-          '<svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--gold);fill:none;stroke-width:2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>' +
-          '<div class="prop-notes-title">Your Notes</div>' +
-        '</div>' +
-        '<textarea class="prop-notes-ta" id="propNotesTA" placeholder="Jot down thoughts, questions, or things to look for at the showing..."></textarea>' +
-        '<div class="prop-notes-hint"><svg viewBox="0 0 24 24" width="12" height="12" style="stroke:var(--text-muted);fill:none;stroke-width:2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Notes appear on your printed property sheet</div>';
-      var notesTA = document.getElementById('propNotesTA');
-      if(notesTA) {
-        var localNote = ''; try { localNote = localStorage.getItem('cc-note-'+key) || ''; } catch(e){}
-        notesTA.value = localNote;
-        if(_currentUser) {
-          loadPropertyNote(key).then(function(cloudNote) {
-            if(cloudNote !== null) notesTA.value = cloudNote;
-            else if(localNote) savePropertyNote(key, localNote);
-          });
-        }
-        var _noteTimer = null;
-        notesTA.oninput = function(){
-          try{ if(notesTA.value) localStorage.setItem('cc-note-'+key, notesTA.value); else localStorage.removeItem('cc-note-'+key); }catch(e){}
-          clearTimeout(_noteTimer);
-          _noteTimer = setTimeout(function(){ if(_acctLoggedIn) { savePropertyNote(key, notesTA.value); logActivity('note', key, {}); } }, 1500);
-        };
-      }
+    } else {
+      notesWrap.innerHTML = '';
     }
   }
   // Log viewing history to cloud
@@ -9179,9 +11016,7 @@ openProp = function(listing, townName) {
   var askCory = document.getElementById('propAskCory');
   if(askCory) askCory.style.display = _acctLoggedIn ? '' : 'none';
   if(_acctLoggedIn) loadPropertyQuestions(key);
-  // Remove previous showing request form
-  var oldShowForm = document.getElementById('showingRequestForm');
-  if(oldShowForm) oldShowForm.remove();
+  // The tour sheet (#showingSheet) resets itself when it opens for a different home
   // Render neighborhood and distances
   var townSlug = '';
   var _rawCity = townName||listing.city||'';
@@ -9191,29 +11026,30 @@ openProp = function(listing, townName) {
   else { var _tnTitle = _rawCity.replace(/\b\w/g,function(c){return c.toUpperCase()}); if(MLS_GRID.cityMap[_tnTitle]) townSlug = MLS_GRID.cityMap[_tnTitle]; }
   renderNeighborhoodDive(townSlug);
   renderDistances(townSlug);
-  // Admin print buttons
+  // Admin print buttons (Agent copy / Client copy). They sit in #adminPrintSlot
+  // when the listing view provides one, else beside its print button. The
+  // agent fields load now so the agent copy prints without waiting.
   var printBtn = document.getElementById('propInfoPrintBtn');
-  if(printBtn && _isAdmin) {
-    var wrap = printBtn.parentElement;
-    if(wrap && !document.getElementById('adminPrintBtns')) {
-      wrap.insertAdjacentHTML('beforeend', '<div id="adminPrintBtns" class="admin-print-btns"><button class="prop-info-print-btn" onclick="printAgentCopy()"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Agent Copy</span></button><button class="prop-info-print-btn" onclick="printClientCopy()"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Client Copy</span></button></div>');
-    }
+  var _printAnchor = printBtn || document.getElementById('propPrintBtn');
+  var _adminPrintWrap = document.getElementById('adminPrintSlot') || (_printAnchor ? _printAnchor.parentElement : null);
+  if(_isAdmin && _adminPrintWrap && !document.getElementById('adminPrintBtns')) {
+    var _printIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>';
+    _adminPrintWrap.insertAdjacentHTML('beforeend', '<div id="adminPrintBtns" class="admin-print-btns cluster"><button type="button" class="btn btn-secondary" onclick="printAgentCopy()">' + _printIco + '<span>Agent copy</span></button><button type="button" class="btn btn-secondary" onclick="printClientCopy()">' + _printIco + '<span>Client copy</span></button></div>');
   }
   var adminPrintBtns = document.getElementById('adminPrintBtns');
-  if(adminPrintBtns) adminPrintBtns.style.display = _isAdmin ? '' : 'none';
+  if(adminPrintBtns) adminPrintBtns.hidden = !_isAdmin;
+  if(_isAdmin) _prefetchAgentPrint(listing);
   // Admin Share to Social button
   if(_isAdmin && listing.listAgent && listing.listAgent.toLowerCase().indexOf('cory') !== -1) {
-    var wrap2 = printBtn ? printBtn.parentElement : null;
+    var wrap2 = document.getElementById('adminPrintSlot') || (printBtn ? printBtn.parentElement : null);
     if(wrap2 && !document.getElementById('adminShareBtn')) {
-      wrap2.insertAdjacentHTML('beforeend', '<button id="adminShareBtn" class="prop-info-print-btn" onclick="openSocialShareModal()" style="background:rgba(196,176,140,0.15);border-color:var(--gold)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share to Social</span></button>');
+      wrap2.insertAdjacentHTML('beforeend', '<button type="button" id="adminShareBtn" class="btn btn-secondary btn-sm" onclick="openSocialShareModal()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share to Social</span></button>');
     }
   }
   var adminShareBtn = document.getElementById('adminShareBtn');
   if(adminShareBtn) adminShareBtn.style.display = (_isAdmin && listing.listAgent && listing.listAgent.toLowerCase().indexOf('cory') !== -1) ? '' : 'none';
   // Load property history (price + tax)
   setTimeout(function(){ loadPropertyHistory(listing); }, 65);
-  // Build Cory's Take
-  setTimeout(function(){ buildCorysTake(listing, townName); }, 70);
   // Build Cory's Suggestions
   setTimeout(function(){ buildCorysSuggestions(listing, townName); }, 80);
   // Update card/marker states
@@ -9231,6 +11067,8 @@ openProp = function(listing, townName) {
     };
     _ov.addEventListener('scroll', _ov._hintScroll, { passive: true });
   }
+  });
+  return true;
 };
 
 // ═══ FEATURE HINTS ═══
@@ -9253,8 +11091,7 @@ function _maybeShowHint(hintId, dynamicMessage) {
     try { seen = JSON.parse(localStorage.getItem('cc_hints_seen') || '{}'); } catch(e) {}
     if (seen[hintId]) return;
     // 3. Chat must NOT be in an active conversation
-    if (convHistory.length > 1) return;
-    // 4. Don't compete with the chat preview bubble
+    if (convHistory.length > 1) return;    // 4. Don't compete with the chat preview bubble
     var cprev = document.getElementById('chatPreview');
     if (cprev && cprev.classList.contains('show')) return;
 
@@ -9287,6 +11124,7 @@ function _maybeShowHint(hintId, dynamicMessage) {
       if (!chatOpen) {
         var cb = document.getElementById('chatBadge');
         if (cb) cb.classList.add('show');
+        _chatMarkUnread();
       }
     }, 5000);
   } catch(e) {}
@@ -9297,7 +11135,7 @@ function srApplyViewedFavStates() {
   // Update ALL heart icons on page (all card types)
   document.querySelectorAll('.card-fav-heart').forEach(function(h){
     var k = h.getAttribute('data-key');
-    if(k) h.classList.toggle('saved', !!_favProps[k]);
+    if(k){ h.classList.toggle('saved', !!_favProps[k]); h.setAttribute('aria-pressed', _favProps[k] ? 'true' : 'false'); }
   });
 
   if(!_srCurrentResults || !_srCurrentResults.length) return;
@@ -9326,7 +11164,9 @@ function srApplyViewedFavStates() {
     }
 
     // Collect marker state updates (defer GPU calls to avoid interleaving with DOM)
-    if(_srMapLayersReady) {
+    // Only homes that were viewed or saved: new data starts with every state cleared,
+    // so up to 1,000 pins do not each get a setFeatureState call.
+    if(_srMapLayersReady && (_viewedProps[key] || _favProps[key])) {
       var numId = _srLidToNumId[lid];
       if(numId !== undefined) {
         featureUpdates.push({id: numId, viewed: !!_viewedProps[key] && !_favProps[key]});
@@ -9347,78 +11187,9 @@ var _origSrApplyFilters = srApplyFilters;
 srApplyFilters = function() {
   _origSrApplyFilters();
   setTimeout(srApplyViewedFavStates, 100);
-  if (window.innerWidth <= 900) setTimeout(srdUpdateBar, 150);
+  // (The old phone filter bar refresh is gone: srApplyFilters syncs the chips,
+  // and reading window.innerWidth here forced a full layout in the press frame.)
 };
-
-// --- Inject mobile filter drawer on homepage (index.html has #srFilters in static HTML) ---
-(function(){
-  var srFilters = document.getElementById('srFilters');
-  if(!srFilters || document.getElementById('srdBar')) return;
-  var drawerHTML =
-    '<div class="srd-bar" id="srdBar">' +
-      '<span class="srd-bar-count" id="srdBarCount"></span>' +
-      '<span class="srd-bar-summary" id="srdBarSummary"></span>' +
-      '<button class="srd-bar-btn" onclick="srdOpen()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="1.5" fill="currentColor"/><circle cx="16" cy="12" r="1.5" fill="currentColor"/><circle cx="10" cy="18" r="1.5" fill="currentColor"/></svg> Filters <span class="srd-badge" id="srdBadge"></span></button>' +
-    '</div>' +
-    '<div class="srd-overlay" id="srdOverlay" onclick="srdClose()"></div>' +
-    '<div class="srd-drawer" id="srdDrawer">' +
-      '<div class="srd-handle"></div>' +
-      '<div class="srd-header"><span class="srd-title">Filters</span><button class="srd-close" onclick="srdClose()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
-      '<div class="srd-content">' +
-        '<div class="srd-section"><div class="srd-section-label">Areas</div><div class="srd-area-grid" id="srdAreas">' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Waynesville"><span>Waynesville</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Sylva"><span>Sylva</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Maggie Valley"><span>Maggie Valley</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Bryson City"><span>Bryson City</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Cashiers"><span>Cashiers / Highlands</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Franklin"><span>Franklin</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Dillsboro"><span>Dillsboro</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Cullowhee"><span>Cullowhee</span></label>' +
-          '<label class="srd-area-pill"><input type="checkbox" value="Asheville"><span>Asheville / Buncombe</span></label>' +
-        '</div></div>' +
-        '<div class="srd-section"><div class="srd-section-label">Property Type</div><div class="srd-pill-row" id="srdType">' +
-          '<button class="srd-pill active" data-val="">All</button>' +
-          '<button class="srd-pill" data-val="Single Family">Single Family</button>' +
-          '<button class="srd-pill" data-val="Cabin">Cabin</button>' +
-          '<button class="srd-pill" data-val="Multi-Family">Multi-Family</button>' +
-          '<button class="srd-pill" data-val="Land">Land</button>' +
-        '</div></div>' +
-        '<div class="srd-section"><div class="srd-section-label">Price Range</div>' +
-          '<div class="hp-pop-slider ps-wrap" id="ps-srd"><div class="ps-display" id="psd-srd"></div><div class="ps-track" id="pst-srd"><div class="ps-fill" id="psf-srd"></div><div class="ps-thumb idle" id="psa-srd"></div><div class="ps-thumb idle" id="psb-srd"></div></div><div class="ps-ticks"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div></div>' +
-          '<input type="hidden" id="tps-price-srd" value="">' +
-          '<div class="srd-presets">' +
-            '<button class="srd-preset" onclick="srdPricePreset(0,200000,this)">Under $200K</button>' +
-            '<button class="srd-preset" onclick="srdPricePreset(200000,400000,this)">$200K-$400K</button>' +
-            '<button class="srd-preset" onclick="srdPricePreset(400000,700000,this)">$400K-$700K</button>' +
-            '<button class="srd-preset" onclick="srdPricePreset(700000,1000000,this)">$700K-$1M</button>' +
-            '<button class="srd-preset" onclick="srdPricePreset(1000000,99999999,this)">$1M+</button>' +
-            '<button class="srd-preset" onclick="srdPricePreset(0,0,this)" style="color:var(--text-muted)">Reset</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="srd-section"><div class="srd-section-label">Bedrooms</div><div class="srd-pill-row" id="srdBeds">' +
-          '<button class="srd-pill active" data-val="">Any</button>' +
-          '<button class="srd-pill" data-val="2">2+</button>' +
-          '<button class="srd-pill" data-val="3">3+</button>' +
-          '<button class="srd-pill" data-val="4">4+</button>' +
-          '<button class="srd-pill" data-val="5">5+</button>' +
-        '</div></div>' +
-        '<div class="srd-section"><div class="srd-section-label">Bathrooms</div><div class="srd-pill-row" id="srdBaths">' +
-          '<button class="srd-pill active" data-val="">Any</button>' +
-          '<button class="srd-pill" data-val="1">1+</button>' +
-          '<button class="srd-pill" data-val="2">2+</button>' +
-          '<button class="srd-pill" data-val="3">3+</button>' +
-          '<button class="srd-pill" data-val="4">4+</button>' +
-        '</div></div>' +
-        '<div class="srd-section srd-restrict-section" id="srdRestrictSection"><div class="srd-section-label">Restrictions</div><div class="srd-pill-row" id="srdRestrict">' +
-          '<button class="srd-pill active" data-val="">Any</button>' +
-          '<button class="srd-pill" data-val="unrestricted">Unrestricted</button>' +
-          '<button class="srd-pill" data-val="restricted">Restrictions</button>' +
-        '</div><div class="srd-restrict-lock" id="srdRestrictLock" onclick="openAcctModal()"><span>Create account to filter</span></div></div>' +
-      '</div>' +
-      '<div class="srd-footer"><button class="srd-reset" onclick="srdReset()">Reset All</button><button class="srd-apply" id="srdApplyBtn" onclick="srdApply()">Apply</button></div>' +
-    '</div>';
-  srFilters.insertAdjacentHTML('afterend', drawerHTML);
-})();
 
 // --- Init account UI ---
 updateAcctUI();
@@ -9426,53 +11197,34 @@ gateRestrictionFilters();
 // Re-run after brief delay to catch any late-rendered elements
 setTimeout(gateRestrictionFilters, 500);
 
-// --- Gate all restriction filter dropdowns across the site ---
+// --- Restriction filters are open to everyone, signed in or not. The markup
+// ships them open; this only clears the old locked state (gated classes,
+// disabled selects, the tap-to-sign-up handler) from any copy that still has
+// it. It keeps its name: town pages and the search overlay call it after they
+// build their fields.
 function gateRestrictionFilters() {
-  // Hero search restriction
   var heroField = document.getElementById('hsRestrictField');
+  if(heroField && heroField.classList.contains('hs-restrict-gated')) {
+    heroField.classList.remove('hs-restrict-gated');
+    heroField.classList.add('hs-restrict-unlocked');
+    heroField.onclick = null;
+  }
   var heroSelect = document.getElementById('hsRestrict');
-  if(heroField) {
-    if(_acctLoggedIn) {
-      heroField.classList.remove('hs-restrict-gated');
-      heroField.classList.add('hs-restrict-unlocked');
-      heroField.onclick = null;
-      if(heroSelect) heroSelect.disabled = false;
-    } else {
-      heroField.classList.add('hs-restrict-gated');
-      heroField.classList.remove('hs-restrict-unlocked');
-      if(heroSelect) heroSelect.disabled = true;
-    }
-  }
-
-  // Search results restriction chip
+  if(heroSelect) heroSelect.disabled = false;
   var srChip = document.getElementById('srfRestrict');
-  var srSelect = document.getElementById('srfRestrictSelect');
-  if(srChip) {
-    if(_acctLoggedIn) {
-      srChip.classList.remove('sr-restrict-gated');
-      srChip.classList.add('sr-restrict-unlocked');
-      srChip.onclick = null;
-      if(srSelect) srSelect.disabled = false;
-    } else {
-      srChip.classList.add('sr-restrict-gated');
-      srChip.classList.remove('sr-restrict-unlocked');
-      if(srSelect) srSelect.disabled = true;
-    }
+  if(srChip && srChip.classList.contains('sr-restrict-gated')) {
+    srChip.classList.remove('sr-restrict-gated');
+    srChip.classList.add('sr-restrict-unlocked');
+    srChip.onclick = null;
   }
-
-  // All town page restriction fields
-  document.querySelectorAll('.tp-restrict-gated, .tp-restrict-unlocked').forEach(function(field){
+  var srSelect = document.getElementById('srfRestrictSelect');
+  if(srSelect) srSelect.disabled = false;
+  document.querySelectorAll('.tp-restrict-gated').forEach(function(field){
+    field.classList.remove('tp-restrict-gated');
+    field.classList.add('tp-restrict-unlocked');
+    field.onclick = null;
     var sel = field.querySelector('select');
-    if(_acctLoggedIn) {
-      field.classList.remove('tp-restrict-gated');
-      field.classList.add('tp-restrict-unlocked');
-      field.onclick = null;
-      if(sel) sel.disabled = false;
-    } else {
-      field.classList.add('tp-restrict-gated');
-      field.classList.remove('tp-restrict-unlocked');
-      if(sel) sel.disabled = true;
-    }
+    if(sel) sel.disabled = false;
   });
 }
 
@@ -9647,7 +11399,7 @@ function _checkPropDeepLink(){
       if(propId) {
         var match = _findListingById(propId);
         if(match) {
-          setTimeout(function(){ openProp(match, match.city || ''); }, 300);
+          setTimeout(function(){ _lvDeepOpen(match, match.city || ''); }, 300);
         }
         return; // Don't process query params if hash link found
       }
@@ -9663,7 +11415,7 @@ function _checkPropDeepLink(){
         window._deepLinkHandled = true;
         var loadEl = document.getElementById('deepLinkLoading');
         if (loadEl) loadEl.remove();
-        setTimeout(function(){ openProp(match, match.city || ''); }, 100);
+        setTimeout(function(){ _lvDeepOpen(match, match.city || ''); }, 100);
       } else if (_sb && !window._deepLinkDirectFetched) {
         // Fetch directly from Supabase immediately (single row, fast)
         window._deepLinkDirectFetched = true;
@@ -9674,7 +11426,7 @@ function _checkPropDeepLink(){
           loadDiv.innerHTML = '<div style="width:40px;height:40px;border:3px solid var(--gold);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite"></div><div style="color:var(--cream);font-family:Outfit,sans-serif;font-size:0.9rem">Loading property details...</div><style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
           document.body.appendChild(loadDiv);
         }
-        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,list_date,latitude,longitude').eq('mlg_can_view', true).limit(1);
+        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,latitude,longitude,association_fee,association_fee_frequency,year_built,list_date').eq('mlg_can_view', true).limit(1);
         // An MLS id is any run of letters and digits with no separators; an
         // address slug always contains dashes. The old test was
         // /^[A-Z]{2,4}\d+$/i, which matched Canopy's CAR3170114 but NOT the
@@ -9691,8 +11443,16 @@ function _checkPropDeepLink(){
           // Address slug: convert dashes back to search pattern
           var words = listingId.replace(/-nc$/, '').split('-').filter(function(w){ return w.length > 1; });
           if (words.length >= 2) {
-            q = q.ilike('full_address', '%' + words.slice(0, -1).join('%') + '%');
-            q = q.ilike('city', '%' + words[words.length - 1] + '%');
+            // The slug is "<street words>-<city words>" and the city may be one,
+            // two or three words (Sylva, Bryson City, Lake Junaluska). Try each
+            // split in one query; only the right one matches both columns.
+            // Words are [a-z0-9] only, so they are safe inside or(); * is the
+            // PostgREST wildcard there.
+            var splits = [];
+            for (var k = 1; k <= Math.min(3, words.length - 1); k++) {
+              splits.push('and(full_address.ilike.*' + words.slice(0, -k).join('*') + '*,city.ilike.*' + words.slice(-k).join('*') + '*)');
+            }
+            q = q.or(splits.join(','));
             haveFilter = true;
           }
         }
@@ -9709,18 +11469,19 @@ function _checkPropDeepLink(){
             window._deepLinkHandled = true;
             var mapped = MLS_GRID.mapListing(res.data[0]);
             // Also fetch primary photo
-            _sb.from('mls_media').select('local_url').eq('listing_key', mapped.listingKey).eq('order', 0).limit(1).then(function(mr) {
+            // "order" is quoted: bare, PostgREST reads it as the sort parameter (400).
+            _sb.from('mls_media').select('local_url').eq('listing_key', mapped.listingKey).eq('"order"', 0).limit(1).then(function(mr) {
               if (mr.data && mr.data.length > 0 && mr.data[0].local_url) {
                 mapped.photo = mr.data[0].local_url;
                 mapped.photos = [mr.data[0].local_url];
               }
               var loadEl2 = document.getElementById('deepLinkLoading');
               if (loadEl2) loadEl2.remove();
-              openProp(mapped, mapped.city || '');
+              _lvDeepOpen(mapped, mapped.city || '');
             }).catch(function() {
               var loadEl2 = document.getElementById('deepLinkLoading');
               if (loadEl2) loadEl2.remove();
-              openProp(mapped, mapped.city || '');
+              _lvDeepOpen(mapped, mapped.city || '');
             });
           } else {
             // Not found. Retry a bounded number of times in case the full data
@@ -9758,7 +11519,7 @@ function _checkPropDeepLink(){
       }
     }
     if(match){
-      setTimeout(function(){ openProp(match, match.city||propCity); }, 300);
+      setTimeout(function(){ _lvDeepOpen(match, match.city||propCity); }, 300);
     } else {
       // Fallback: try LISTINGS (demo data)
       for(var j=0; j<LISTINGS.length; j++){
@@ -9768,7 +11529,7 @@ function _checkPropDeepLink(){
         }
       }
       if(match){
-        setTimeout(function(){ openProp({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unknown',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
+        setTimeout(function(){ _lvDeepOpen({price:match.price,address:match.address,type:match.type,beds:match.beds,baths:match.baths,sqft:match.sqft,sqftRange:match.sqftRange||'',lot:match.lot,restrictions:match.restrictions||'unknown',status:match.status||'Active',photo:match.photo||null,photos:match.photos||[],description:match.description||''}, match.city||propCity); }, 300);
       }
     }
   } catch(e){ _warn('[DeepLink] Error:', e); }
@@ -9788,15 +11549,122 @@ async function loadPropertyNote(propertyKey) {
     return resp.data ? resp.data.note_text : null;
   } catch(e) { return null; }
 }
+// Resolves true when the account copy was written.
 async function savePropertyNote(propertyKey, text) {
-  if(!_sb || !_currentUser) return;
+  if(!_sb || !_currentUser) return false;
   try {
-    await _sb.from('property_notes').upsert({
+    var r = await _sb.from('property_notes').upsert({
       user_id: _currentUser.id, property_key: propertyKey,
       note_text: text, updated_at: new Date().toISOString()
     }, { onConflict: 'user_id,property_key' });
-  } catch(e) { _warn('[Notes] Save error:', e); }
+    if(r && r.error) { _warn('[Notes] Save error:', r.error); return false; }
+    return true;
+  } catch(e) { _warn('[Notes] Save error:', e); return false; }
 }
+
+// ═══ LISTING NOTES (#propNotesWrap, markup in overlays.js) ═══
+// One element: the header's right column from 1100px (#lvNotesTop), else
+// after the Overview (#lvNotesBody); _lvNotesPlace moves it, so #propNotesTA
+// stays unique for the print sheet. Everyone can write. Every keystroke saves
+// on this device (localStorage 'cc-note-<key>'); signed in, a 1.5s pause also
+// saves to property_notes. On open the account copy wins, and a device note
+// with no account copy is pushed up. The box keeps its resting size when a
+// listing opens (a long saved note scrolls inside) and grows with the text
+// once focused (.is-grown), so the header never shifts after the landing.
+var _lvNote = { key: '', t: 0, hide: 0, pend: null, dirty: false, mq: null, fs: null };
+var _LV_NOTE_LOCAL = 'Saved on this device.', _LV_NOTE_CLOUD = 'Saved to your account.';
+function _lvNotesPlace(){
+  var w = document.getElementById('propNotesWrap');
+  if(!w || !window.matchMedia) return;
+  if(!_lvNote.mq){
+    _lvNote.mq = window.matchMedia('(min-width: 1100px)');
+    var re = function(){ _lvTry(_lvNotesPlace); };
+    if(_lvNote.mq.addEventListener) _lvNote.mq.addEventListener('change', re);
+    else if(_lvNote.mq.addListener) _lvNote.mq.addListener(re);
+  }
+  var slot = document.getElementById(_lvNote.mq.matches ? 'lvNotesTop' : 'lvNotesBody');
+  if(!slot || w.parentNode === slot) return;
+  var f = document.activeElement, had = !!(f && w.contains(f));
+  slot.appendChild(w);
+  if(had) { try { f.focus({preventScroll: true}); } catch(e){} }
+}
+// A cloud save still waiting (the visitor opened another home or left) goes now.
+function _lvNotesFlush(){
+  var p = _lvNote.pend;
+  clearTimeout(_lvNote.t); _lvNote.pend = null;
+  if(p && _acctLoggedIn) { savePropertyNote(p.k, p.v); logActivity('note', p.k, {}); }
+}
+// The open's press frame: writes only (no reads, no markup).
+function _lvNotesReset(party){
+  _lvNotesFlush();
+  _lvNote.key = ''; _lvNote.dirty = false;
+  clearTimeout(_lvNote.hide);
+  var w = document.getElementById('propNotesWrap'), ta = document.getElementById('propNotesTA'), s = document.getElementById('propNotesSaved');
+  if(w) w.hidden = !!party;
+  if(ta) { ta.oninput = null; ta.value = ''; ta.classList.remove('is-grown'); ta.style.height = ''; }
+  if(s) { s.classList.remove('show'); s.textContent = ''; }
+}
+// After the landing: fill the box for this home and wire saving.
+function _lvNotesOpen(key, party){
+  _lvNotesPlace();
+  var ta = document.getElementById('propNotesTA');
+  if(party || !ta) return;
+  _lvNote.key = key; _lvNote.dirty = false;
+  var local = ''; try { local = localStorage.getItem('cc-note-' + key) || ''; } catch(e){}
+  ta.value = local;
+  if(_acctLoggedIn && _currentUser) {
+    loadPropertyNote(key).then(function(cloud){
+      if(_lvNote.key !== key) return; // another home opened meanwhile
+      if(cloud !== null) { if(!_lvNote.dirty) ta.value = cloud; }
+      else if(local) savePropertyNote(key, local);
+    });
+  }
+  ta.onfocus = _lvNotesGrow;
+  ta.oninput = function(){
+    if(_lvNote.key !== key) return;
+    _lvNote.dirty = true;
+    var v = ta.value, kept = true;
+    try { if(v) localStorage.setItem('cc-note-' + key, v); else localStorage.removeItem('cc-note-' + key); } catch(e){ kept = false; }
+    _lvNotesGrow();
+    _lvNotesStatus(''); // typing again: the last "Saved" fades out
+    clearTimeout(_lvNote.t);
+    _lvNote.pend = {k: key, v: v};
+    _lvNote.t = setTimeout(function(){
+      var p = _lvNote.pend; _lvNote.pend = null;
+      if(!p) return;
+      if(_acctLoggedIn && _currentUser) {
+        logActivity('note', p.k, {});
+        savePropertyNote(p.k, p.v).then(function(ok){ if(_lvNote.key === p.k) _lvNotesStatus(ok ? _LV_NOTE_CLOUD : kept ? _LV_NOTE_LOCAL : ''); });
+      } else if(kept) _lvNotesStatus(_LV_NOTE_LOCAL);
+    }, _acctLoggedIn ? 1500 : 900);
+  };
+}
+// Grows with the text up to the CSS max-height, then scrolls: CSS
+// field-sizing where supported (.is-grown), else one height set per keystroke.
+function _lvNotesGrow(){
+  var ta = document.getElementById('propNotesTA');
+  if(!ta) return;
+  ta.classList.add('is-grown');
+  if(_lvNote.fs === null) _lvNote.fs = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  if(_lvNote.fs) return;
+  var max = parseFloat(getComputedStyle(ta).maxHeight) || 0;
+  ta.style.height = 'auto';
+  var h = ta.scrollHeight + ta.offsetHeight - ta.clientHeight;
+  ta.style.height = (max ? Math.min(h, max) : h) + 'px';
+}
+// "Saved" line in the box header: fades in (opacity only), fades out after a
+// moment or as soon as typing starts again. role="status" reads it out.
+function _lvNotesStatus(text){
+  var s = document.getElementById('propNotesSaved');
+  if(!s) return;
+  clearTimeout(_lvNote.hide);
+  if(!text) { s.classList.remove('show'); return; }
+  s.textContent = text;
+  s.classList.add('show');
+  _lvNote.hide = setTimeout(function(){ s.classList.remove('show'); }, 2600);
+}
+_lvTry(_lvNotesPlace);
+window.addEventListener('pagehide', function(){ _lvTry(_lvNotesFlush); });
 
 // ═══ VIEWING HISTORY ═══
 async function logViewingHistory(propertyKey, listing, townName) {
@@ -9811,19 +11679,21 @@ async function logViewingHistory(propertyKey, listing, townName) {
 async function loadViewingHistoryUI() {
   var container = document.getElementById('acctViewingHistory');
   if(!container || !_sb || !_currentUser) return;
-  container.innerHTML = '<p style="color:var(--text-muted);font-size:0.8rem">Loading...</p>';
+  _acctLoading(container);
+  var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
   try {
     var resp = await _sb.from('viewing_history').select('*').eq('user_id', _currentUser.id).order('viewed_at', { ascending: false }).limit(20);
-    if(!resp.data || !resp.data.length) { container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">No properties viewed yet</p>'; return; }
-    container.innerHTML = '';
+    if(!resp.data || !resp.data.length) { container.innerHTML = '<p class="acct-empty">No homes viewed yet</p>'; _acctFilled(container); return; }
+    var frag = document.createDocumentFragment();
     var seen = {};
     resp.data.forEach(function(v) {
       if(seen[v.property_key]) return; seen[v.property_key] = true;
       var d = v.property_data || {};
-      var card = document.createElement('div');
+      var card = document.createElement('button');
+      card.type = 'button';
       card.className = 'suggestion-mini';
-      card.style.cursor = 'pointer';
-      card.innerHTML = '<img class="suggestion-mini-img" src="' + (d.photo||'') + '" alt=""><div class="suggestion-mini-info"><div class="suggestion-mini-price">$' + (d.price||0).toLocaleString() + '</div><div class="suggestion-mini-addr">' + (d.address||'') + ', ' + (d.city||'') + '</div></div>';
+      var media = d.photo ? '<img class="suggestion-mini-img" src="' + esc(d.photo) + '" alt="" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
+      card.innerHTML = media + '<span class="suggestion-mini-info"><span class="suggestion-mini-price">$' + (d.price||0).toLocaleString() + '</span><span class="suggestion-mini-addr">' + esc(d.address||'') + ', ' + esc(d.city||'') + '</span></span>';
       card.onclick = function() {
         closeAcctModal();
         var match = ALL_LISTINGS.find(function(l){ return propKey(l, l.city) === v.property_key; });
@@ -9841,9 +11711,12 @@ async function loadViewingHistoryUI() {
           }, d.city||'');
         }
       };
-      container.appendChild(card);
+      frag.appendChild(card);
     });
-  } catch(e) { container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">Could not load history</p>'; }
+    container.innerHTML = '';
+    container.appendChild(frag);
+    _acctFilled(container);
+  } catch(e) { container.innerHTML = '<p class="acct-empty">Could not load history</p>'; _acctFilled(container); }
 }
 
 // ═══ USER ACTIVITY LOGGING ═══
@@ -9929,30 +11802,54 @@ async function loadNotificationCount() {
     }
   } catch(e) {}
 }
+// Notifications: a popover that grows from the nav bell (Motion.popover).
+// The list loads after the open has started; a skeleton holds its place.
 function toggleNotifPanel() {
   var panel = document.getElementById('notifPanel');
+  var bell = document.getElementById('navNotifBell');
   if(!panel) return;
-  if(panel.style.display === 'none') { panel.style.display = ''; loadNotifications(); }
-  else panel.style.display = 'none';
+  var list = document.getElementById('notifList');
+  if(window.Motion && Motion.popover && bell) {
+    var api = Motion.popover(panel, bell, { placement: 'bottom-end' });
+    if(api.isOpen()) { api.close(); return; }
+    if(list && !list.hasChildNodes()) { list.setAttribute('aria-busy', 'true'); list.innerHTML = '<div class="acct-skel" aria-hidden="true"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div>'; }
+    api.open();
+    requestAnimationFrame(function(){ requestAnimationFrame(loadNotifications); });
+    return;
+  }
+  var isOpen = panel.getAttribute('data-state') === 'open';
+  panel.setAttribute('data-state', isOpen ? 'closed' : 'open');
+  if(isOpen) panel.setAttribute('aria-hidden', 'true'); else { panel.removeAttribute('aria-hidden'); loadNotifications(); }
 }
+var _NOTIF_ICONS = {
+  price_drop: '<svg viewBox="0 0 24 24"><path d="M23 18l-9.5-9.5-5 5L1 6"/><path d="M17 18h6v-6"/></svg>',
+  new_listing_match: '<svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>',
+  question_response: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>',
+  other: '<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>'
+};
 async function loadNotifications() {
   var list = document.getElementById('notifList');
   if(!list || !_sb || !_currentUser) return;
-  list.innerHTML = '<p style="padding:1rem;color:var(--text-muted);font-size:0.8rem">Loading...</p>';
+  var swapIn = function(){ if(list.getAttribute('aria-busy') === 'true'){ if(window.Motion && Motion.swap) Motion.swap(null, list); else list.removeAttribute('aria-busy'); } };
+  var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
   try {
     var resp = await _sb.from('alert_notifications').select('*').eq('user_id', _currentUser.id).order('created_at', {ascending:false}).limit(20);
-    if(!resp.data || !resp.data.length) { list.innerHTML = '<p style="padding:1rem;color:var(--text-muted);font-size:0.85rem">No notifications yet</p>'; return; }
-    list.innerHTML = '';
+    if(!resp.data || !resp.data.length) { list.innerHTML = '<p class="notif-empty">No notifications yet</p>'; swapIn(); return; }
+    var frag = document.createDocumentFragment();
     resp.data.forEach(function(n) {
-      var item = document.createElement('div');
+      var item = document.createElement('button');
+      item.type = 'button';
       item.className = 'notif-item' + (n.is_read ? '' : ' unread');
-      var icon = n.alert_type === 'price_drop' ? '$' : n.alert_type === 'new_listing_match' ? '🏠' : n.alert_type === 'question_response' ? '💬' : '🔔';
+      var icon = _NOTIF_ICONS[n.alert_type] || _NOTIF_ICONS.other;
       var ago = timeAgo(n.created_at);
-      item.innerHTML = '<div class="notif-icon">' + icon + '</div><div class="notif-text"><div class="notif-msg">' + (n.title || n.message) + '</div><div class="notif-time">' + ago + '</div></div>';
+      item.innerHTML = '<span class="notif-icon" aria-hidden="true">' + icon + '</span><span class="notif-text"><span class="notif-msg">' + esc(n.title || n.message) + '</span><span class="notif-time">' + ago + '</span></span>';
       item.onclick = function() { markNotifRead(n.id); item.classList.remove('unread'); };
-      list.appendChild(item);
+      frag.appendChild(item);
     });
-  } catch(e) { list.innerHTML = '<p style="padding:1rem;color:var(--text-muted)">Could not load</p>'; }
+    list.innerHTML = '';
+    list.appendChild(frag);
+    swapIn();
+  } catch(e) { list.innerHTML = '<p class="notif-empty">Could not load notifications</p>'; swapIn(); }
 }
 async function markNotifRead(id) {
   if(!_sb) return;
@@ -9975,15 +11872,18 @@ function timeAgo(dateStr) {
 }
 
 // ═══ PRICE DROP SUBSCRIPTION ═══
+// Price-drop button icons (sized by css/account.css .prop-pricedrop-btn svg)
+var _PD_ICON_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17H2"/><path d="M6 17V4"/><path d="M12 17V10"/><path d="M18 17V7"/><path d="M3 7l3-3 3 3"/></svg>';
+var _PD_ICON_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>';
 async function subscribePriceDrop() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
+  if(!_acctLoggedIn) { openAcctModal('alerts'); return; }
   if(!_sb || !_currentUser || !_currentPropKey) return;
   var btn = document.getElementById('propPriceDropBtn');
   var listing = window._currentListing || {};
   var price = listing.price || parseInt((document.getElementById('propPrice').textContent||'0').replace(/[^0-9]/g,''));
   if(!price) { showToast('No price available for this listing', 'error'); return; }
   try {
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><path d="M22 17H2"/><path d="M6 17V4"/><path d="M12 17V10"/><path d="M18 17V7"/><path d="M3 7l3-3 3 3"/></svg> Subscribing...'; btn.disabled = true; }
+    if(btn) { btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.disabled = true; }
     await _sb.from('price_drop_subscriptions').upsert({
       user_id: _currentUser.id,
       property_key: _currentPropKey,
@@ -9991,12 +11891,12 @@ async function subscribePriceDrop() {
       current_price: price
     });
     showToast('You\'ll be notified if the price drops!', 'success');
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg> Subscribed'; btn.classList.add('subscribed'); }
+    if(btn) { btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.innerHTML = _PD_ICON_ON + ' Price alerts on'; btn.classList.add('subscribed'); btn.setAttribute('aria-pressed','true'); }
     logActivity('price_drop_sub', _currentPropKey, {price: price});
   } catch(e) {
     _warn('[PriceDrop] Subscribe error:', e);
     showToast('Failed to subscribe', 'error');
-    if(btn) { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><path d="M22 17H2"/><path d="M6 17V4"/><path d="M12 17V10"/><path d="M18 17V7"/><path d="M3 7l3-3 3 3"/></svg> Get Price Drop Alerts'; btn.disabled = false; }
+    if(btn) { btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.innerHTML = _PD_ICON_OFF + ' Get price drop alerts'; btn.disabled = false; }
   }
 }
 
@@ -10018,43 +11918,309 @@ function quickPartyShare() {
 
 // ═══ SHOWING REQUEST ═══
 function todayStr() { var d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// Tour request sheet (#showingSheet, overlays.js showingTemplate). Day chips
+// (today + 13 days) and time chips; up to 3 picks, at least 2 to send. Picks
+// keep the old shape, {date:'YYYY-MM-DD', time:'HH:MM'}.
+var _tour = { key: null, day: null, picks: [], sent: false };
+var _TOUR_TIMES = ['09:30','11:00','12:30','14:00','15:30','17:00'];
+function _tourTimeLabel(t) { var h = parseInt(t.slice(0,2), 10), m = t.slice(3); return ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+function _tourDate(ds) { var p = ds.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+// One formatter each (toLocaleDateString with options builds a new one per call)
+var _tourFmt = null;
+function _tourF() {
+  if(!_tourFmt) _tourFmt = {
+    pick: new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+    wd: new Intl.DateTimeFormat('en-US', { weekday: 'short' }),
+    long: new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+  };
+  return _tourFmt;
+}
+function _tourDayLabel(ds) { return _tourF().pick.format(_tourDate(ds)); }
+function _tourYmd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function _tourEsc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _tourPast(ds, t) {
+  if(ds !== todayStr()) return false;
+  var now = new Date(), h = parseInt(t.slice(0,2), 10), m = parseInt(t.slice(3), 10);
+  return h * 60 + m < now.getHours() * 60 + now.getMinutes() + 60; // needs an hour's notice
+}
+function _tourError(msg) { var e = document.getElementById('showError'); if(e && e.textContent !== (msg || '')) e.textContent = msg || ''; }
+// Day and time chips are built once (per calendar day) and then only their
+// attributes change, so a tap never rebuilds them.
+function _tourRenderTimes() {
+  var box = document.getElementById('showTimes'); if(!box) return;
+  if(box.children.length !== _TOUR_TIMES.length) {
+    box.innerHTML = _TOUR_TIMES.map(function(t){ return '<button type="button" class="chip tour-time" data-time="' + t + '" aria-pressed="false">' + _tourTimeLabel(t) + '</button>'; }).join('');
+  }
+  var full = _tour.picks.length >= 3;
+  Array.prototype.forEach.call(box.children, function(b){
+    var t = b.getAttribute('data-time');
+    var on = _tour.picks.some(function(p){ return p.date === _tour.day && p.time === t; });
+    _tourAttr(b, 'aria-pressed', String(on));
+    var past = _tourPast(_tour.day, t);
+    if(b.disabled !== past) b.disabled = past;
+    _tourAttr(b, 'aria-disabled', full && !on ? 'true' : null);
+  });
+}
+// Only touch an attribute when its value changes (each write restyles the chip)
+function _tourAttr(el, name, val) {
+  if(el.getAttribute(name) === val) return;
+  if(val === null) el.removeAttribute(name); else el.setAttribute(name, val);
+}
+function _tourRenderDays() {
+  var box = document.getElementById('showDays'); if(!box) return;
+  var today = todayStr();
+  if(box.getAttribute('data-from') !== today) {
+    var f = _tourF(), html = '', d = new Date();
+    for(var i = 0; i < 14; i++) {
+      html += '<button type="button" class="chip tour-day" data-day="' + _tourYmd(d) + '" aria-pressed="false" aria-label="' + f.long.format(d) + '">' +
+        '<span class="tour-day-wd">' + (i === 0 ? 'Today' : f.wd.format(d)) + '</span><span class="tour-day-n">' + d.getDate() + '</span></button>';
+      d.setDate(d.getDate() + 1);
+    }
+    box.innerHTML = html;
+    box.setAttribute('data-from', today);
+  }
+  Array.prototype.forEach.call(box.children, function(b){
+    var ds = b.getAttribute('data-day');
+    _tourAttr(b, 'aria-pressed', String(ds === _tour.day));
+    b.classList.toggle('has-pick', _tour.picks.some(function(p){ return p.date === ds; }));
+  });
+}
+// Day and time chips are built ahead of time, when the browser is idle after
+// load, so the first tap on Tour only slides the sheet in. openShowingRequest
+// still builds them if this has not run yet.
+(function(){
+  var prime = function(){
+    try { _tourBind(); _tourRenderDays(); _tourRenderTimes(); _tourF(); } catch(e) {}
+  };
+  var later = function(){ if(window.requestIdleCallback) requestIdleCallback(prime, { timeout: 4000 }); else setTimeout(prime, 1500); };
+  if(document.readyState === 'complete') later(); else window.addEventListener('load', later);
+})();
+function _tourRenderPicks(newIdx) {
+  var box = document.getElementById('showPicks'); if(!box) return;
+  var count = document.getElementById('showPickCount');
+  var countText = _tour.picks.length + ' of 3';
+  if(count && count.textContent !== countText) count.textContent = countText;
+  var html = !_tour.picks.length ? '<p class="tour-picks-empty">Pick a day, then a time.</p>' : _tour.picks.map(function(p, i){
+    var label = _tourDayLabel(p.date) + ' at ' + _tourTimeLabel(p.time);
+    return '<span class="tour-pick' + (i === newIdx ? ' is-new' : '') + '" data-i="' + i + '"><span>' + label + '</span>' +
+      '<button type="button" class="icon-btn icon-btn-sm tour-pick-x" data-remove="' + i + '" aria-label="Remove ' + label + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>';
+  }).join('');
+  if(box._b3Html !== html) { box.innerHTML = html; box._b3Html = html; } // unchanged (a reopen): leave it
+}
+function _tourBind() {
+  var sheet = document.getElementById('showingSheet');
+  if(!sheet || sheet._tourBound) return;
+  sheet._tourBound = true;
+  // Guest fields: an error clears as soon as the field is fixed; Enter moves
+  // from name to phone, and from phone sends, as a form would.
+  sheet.addEventListener('input', function(e){
+    var t = e.target;
+    if(t.getAttribute('aria-invalid') !== 'true') return;
+    if(t.id === 'showName' && !_tourNameMsg(t.value.replace(/\s+/g, ' ').trim())) _tourFieldError('showName', '');
+    if(t.id === 'showPhone' && !_tourPhoneMsg(t.value.trim())) _tourFieldError('showPhone', '');
+  });
+  sheet.addEventListener('keydown', function(e){
+    if(e.key !== 'Enter' || e.isComposing) return;
+    if(e.target.id === 'showName') { e.preventDefault(); var ph = document.getElementById('showPhone'); if(ph) ph.focus(); }
+    else if(e.target.id === 'showPhone') { e.preventDefault(); submitShowingRequest(); }
+  });
+  sheet.addEventListener('click', function(e){
+    var dayBtn = e.target.closest('.tour-day');
+    if(dayBtn) {
+      _tour.day = dayBtn.getAttribute('data-day');
+      sheet.querySelectorAll('.tour-day').forEach(function(b){ _tourAttr(b, 'aria-pressed', String(b === dayBtn)); });
+      _tourRenderTimes(); _tourError('');
+      return;
+    }
+    var timeBtn = e.target.closest('.tour-time');
+    if(timeBtn && !timeBtn.disabled) {
+      var t = timeBtn.getAttribute('data-time');
+      var idx = -1;
+      _tour.picks.forEach(function(p, i){ if(p.date === _tour.day && p.time === t) idx = i; });
+      if(idx > -1) { _tour.picks.splice(idx, 1); _tourRenderPicks(); }
+      else if(_tour.picks.length >= 3) { _tourError('You can pick up to 3 times. Remove one to add another.'); return; }
+      else { _tour.picks.push({ date: _tour.day, time: t }); _tourRenderPicks(_tour.picks.length - 1); }
+      _tourError('');
+      _tourRenderTimes(); _tourRenderDays();
+      return;
+    }
+    var rm = e.target.closest('[data-remove]');
+    if(rm) {
+      var i = parseInt(rm.getAttribute('data-remove'), 10);
+      var chip = rm.closest('.tour-pick');
+      var kb = e.detail === 0;
+      var done = function(){
+        _tour.picks.splice(i, 1); _tourRenderPicks(); _tourRenderTimes(); _tourRenderDays(); _tourError('');
+        if(kb) { // keep keyboard focus in the list: the next pick, else the times
+          var xs = sheet.querySelectorAll('.tour-pick-x');
+          var nx = xs[Math.min(i, xs.length - 1)] || sheet.querySelector('.tour-time:not(:disabled)');
+          if(nx) nx.focus({ preventScroll: true });
+        }
+      };
+      // Pointer: fades out (reduced motion: the same fade without the scale),
+      // then the list redraws. Keyboard: at once.
+      if(chip && !kb) { chip.classList.add('is-leaving'); setTimeout(done, 140); }
+      else done();
+    }
+  });
+}
 function openShowingRequest() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
-  var existing = document.getElementById('showingRequestForm');
-  if(existing) { existing.style.display = existing.style.display === 'none' ? '' : 'none'; if(existing.style.display === '') existing.scrollIntoView({behavior:'smooth'}); return; }
-  var btn = document.getElementById('propShowingBtn');
-  if(!btn) return;
-  var wrap = btn.closest('.prop-agent');
-  if(!wrap) return;
-  var html = '<div id="showingRequestForm" class="showing-form">' +
-    '<div class="prop-section-label">Request a Showing</div>' +
-    '<p class="showing-form-sub">Choose up to 3 preferred times and I\'ll confirm one that works for both of us.</p>' +
-    '<div class="showing-slot"><label>Option 1 *</label><div class="showing-slot-row"><input type="date" id="showDate1" class="showing-input" min="' + todayStr() + '"><input type="time" id="showTime1" class="showing-input" value="10:00"></div></div>' +
-    '<div class="showing-slot"><label>Option 2 *</label><div class="showing-slot-row"><input type="date" id="showDate2" class="showing-input" min="' + todayStr() + '"><input type="time" id="showTime2" class="showing-input" value="14:00"></div></div>' +
-    '<div class="showing-slot"><label>Option 3 (optional)</label><div class="showing-slot-row"><input type="date" id="showDate3" class="showing-input" min="' + todayStr() + '"><input type="time" id="showTime3" class="showing-input"></div></div>' +
-    '<textarea id="showMessage" class="prop-notes-ta" placeholder="Any notes for the showing..." rows="2"></textarea>' +
-    '<button class="acct-submit" id="showSubmitBtn" onclick="submitShowingRequest()">Request Showing</button>' +
-  '</div>';
-  wrap.insertAdjacentHTML('afterend', html);
-  document.getElementById('showingRequestForm').scrollIntoView({behavior:'smooth'});
+  // Guests tour without an account: the sheet adds name + phone (#showGuest)
+  // and submitShowingRequest sends them as a lead instead of a showing_requests row.
+  var sheet = document.getElementById('showingSheet');
+  if(!sheet) return;
+  var api = _b3Sheet('showingSheet', '.tour-day[aria-pressed="true"]');
+  if(!api) return;
+  // Close the account sheet if it is up (they share a scrim)
+  var acct = document.getElementById('acctModal');
+  if(acct && acct.getAttribute('data-state') === 'open') closeAcctModal();
+  _tourBind();
+  var key = _currentPropKey;
+  if(_tour.key !== key || _tour.sent) {
+    _tour = { key: key, day: todayStr(), picks: [], sent: false };
+    // Skip today when every time has passed
+    if(_TOUR_TIMES.every(function(t){ return _tourPast(_tour.day, t); })) { var tm = new Date(); tm.setDate(tm.getDate() + 1); _tour.day = _tourYmd(tm); }
+  }
+  var l = window._currentListing || {};
+  var photo = l.photo || (l.photos && l.photos[0]) || '';
+  var home = document.getElementById('showingHome');
+  var homeHtml = (photo ? '<img src="' + _tourEsc(photo) + '" alt="" decoding="async">' : '') +
+    '<div class="tour-home-text"><div class="tour-home-price">' + (l.price ? '$' + Number(l.price).toLocaleString() : '') + '</div>' +
+    '<div class="tour-home-addr">' + _tourEsc(l.address || '') + (window._currentTownName ? ', ' + _tourEsc(window._currentTownName) : '') + '</div></div>';
+  if(home && home._b3Html !== homeHtml) { home.innerHTML = homeHtml; home._b3Html = homeHtml; } // same home: leave it
+  document.getElementById('showingForm').hidden = false;
+  document.getElementById('showingFoot').hidden = false;
+  document.getElementById('showingSent').hidden = true;
+  var btn = document.getElementById('showSubmitBtn');
+  if(btn) { if(btn.textContent !== 'Request tour') btn.textContent = 'Request tour'; btn.disabled = false; btn.classList.remove('is-busy'); }
+  _tourError('');
+  _tourGuestPrep();
+  _tourRenderDays(); _tourRenderTimes(); _tourRenderPicks();
+  api.open();
+}
+// ── Guest tour (no account): name + phone, sent as a lead ──
+// Same phone rule as lead-extract.js normalizePhone: strip punctuation, drop a
+// leading 1, read 7 digits as 828 (Western NC); anything but 10 digits is ''.
+function _tourPhone(raw) {
+  var d = String(raw || '').replace(/\D/g, '');
+  if(d.length === 11 && d[0] === '1') d = d.slice(1);
+  if(d.length === 7) d = '828' + d;
+  if(d.length !== 10) return '';
+  return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
+}
+function _tourGuestPrep() {
+  var box = document.getElementById('showGuest'); if(!box) return;
+  var guest = !_acctLoggedIn;
+  if(box.hidden === guest) box.hidden = !guest;
+  var sheet = document.getElementById('showingSheet');
+  if(sheet && sheet.classList.contains('is-guest') !== guest) sheet.classList.toggle('is-guest', guest); // taller modal (css/account.css)
+  if(!guest) return;
+  // Prefill once from a saved profile; never over what they typed
+  var prof = {}; try { prof = JSON.parse(localStorage.getItem('cc_profile') || '{}') || {}; } catch(e) {}
+  var nm = document.getElementById('showName'), ph = document.getElementById('showPhone');
+  var full = ((prof.firstName || '') + ' ' + (prof.lastName || '')).trim();
+  if(nm && !nm.value && full) nm.value = full;
+  if(ph && !ph.value && prof.phone) ph.value = prof.phone;
+}
+function _tourFieldError(id, msg) {
+  var i = document.getElementById(id), e = document.getElementById(id + 'Err');
+  if(e && e.textContent !== (msg || '')) e.textContent = msg || '';
+  if(i) { if(msg) i.setAttribute('aria-invalid', 'true'); else i.removeAttribute('aria-invalid'); }
+}
+function _tourNameMsg(v) { return v.length >= 2 ? '' : 'Add your name so Cory knows who to expect.'; }
+function _tourPhoneMsg(v) {
+  if(!v) return 'Add a phone number Cory can call or text.';
+  return _tourPhone(v) ? '' : 'That number looks short. Add the area code, like 828 555 1234.';
+}
+// Checks both fields, marks the ones that are off, and returns
+// {first, last, phone} or null. focus: move to the first field that is off.
+function _tourGuestRead(focus) {
+  var nm = document.getElementById('showName'), ph = document.getElementById('showPhone');
+  var name = nm ? nm.value.replace(/\s+/g, ' ').trim() : '';
+  var phoneRaw = ph ? ph.value.trim() : '';
+  var nMsg = _tourNameMsg(name), pMsg = _tourPhoneMsg(phoneRaw);
+  _tourFieldError('showName', nMsg); _tourFieldError('showPhone', pMsg);
+  if(nMsg || pMsg) {
+    var bad = nMsg ? nm : ph;
+    if(focus && bad) { bad.focus({ preventScroll: true }); var row = bad.closest('.field') || bad; if(row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
+    return null;
+  }
+  var cut = name.indexOf(' ');
+  return { first: cut > 0 ? name.slice(0, cut) : name, last: cut > 0 ? name.slice(cut + 1) : '', phone: _tourPhone(phoneRaw) };
+}
+// The sent view, shared by the signed-in and guest paths
+function _tourShowSent(slots) {
+  _tour.sent = true;
+  var sentList = document.getElementById('showingSentList');
+  if(sentList) sentList.innerHTML =
+    '<div class="tour-sent-row"><span>Home</span><span>' + _tourEsc(window._currentListing.address || '') + '</span></div>' +
+    slots.map(function(s, i){ return '<div class="tour-sent-row"><span>' + (i === 0 ? 'Times' : '') + '</span><span>' + _tourDayLabel(s.date) + ' at ' + _tourTimeLabel(s.time) + '</span></div>'; }).join('');
+  var formEl = document.getElementById('showingForm'), footEl = document.getElementById('showingFoot'), sentEl = document.getElementById('showingSent');
+  if(footEl) footEl.hidden = true;
+  if(window.Motion && Motion.swap) Motion.swap(formEl, sentEl); else { formEl.hidden = true; sentEl.hidden = false; }
+  var doneBtn = sentEl && sentEl.querySelector('[data-close]');
+  if(doneBtn) doneBtn.focus({ preventScroll: true });
+}
+// public.leads row + fub-push + GA4, like the sell and consultation forms.
+// leads.source stays 'consultation_form' (the contacts CHECK allows only
+// chatbot / consultation_form / account_signup / manual / referral / other);
+// the CRM push says 'showing_request'. No showing_requests row: it needs a user id.
+var _tourGuestSending = false;
+async function _tourGuestSubmit(slots, who) {
+  if(_tourGuestSending) return;
+  _tourGuestSending = true;
+  var btn = document.getElementById('showSubmitBtn');
+  if(btn) { btn.textContent = 'Sending...'; btn.disabled = true; btn.classList.add('is-busy'); }
+  var l = window._currentListing || {};
+  var city = l.city || window._currentTownName || '';
+  var mls = l.mlsId || l.listingId || '';
+  var message = 'Tour request for ' + (l.address || _currentPropKey || 'a listing') + (city ? ', ' + city : '') + (mls ? ' (MLS# ' + mls + ')' : '') +
+    '\nTimes: ' + slots.map(function(s){ return _tourDayLabel(s.date) + ' at ' + _tourTimeLabel(s.time); }).join('; ') +
+    '\n' + _propShareUrl();
+  try {
+    if(!_sb) throw new Error('Supabase client missing');
+    var ins = await _sb.from('leads').insert({ first_name: who.first, last_name: who.last, email: '', phone: who.phone, message: message, source: 'consultation_form' });
+    if(ins && ins.error) throw ins.error;
+  } catch(e) {
+    _warn('[Supabase] Tour lead insert error:', (e && e.message) || e);
+    _tourGuestSending = false;
+    _tourError('Could not send your request. Please try again.');
+    if(btn) { btn.textContent = 'Request tour'; btn.disabled = false; btn.classList.remove('is-busy'); }
+    return;
+  }
+  _tourGuestSending = false;
+  _pushToFUB({ first_name: who.first, last_name: who.last, email: '', phone: who.phone, source: 'showing_request', message: message });
+  _tourShowSent(slots);
+  // GA4: the same qualify_lead conversion the signed-in tour path fires
+  if(typeof gtag === 'function'){
+    gtag('event', 'qualify_lead', {lead_source: 'showing_request', value: 10, currency: 'USD'});
+  }
 }
 async function submitShowingRequest() {
-  var slots = [];
-  for(var i=1; i<=3; i++) {
-    var d = document.getElementById('showDate'+i); var t = document.getElementById('showTime'+i);
-    if(d && t && d.value && t.value) slots.push({date: d.value, time: t.value});
+  var slots = _tour.picks.slice().sort(function(a, b){ return (a.date + a.time) < (b.date + b.time) ? -1 : 1; });
+  // Guests: name + phone are checked with the picks, so every miss shows at once
+  var guest = !_acctLoggedIn;
+  var who = guest ? _tourGuestRead(slots.length >= 2) : null;
+  if(slots.length < 2) {
+    _tourError(slots.length ? 'Pick one more time so Cory has a second option.' : 'Pick at least 2 times that work for you.');
+    var errEl = guest && document.getElementById('showError'); // below the guest fields: keep it in view
+    if(errEl && errEl.scrollIntoView) errEl.scrollIntoView({ block: 'nearest' });
+    return;
   }
-  if(slots.length < 2) { alert('Please select at least 2 preferred times.'); return; }
+  _tourError('');
+  if(guest) { if(who) _tourGuestSubmit(slots, who); return; }
   var btn = document.getElementById('showSubmitBtn');
-  if(btn) { btn.textContent = 'Sending...'; btn.disabled = true; }
+  if(btn) { btn.textContent = 'Sending...'; btn.disabled = true; btn.classList.add('is-busy'); }
   var prof = {}; try { prof = JSON.parse(localStorage.getItem('cc_profile')||'{}'); } catch(e) {}
   try {
-    await _sb.from('showing_requests').insert({
+    var _ins = await _sb.from('showing_requests').insert({
       user_id: _currentUser.id, property_key: _currentPropKey,
       property_data: { address: window._currentListing.address, city: window._currentTownName, price: window._currentListing.price, photo: window._currentListing.photo||(window._currentListing.photos&&window._currentListing.photos[0])||'' },
       preferred_slots: slots, status: 'pending',
       user_name: (prof.firstName||'')+' '+(prof.lastName||''), user_email: prof.email||'', user_phone: prof.phone||''
     });
+    // A rejected insert must not show the sent view
+    if (_ins && _ins.error) throw _ins.error;
     logActivity('showing_request', _currentPropKey, {slots: slots});
     // Push showing request to Follow Up Boss
     _pushToFUB({
@@ -10066,30 +12232,39 @@ async function submitShowingRequest() {
       message: 'Showing requested for ' + (window._currentListing.address || _currentPropKey) +
         ' — ' + slots.map(function(s){ return s.date + ' ' + s.time; }).join(', ')
     });
-    var form = document.getElementById('showingRequestForm');
-    if(form) form.innerHTML = '<div class="showing-success"><svg viewBox="0 0 24 24" style="width:32px;height:32px;stroke:var(--gold);fill:none;stroke-width:2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg><h4>Request Sent!</h4><p>I\'ll get back to you shortly to confirm a time.</p></div>';
+    // Sent: the form gives way to a short confirmation listing the home and times
+    _tourShowSent(slots);
     // GA4: fire qualify_lead conversion (matches existing key event; showing request is a strong lead signal)
     if(typeof gtag === 'function'){
       gtag('event', 'qualify_lead', {lead_source: 'showing_request', value: 10, currency: 'USD'});
     }
-  } catch(e) { alert('Could not send request. Please try again.'); if(btn) { btn.textContent = 'Request Showing'; btn.disabled = false; } }
+  } catch(e) { _tourError('Could not send your request. Please try again.'); if(btn) { btn.textContent = 'Request tour'; btn.disabled = false; btn.classList.remove('is-busy'); } }
 }
 
 // ═══ ASK CORY PER-PROPERTY QUESTIONS ═══
 async function loadPropertyQuestions(propertyKey) {
   var list = document.getElementById('propQuestionsList');
   if(!list || !_sb || !_currentUser) return;
-  list.innerHTML = '';
+  // "You:" / "Cory:" prefixes stay: the print sheet strips them by text.
+  var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
+  var fresh = list.getAttribute('data-just-asked') === '1';
+  list.removeAttribute('data-just-asked');
+  if(!fresh) list.innerHTML = '';
   try {
     var resp = await _sb.from('property_questions').select('*').eq('user_id', _currentUser.id).eq('property_key', propertyKey).order('created_at', {ascending: true});
-    if(!resp.data || !resp.data.length) return;
-    resp.data.forEach(function(q) {
+    if(propertyKey !== _currentPropKey) return; // a different home opened meanwhile
+    if(!resp.data || !resp.data.length) { list.innerHTML = ''; return; }
+    var before = fresh ? list.querySelectorAll('.prop-qa-item').length : -1;
+    var frag = document.createDocumentFragment();
+    resp.data.forEach(function(q, i) {
       var div = document.createElement('div');
-      div.className = 'prop-qa-item';
-      div.innerHTML = '<div class="prop-qa-q"><strong>You:</strong> ' + q.question_text + '</div>' +
-        (q.response_text ? '<div class="prop-qa-a"><strong>Cory:</strong> ' + q.response_text + '</div>' : '<div class="prop-qa-pending">Awaiting response</div>');
-      list.appendChild(div);
+      div.className = 'prop-qa-item' + (before > -1 && i >= before ? ' is-new' : '');
+      div.innerHTML = '<div class="prop-qa-q"><strong>You:</strong> ' + esc(q.question_text) + '</div>' +
+        (q.response_text ? '<div class="prop-qa-a"><strong>Cory:</strong> ' + esc(q.response_text) + '</div>' : '<div class="prop-qa-pending">Waiting on Cory\'s answer</div>');
+      frag.appendChild(div);
     });
+    list.innerHTML = '';
+    list.appendChild(frag);
   } catch(e) {}
 }
 async function submitPropertyQuestion() {
@@ -10098,6 +12273,13 @@ async function submitPropertyQuestion() {
   if(!_acctLoggedIn) { openAcctModal(); return; }
   var text = ta.value.trim();
   ta.value = '';
+  // Inline error line under the box (replaces the old alert)
+  var wrap = document.getElementById('propAskCory');
+  var err = document.getElementById('propAskError');
+  if(!err && wrap) { err = document.createElement('p'); err.id = 'propAskError'; err.className = 'prop-ask-error'; err.setAttribute('role', 'alert'); err.hidden = true; wrap.appendChild(err); }
+  if(err) { err.hidden = true; err.textContent = ''; }
+  var sendBtn = wrap ? wrap.querySelector('.prop-ask-send') : null;
+  if(sendBtn) { sendBtn.disabled = true; sendBtn.classList.add('is-busy'); }
   var prof = {}; try { prof = JSON.parse(localStorage.getItem('cc_profile')||'{}'); } catch(e) {}
   try {
     await _sb.from('property_questions').insert({
@@ -10107,8 +12289,14 @@ async function submitPropertyQuestion() {
       user_name: (prof.firstName||'')+' '+(prof.lastName||''), user_email: prof.email||''
     });
     logActivity('question', _currentPropKey, {question: text});
+    var qList = document.getElementById('propQuestionsList');
+    if(qList) qList.setAttribute('data-just-asked', '1');
     loadPropertyQuestions(_currentPropKey);
-  } catch(e) { alert('Could not send question. Please try again.'); }
+  } catch(e) {
+    ta.value = text; // keep what they typed
+    if(err) { err.textContent = 'Could not send your question. Please try again.'; err.hidden = false; }
+  }
+  if(sendBtn) { sendBtn.disabled = false; sendBtn.classList.remove('is-busy'); }
 }
 
 // ═══ NEIGHBORHOOD DATA (static) ═══
@@ -10126,19 +12314,31 @@ function renderNeighborhoodDive(townSlug) {
   var container = document.getElementById('neighborhoodDive');
   if(!container) return;
   var data = NEIGHBORHOOD_DATA[townSlug];
-  if(!data) { container.innerHTML = ''; return; }
+  if(!data) { container.innerHTML = '<p class="lv-note">Area details for this town are not on file yet. Ask Cory.</p>'; return; }
+  // Fair Housing: no school ratings on the page. The district name and a link
+  // to GreatSchools let buyers read the ratings at the source.
+  var l = window._currentListing;
+  var place = l && l.address ? l.address + ' ' + (l.city || '') + ' NC' : townSlug.replace(/-/g, ' ') + ' NC';
+  var townQ = townSlug.replace(/-/g, ' ').replace(/\b\w/g, function(c){ return c.toUpperCase(); }) + ', NC';
+  var card = function(label, value, sub){
+    return '<div class="nd-card"><p class="nd-card-label">' + label + '</p><p class="nd-card-value">' + value + (sub ? '<span class="nd-card-sub">' + sub + '</span>' : '') + '</p></div>';
+  };
+  var a = data.amenities;
   container.innerHTML =
     '<div class="nd-grid">' +
-      '<div class="nd-card"><div class="nd-card-icon"><svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg></div><div class="nd-card-label">Schools</div><div class="nd-card-value">' + data.schools.range + '/10</div><div class="nd-card-detail"><a href="' + data.schools.url + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">' + data.schools.district + '</a></div></div>' +
-      '<div class="nd-card"><div class="nd-card-icon"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg></div><div class="nd-card-label">Walkability</div><div class="nd-card-value">' + data.walkability.score + '</div><div class="nd-card-detail">' + data.walkability.label + '</div></div>' +
-      '<div class="nd-card"><div class="nd-card-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div><div class="nd-card-label">Commute</div><div class="nd-card-value">' + data.commute.avg + ' min</div><div class="nd-card-detail">To ' + data.commute.to + '</div></div>' +
+      card('School district', _hEsc(data.schools.district), '<a href="' + _hEsc(data.schools.url) + '" target="_blank" rel="noopener">See ratings on GreatSchools</a>') +
+      card('Walk Score', _hEsc(data.walkability.score), _hEsc(data.walkability.label)) +
+      card('Drive to ' + _hEsc(data.commute.to), _hEsc(data.commute.avg) + ' min', 'Typical, from town') +
     '</div>' +
-    '<div class="nd-amenities"><span class="nd-am-tag">' + data.amenities.restaurants + ' Restaurants</span><span class="nd-am-tag">' + data.amenities.breweries + ' Breweries</span><span class="nd-am-tag">' + data.amenities.parks + ' Parks</span><span class="nd-am-tag">' + data.amenities.trailheads + ' Trailheads</span></div>' +
+    '<div class="nd-amenities">' +
+      '<span class="nd-tag">' + a.restaurants + ' restaurants</span><span class="nd-tag">' + a.breweries + (a.breweries === 1 ? ' brewery' : ' breweries') + '</span>' +
+      '<span class="nd-tag">' + a.parks + (a.parks === 1 ? ' park' : ' parks') + '</span><span class="nd-tag">' + a.trailheads + ' trailheads</span>' +
+    '</div>' +
     '<div class="nd-links">' +
-      '<a href="https://www.walkscore.com/score/' + encodeURIComponent((window._currentListing ? (window._currentListing.address + ' ' + (window._currentListing.city||'') + ' NC') : townSlug.replace(/-/g,' ') + ' NC').replace(/\s+/g,'-').toLowerCase()) + '" target="_blank" rel="noopener" class="nd-link-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> Walk Score Details</a>' +
-      '<a href="https://www.greatschools.org/search/search.page?q=' + encodeURIComponent(townSlug.replace(/-/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase()}) + ', NC') + '" target="_blank" rel="noopener" class="nd-link-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg> School Ratings</a>' +
+      '<a class="btn btn-secondary btn-sm" href="https://www.walkscore.com/score/' + encodeURIComponent(place.replace(/\s+/g, '-').toLowerCase()) + '" target="_blank" rel="noopener">Walk Score for this address</a>' +
+      '<a class="btn btn-secondary btn-sm" href="https://www.greatschools.org/search/search.page?q=' + encodeURIComponent(townQ) + '" target="_blank" rel="noopener">Schools near ' + _hEsc(townQ) + '</a>' +
     '</div>' +
-    '<div class="nd-source" style="margin-top:0.75rem;font-size:0.7rem;opacity:0.45;text-align:center">School ratings provided by <a href="https://www.greatschools.org" target="_blank" rel="noopener" style="color:inherit">GreatSchools.org</a>. Walkability estimates via <a href="https://www.walkscore.com" target="_blank" rel="noopener" style="color:inherit">Walk Score</a>. Amenity counts are approximate.</div>';
+    '<p class="nd-source">School information from <a href="https://www.greatschools.org" target="_blank" rel="noopener">GreatSchools.org</a>. Walkability from <a href="https://www.walkscore.com" target="_blank" rel="noopener">Walk Score</a>. Amenity counts are approximate and cover the town, not this address.</p>';
 }
 
 // ═══ COMMUTE / DISTANCE CALCULATOR (static) ═══
@@ -10158,17 +12358,18 @@ function renderDistances(townSlug) {
   var container = document.getElementById('propDistances');
   if(!container) return;
   var pois = TOWN_POIS[townSlug];
-  if(!pois) { container.innerHTML = ''; return; }
+  if(!pois) { container.innerHTML = '<p class="lv-note">Drive times for this town are not on file yet.</p>'; return; }
+  // Drive times are from the town center, so the heading says so.
   var html = '';
   Object.keys(POI_LABELS).forEach(function(cat) {
     if(!pois[cat] || !pois[cat].length) return;
-    html += '<div class="prop-distance-card"><div class="prop-distance-category">' + (POI_ICONS[cat]||'') + ' ' + POI_LABELS[cat] + '</div>';
+    html += '<div class="prop-distance-card"><p class="prop-distance-category">' + _hEsc(POI_LABELS[cat].replace(' & ', ' and ')) + '</p>';
     pois[cat].forEach(function(p) {
-      html += '<div class="prop-distance-item"><span>' + p.n + '</span><span class="prop-distance-time">' + p.d + '</span></div>';
+      html += '<div class="prop-distance-item"><span>' + _hEsc(p.n) + '</span><span class="prop-distance-time">' + _hEsc(p.d) + '</span></div>';
     });
     html += '</div>';
   });
-  container.innerHTML = html;
+  container.innerHTML = html + '<p class="lv-note">Typical drive times from the center of town.</p>';
 }
 
 // ═══ COST OF LIVING ESTIMATOR ═══
@@ -10192,36 +12393,48 @@ var COST_OF_LIVING = {
   'Tampa, FL': {housing:100,groceries:103,utilities:101,transport:105,healthcare:100},
   'Denver, CO': {housing:125,groceries:103,utilities:95,transport:105,healthcare:103}
 };
+// Tool sheets (#colOverlay, #affordOverlay, #qaOverlay) are Motion.sheets that
+// share #acctScrim with the account and tour sheets; opening one closes the
+// others. No page scroll lock (see _b3Sheet).
+function _toolSheetOpen(id) {
+  ['acctModal','showingSheet','colOverlay','affordOverlay','qaOverlay'].forEach(function(other){
+    if(other === id) return;
+    var el = document.getElementById(other);
+    if(el && el.getAttribute('data-state') === 'open') { var o = _b3Sheet(other); if(o) o.close(); }
+  });
+  var api = _b3Sheet(id);
+  if(api) api.open();
+  return api;
+}
+function _toolSheetClose(id) { var api = _b3Sheet(id); if(api) api.close(); }
+function _toolSwapIn(el) { if(!el) return; if(window.Motion && Motion.swap) Motion.swap(null, el); }
 function openCol() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
   var overlay = document.getElementById('colOverlay');
   if(!overlay) return;
-  overlay.style.display = 'flex';
-  _lockScroll();
-  renderColUI();
+  _toolSheetOpen('colOverlay');
+  // First open: the form is built once the slide has started. Reopens keep their picks.
+  if(!document.getElementById('colFrom')) requestAnimationFrame(function(){ requestAnimationFrame(function(){ if(!document.getElementById('colFrom')) renderColUI(); }); });
 }
-function closeCol() {
-  var o = document.getElementById('colOverlay'); if(o) o.style.display = 'none';
-  _unlockScroll();
-}
+function closeCol() { _toolSheetClose('colOverlay'); }
 function renderColUI() {
   var body = document.getElementById('colBody');
   if(!body) return;
   var cities = Object.keys(COST_OF_LIVING);
   var wncCities = cities.filter(function(c){ return !c.match(/,/) && c !== 'National Average'; });
   var otherCities = cities.filter(function(c){ return c.match(/,/) || c === 'National Average'; });
-  var html = '<div class="col-container"><div class="col-selects"><div class="col-select-wrap"><label>Compare from</label><select id="colFrom" onchange="updateColComparison()"><option value="">Select a city...</option>';
+  var html = '<p class="tool-lede">See how everyday costs compare. 100 is the national average.</p>' +
+    '<div class="col-selects"><label class="field"><span class="field-label">Moving from</span><select class="select" id="colFrom" onchange="updateColComparison()"><option value="">Pick a city</option>';
   otherCities.forEach(function(c){ html += '<option value="' + c + '">' + c + '</option>'; });
-  html += '</select></div><div class="col-vs">vs</div><div class="col-select-wrap"><label>Moving to</label><select id="colTo" onchange="updateColComparison()"><option value="">Select a WNC town...</option>';
+  html += '</select></label><label class="field"><span class="field-label">Moving to</span><select class="select" id="colTo" onchange="updateColComparison()"><option value="">Pick a mountain town</option>';
   wncCities.forEach(function(c){ html += '<option value="' + c + '">' + c + '</option>'; });
-  html += '</select></div></div><div id="colResults"></div></div>';
+  html += '</select></label></div><div id="colResults" aria-live="polite"><p class="acct-empty">Pick both places to compare.</p></div>';
   body.innerHTML = html;
 }
 function updateColComparison() {
   var from = document.getElementById('colFrom').value;
   var to = document.getElementById('colTo').value;
   var results = document.getElementById('colResults');
-  if(!from || !to || !results) { if(results) results.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Select both cities to compare</p>'; return; }
+  if(!from || !to || !results) { if(results) results.innerHTML = '<p class="acct-empty">Pick both places to compare.</p>'; return; }
   var fd = COST_OF_LIVING[from]; var td = COST_OF_LIVING[to];
   if(!fd || !td) return;
   var categories = ['housing','groceries','utilities','transport','healthcare'];
@@ -10231,43 +12444,58 @@ function updateColComparison() {
   overall_from = Math.round(overall_from / categories.length);
   overall_to = Math.round(overall_to / categories.length);
   var diff = overall_to - overall_from;
-  var diffLabel = diff < 0 ? '<span style="color:var(--green)">' + Math.abs(diff) + '% lower</span>' : diff > 0 ? '<span style="color:#c07070">' + diff + '% higher</span>' : '<span>Same</span>';
-  var html = '<div class="col-summary"><div class="col-summary-title">Overall Cost of Living</div><div class="col-summary-diff">' + to + ' is ' + diffLabel + ' than ' + from + '</div></div><div class="col-bars">';
+  var diffLabel = diff < 0 ? '<span class="col-lower">' + Math.abs(diff) + '% lower</span>' : diff > 0 ? '<span class="col-higher">' + diff + '% higher</span>' : '<span>about the same</span>';
+  var html = '<div class="col-summary"><div class="col-summary-title">Overall cost of living</div><div class="col-summary-diff">' + to + ' is ' + diffLabel + ' than ' + from + '</div></div><div class="col-bars">';
   categories.forEach(function(cat) {
     var fv = fd[cat]; var tv = td[cat];
     var max = Math.max(fv, tv, 100);
     var cdiff = tv - fv;
-    var clr = cdiff < 0 ? 'var(--green)' : cdiff > 0 ? '#c07070' : 'var(--text-muted)';
-    html += '<div class="col-bar-row"><div class="col-bar-label">' + labels[cat] + '</div><div class="col-bar-tracks"><div class="col-bar-track"><div class="col-bar-fill from" style="width:' + (fv/max*100) + '%"></div><span class="col-bar-val">' + fv + '</span></div><div class="col-bar-track"><div class="col-bar-fill to" style="width:' + (tv/max*100) + '%"></div><span class="col-bar-val">' + tv + '</span></div></div><div class="col-bar-diff" style="color:' + clr + '">' + (cdiff > 0 ? '+' : '') + cdiff + '</div></div>';
+    var cls = cdiff < 0 ? ' col-lower' : cdiff > 0 ? ' col-higher' : '';
+    html += '<div class="col-bar-row"><div class="col-bar-label">' + labels[cat] + '</div><div class="col-bar-tracks"><div class="col-bar-track"><div class="col-bar-fill from" style="width:' + (fv/max*100) + '%"></div><span class="col-bar-val">' + fv + '</span></div><div class="col-bar-track"><div class="col-bar-fill to" style="width:' + (tv/max*100) + '%"></div><span class="col-bar-val">' + tv + '</span></div></div><div class="col-bar-diff' + cls + '">' + (cdiff > 0 ? '+' : '') + cdiff + '</div></div>';
   });
-  html += '</div><div class="col-legend"><span class="col-legend-dot from"></span> ' + from + ' <span class="col-legend-dot to"></span> ' + to + ' <span style="color:var(--text-muted);font-size:0.7rem">(100 = national average)</span></div>';
+  html += '</div><div class="col-legend"><span class="col-legend-item"><span class="col-legend-dot from"></span>' + from + '</span><span class="col-legend-item"><span class="col-legend-dot to"></span>' + to + '</span><span class="col-legend-note">100 = national average</span></div>';
   results.innerHTML = html;
+  _toolSwapIn(results);
 }
 
 // ═══ WHAT CAN I AFFORD? CALCULATOR ═══
 function openAfford() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
   var overlay = document.getElementById('affordOverlay');
   if(!overlay) return;
-  overlay.style.display = 'flex';
-  _lockScroll();
-  renderAffordUI();
+  _toolSheetOpen('affordOverlay');
+  // First open: the form is built once the slide has started (the sheet is
+  // still near the bottom edge then). Reopens keep their numbers.
+  if(!document.getElementById('affIncome')) requestAnimationFrame(function(){ requestAnimationFrame(function(){ if(!document.getElementById('affIncome')) renderAffordUI(); }); });
 }
-function closeAfford() { var o = document.getElementById('affordOverlay'); if(o) o.style.display = 'none'; _unlockScroll(); }
+function closeAfford() { _toolSheetClose('affordOverlay'); }
 function renderAffordUI() {
   var inputs = document.getElementById('affordInputs');
   var results = document.getElementById('affordResults');
   if(!inputs) return;
+  var f = function(id, label, val, extra, hint){
+    return '<label class="field"><span class="field-label">' + label + '</span><input class="input" type="number" inputmode="decimal" enterkeyhint="go" id="' + id + '" value="' + val + '" placeholder="' + val + '"' + (extra || '') + '>' + (hint ? '<span class="field-hint">' + hint + '</span>' : '') + '</label>';
+  };
   inputs.innerHTML =
-    '<div class="afford-section-title">Your Financial Picture</div>' +
-    '<div class="afford-field"><label>Annual Household Income</label><input type="number" id="affIncome" class="form-input" placeholder="85000" value="85000"></div>' +
-    '<div class="afford-field"><label>Monthly Debts (car, student loans, etc.)</label><input type="number" id="affDebts" class="form-input" placeholder="500" value="500"></div>' +
-    '<div class="afford-row"><div class="afford-field"><label>Down Payment %</label><input type="number" id="affDown" class="form-input" placeholder="20" value="20" min="3" max="100"></div><div class="afford-field"><label>Interest Rate %</label><input type="number" id="affRate" class="form-input" placeholder="6.75" value="6.75" step="0.25"></div></div>' +
-    '<div class="afford-row"><div class="afford-field"><label>Property Tax Rate %</label><input type="number" id="affTax" class="form-input" placeholder="0.5" value="0.5" step="0.1"></div><div class="afford-field"><label>Monthly Insurance</label><input type="number" id="affInsurance" class="form-input" placeholder="150" value="150"></div></div>' +
-    '<button class="acct-submit" onclick="calcAffordability()">Calculate</button>';
-  if(results) results.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Enter your details and click Calculate</p>';
+    '<p class="tool-lede">A quick estimate from the 28/36 rule lenders use. Change any number.</p>' +
+    '<div class="afford-form">' +
+      f('affIncome', 'Yearly household income ($)', 85000, ' min="0" step="1000"') +
+      f('affDebts', 'Monthly debt payments ($)', 500, ' min="0" step="50"', 'Car, student loans, credit cards') +
+      '<div class="afford-row">' + f('affDown', 'Down payment (%)', 20, ' min="3" max="100"') + f('affRate', 'Interest rate (%)', 6.75, ' step="0.25"', 'Sample rate') + '</div>' +
+      '<div class="afford-row">' + f('affTax', 'Property tax rate (%)', 0.5, ' step="0.1"') + f('affInsurance', 'Home insurance per month ($)', 150, ' min="0"') + '</div>' +
+      '<button type="button" class="btn btn-primary btn-lg btn-block" onclick="calcAffordability()">Calculate</button>' +
+    '</div>';
+  // Return in any field calculates
+  inputs.querySelectorAll('input').forEach(function(inp){ inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); calcAffordability(); } }); });
+  if(results) results.innerHTML = '<p class="acct-empty">Enter your numbers, then Calculate.</p>';
 }
+// The tap frame only shows the press; the numbers are worked out and drawn on
+// the next frame (and the sheet scrolls to them there, after that layout).
+var _affRaf = 0;
 function calcAffordability() {
+  if(_affRaf) return;
+  _affRaf = requestAnimationFrame(function(){ _affRaf = 0; _calcAffordNow(); });
+}
+function _calcAffordNow() {
   var income = parseFloat(document.getElementById('affIncome').value)||0;
   var debts = parseFloat(document.getElementById('affDebts').value)||0;
   var downPct = parseFloat(document.getElementById('affDown').value)||20;
@@ -10278,7 +12506,7 @@ function calcAffordability() {
   var maxHousing = monthlyIncome * 0.28;
   var maxTotal = monthlyIncome * 0.36;
   var maxAfterDebt = Math.min(maxHousing, maxTotal - debts);
-  if(maxAfterDebt <= 0) { document.getElementById('affordResults').innerHTML = '<div class="afford-result-card"><h3>Debt-to-Income Ratio Too High</h3><p>Your monthly debts exceed what lenders typically allow. Consider reducing debts before applying for a mortgage.</p></div>'; return; }
+  if(maxAfterDebt <= 0) { var rEl = document.getElementById('affordResults'); rEl.innerHTML = '<div class="afford-result-card"><h3 class="afford-max-label">Your debts are above the usual limit</h3><p class="afford-note">Monthly debt payments are higher than lenders usually allow for this income. Paying some down first could help. Your lender sets the real numbers.</p></div>'; _toolSwapIn(rEl); return; }
   var maxPrice = 0, bestMonthly = 0, bestPI = 0, bestTax = 0;
   var monthlyRate = (rate/100)/12; var n = 360;
   for(var price = 50000; price <= 3000000; price += 5000) {
@@ -10292,81 +12520,84 @@ function calcAffordability() {
   var downAmt = Math.round(maxPrice * downPct/100);
   var loanAmt = maxPrice - downAmt;
   var results = document.getElementById('affordResults');
+  // Settled numbers, no count-up; the card fades in (Motion.swap)
   results.innerHTML =
     '<div class="afford-result-card">' +
-      '<div class="afford-max-label">You Can Afford Up To</div>' +
+      '<div class="afford-max-label">You could afford up to</div>' +
       '<div class="afford-max-price">$' + maxPrice.toLocaleString() + '</div>' +
       '<div class="afford-breakdown">' +
-        '<div class="afford-bk-row"><span>Down Payment (' + downPct + '%)</span><span>$' + downAmt.toLocaleString() + '</span></div>' +
-        '<div class="afford-bk-row"><span>Loan Amount</span><span>$' + loanAmt.toLocaleString() + '</span></div>' +
-        '<div class="afford-bk-row"><span>Interest Rate</span><span>' + rate + '%</span></div>' +
-        '<div class="afford-bk-divider"></div>' +
-        '<div class="afford-bk-row"><span>Principal & Interest</span><span>$' + Math.round(bestPI).toLocaleString() + '/mo</span></div>' +
-        '<div class="afford-bk-row"><span>Property Taxes</span><span>$' + Math.round(bestTax).toLocaleString() + '/mo</span></div>' +
+        '<div class="afford-bk-row"><span>Down payment (' + downPct + '%)</span><span>$' + downAmt.toLocaleString() + '</span></div>' +
+        '<div class="afford-bk-row"><span>Loan amount</span><span>$' + loanAmt.toLocaleString() + '</span></div>' +
+        '<div class="afford-bk-row"><span>Interest rate (sample rate)</span><span>' + rate + '%</span></div>' +
+        '<div class="afford-bk-row"><span>Principal and interest</span><span>$' + Math.round(bestPI).toLocaleString() + '/mo</span></div>' +
+        '<div class="afford-bk-row"><span>Property taxes</span><span>$' + Math.round(bestTax).toLocaleString() + '/mo</span></div>' +
         '<div class="afford-bk-row"><span>Insurance</span><span>$' + insurance.toLocaleString() + '/mo</span></div>' +
-        '<div class="afford-bk-divider"></div>' +
-        '<div class="afford-bk-row total"><span>Est. Monthly Payment</span><span>$' + Math.round(bestMonthly).toLocaleString() + '</span></div>' +
+        '<div class="afford-bk-row total"><span>Estimated monthly payment</span><span>$' + Math.round(bestMonthly).toLocaleString() + '/mo</span></div>' +
       '</div>' +
-      '<div class="afford-note">Based on the 28/36 qualifying rule. Contact a lender for an official pre-approval.</div>' +
+      '<div class="afford-note">Sample rate. Based on the 28/36 qualifying rule. Your lender sets the real numbers, so talk with one for an official pre-approval.</div>' +
     '</div>';
+  _toolSwapIn(results);
+  // Bring the result into view inside the sheet (the inputs sit above it)
+  try { results.scrollIntoView({ block: 'nearest', behavior: (window.Motion && Motion.reduced && Motion.reduced()) ? 'auto' : 'smooth' }); } catch(e) {}
 }
 
 // ═══ Q&A LIBRARY ═══
 function openQA() {
-  if(!_acctLoggedIn) { openAcctModal(); return; }
   var overlay = document.getElementById('qaOverlay');
   if(!overlay) return;
-  overlay.style.display = 'flex';
-  _lockScroll();
-  loadQALibrary();
+  _toolSheetOpen('qaOverlay');
+  // Load after the open has started; a skeleton holds the place
+  var body = document.getElementById('qaBody');
+  if(body && !body.hasAttribute('data-filled')) requestAnimationFrame(function(){ requestAnimationFrame(loadQALibrary); });
 }
-function closeQA() { var o = document.getElementById('qaOverlay'); if(o) o.style.display = 'none'; _unlockScroll(); }
+function closeQA() { _toolSheetClose('qaOverlay'); }
 async function loadQALibrary() {
   var body = document.getElementById('qaBody');
   if(!body) return;
-  body.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Loading...</p>';
-  if(!_sb) { body.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Service unavailable</p>'; return; }
+  _acctLoading(body);
+  if(!_sb) { body.innerHTML = '<p class="acct-empty">Service unavailable</p>'; _toolSwapIn(body); return; }
   try {
     var resp = await _sb.from('qa_library').select('*').eq('is_published', true).order('category').order('sort_order');
-    if(!resp.data || !resp.data.length) { body.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Q&A content coming soon!</p>'; return; }
+    if(!resp.data || !resp.data.length) { body.innerHTML = '<p class="acct-empty">Answers are on the way. Ask Cory anything in the meantime.</p>'; _acctFilled(body); return; }
     var cats = {}; resp.data.forEach(function(q) { if(!cats[q.category]) cats[q.category] = []; cats[q.category].push(q); });
-    var catLabels = {'moving-logistics':'Moving Logistics','weather':'Weather & Seasons','outdoors':'Outdoors & Recreation','schools':'Schools & Education','healthcare':'Healthcare','lifestyle':'Lifestyle & Community','real-estate':'Real Estate Market'};
-    var html = '<div class="qa-container">';
+    var catLabels = {'moving-logistics':'Moving logistics','weather':'Weather and seasons','outdoors':'Outdoors and recreation','schools':'Schools and education','healthcare':'Healthcare','lifestyle':'Lifestyle and community','real-estate':'Real estate market'};
+    var html = '';
     Object.keys(cats).forEach(function(cat) {
-      html += '<div class="qa-category"><div class="qa-cat-title">' + (catLabels[cat]||cat) + '</div>';
+      html += '<section class="qa-cat"><h3 class="qa-cat-title">' + (catLabels[cat]||cat) + '</h3>';
       cats[cat].forEach(function(q) {
-        html += '<div class="qa-item"><button class="qa-question" onclick="this.parentElement.classList.toggle(\'open\')"><span>' + q.question + '</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><div class="qa-answer">' + q.answer + '</div></div>';
+        // Answers come from Cory's qa_library rows (may hold simple HTML), as before
+        html += '<details class="accordion qa-item"><summary><span>' + q.question + '</span><svg class="accordion-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body qa-answer">' + q.answer + '</div></details>';
       });
-      html += '</div>';
+      html += '</section>';
     });
-    html += '</div>';
     body.innerHTML = html;
-  } catch(e) { body.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:2rem">Could not load Q&A</p>'; }
+    _acctFilled(body);
+  } catch(e) { body.innerHTML = '<p class="acct-empty">Could not load answers. Try again in a moment.</p>'; _toolSwapIn(body); }
 }
 
 // ═══ PROPERTY JOURNEY TIMELINE ═══
 async function loadTimelineUI() {
   var container = document.getElementById('acctTimeline');
   if(!container || !_sb || !_currentUser) return;
-  container.innerHTML = '<p style="color:var(--text-muted);font-size:0.8rem">Loading...</p>';
+  _acctLoading(container);
+  var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
   try {
     var resp = await _sb.from('user_activity').select('*').eq('user_id', _currentUser.id).order('created_at', {ascending:false}).limit(50);
-    if(!resp.data || !resp.data.length) { container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">No activity yet</p>'; return; }
-    container.innerHTML = '';
+    if(!resp.data || !resp.data.length) { container.innerHTML = '<p class="acct-empty">No activity yet</p>'; _acctFilled(container); return; }
     var timeline = document.createElement('div');
     timeline.className = 'timeline';
-    var actIcons = {view:'👁',favorite:'❤️',unfavorite:'💔',save_search:'🔍',showing_request:'📅',question:'💬',note:'📝'};
-    var actLabels = {view:'Viewed',favorite:'Saved',unfavorite:'Removed',save_search:'Saved search',showing_request:'Requested showing',question:'Asked question',note:'Added note'};
+    var actLabels = {view:'Viewed',favorite:'Saved',unfavorite:'Removed',save_search:'Saved search',showing_request:'Requested a tour',question:'Asked a question',note:'Added a note'};
     resp.data.forEach(function(a) {
       var item = document.createElement('div');
       item.className = 'timeline-item';
-      var meta = a.metadata || {};
       var propInfo = a.property_key ? a.property_key.split('|')[0] : '';
-      item.innerHTML = '<div class="timeline-dot"></div><div class="timeline-date">' + timeAgo(a.created_at) + '</div><div class="timeline-text">' + (actIcons[a.activity_type]||'🔔') + ' ' + (actLabels[a.activity_type]||a.activity_type) + (propInfo ? ' — ' + propInfo : '') + '</div>';
+      item.innerHTML = '<div class="timeline-text">' + esc(actLabels[a.activity_type]||a.activity_type) + (propInfo ? ': ' + esc(propInfo) : '') + '</div><div class="timeline-date">' + timeAgo(a.created_at) + '</div>';
       timeline.appendChild(item);
     });
+    container.innerHTML = '';
     container.appendChild(timeline);
-  } catch(e) { container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem">Could not load timeline</p>'; }
+    _acctFilled(container);
+  } catch(e) { container.innerHTML = '<p class="acct-empty">Could not load your activity</p>'; _acctFilled(container); }
 }
 
 // ═══ ADMIN DASHBOARD — Redirects to /admin.html ═══
@@ -10376,31 +12607,1008 @@ function openAdmin() {
 }
 function closeAdmin() { /* no-op, overlay removed */ }
 
-// ═══ ADMIN PRINT: Agent Copy vs Client Copy ═══
-function printAgentCopy() {
-  var pp = document.getElementById('printPage');
-  if(!pp) return;
-  // Add agent-only section
-  var agentSection = document.getElementById('printAgentSection');
-  if(!agentSection) {
-    var div = document.createElement('div');
-    div.id = 'printAgentSection';
-    div.className = 'print-agent-section';
-    div.innerHTML = '<div class="print-agent-header">CONFIDENTIAL — Agent Use Only</div>' +
-      '<div class="print-agent-grid">' +
-        '<div class="print-agent-field"><label>Agent Remarks</label><div class="print-agent-value" id="printAgentRemarks">— Available with BBO feed —</div></div>' +
-        '<div class="print-agent-field"><label>Showing Instructions</label><div class="print-agent-value" id="printShowingInstr">— Available with BBO feed —</div></div>' +
-        '<div class="print-agent-field"><label>Buyer Agent Commission</label><div class="print-agent-value" id="printCommission">— Available with BBO feed —</div></div>' +
-        '<div class="print-agent-field"><label>Lockbox / Access</label><div class="print-agent-value" id="printLockbox">— Available with BBO feed —</div></div>' +
-      '</div>';
-    var footer = pp.querySelector('.print-page-footer');
-    if(footer) pp.insertBefore(div, footer);
-    else pp.appendChild(div);
+// ═══ PRINTED SHEETS: property sheet (client + agent copy) and comparison ═══
+// Markup: overlays.js (#printPage, #comparePrintPage). Layout: css/print.css.
+// Sheets read the listing object, hoaFacts(listing) and the MLS facts the
+// listing view loads (_mlsFacts / _mlsFeatures, from l.mlsMore), never the
+// listing view's text, except two documented hooks owned by other areas: Ask
+// Cory answers (#propQuestionsList .prop-qa-item .prop-qa-q/.prop-qa-a) and
+// the notes textarea (#propNotesTA, else localStorage 'cc-note-<key>'). Cory's
+// take stays on the listing page only.
+// Flow: fill synchronously -> if photos, fonts, agent fields or the listing's
+// MLS facts are not ready, wait (button shows the kit busy state after 150ms,
+// 2.5s cap; the MLS facts are left out if they never come) -> property
+// sheet only: _pFit() trims it to one page -> add html.cc-print-prop |
+// cc-print-compare -> window.print() -> afterprint clears and restores.
+// Printing from the browser menu goes through the beforeprint listener below.
+var _printKind = '';        // 'prop' | 'compare' while a sheet is printing
+var _pPrintN = 0;           // sheets sent to window.print(), so a late refill can tell
+var _agentPrintCache = {};  // listingKey -> Promise while loading, then {data}
+// [key, printed label, raw_data field (or fields, selected as key0, key1...),
+// admin panel label, wide, printed only when the MLS has a value]
+var _AGENT_FIELDS = [
+  ['showing', 'Showing instructions', 'ShowingInstructions', 'showing instructions', true],
+  ['lockbox', 'Lockbox', 'LockBoxType', 'lockbox', false],
+  ['lockboxLoc', 'Lockbox location', 'LockBoxLocation', 'lockbox location', false],
+  ['buyerComp', 'Buyer agent compensation', 'BuyerAgencyCompensation', 'buyer agency compensation', false],
+  ['remarks', 'Agent remarks', 'PrivateRemarks', 'agent remarks', true],
+  ['directions', 'Directions', 'Directions', 'directions', true],
+  // Public record references (_pAgentVal joins the multi-field ones):
+  // Canopy's deed reference as given, else CSAR's book and page; Canopy's
+  // plat book and slide, else CSAR's plat; CSAR's recorded restrictions.
+  ['parcel', 'Parcel number', 'ParcelNumber', 'parcel id', false, true],
+  ['deed', 'Deed', ['CAR_DeedReference', 'TaxBookNumber', 'NAV27_Deed_Pg'], '', false, true],
+  ['plat', 'Plat', ['CAR_PlatBookSlide', 'NAV27_Plat'], '', false, true],
+  ['restrAt', 'Restrictions recorded at', 'NAV27_Restriction_Desc', '', false, true]
+];
+// One agent field's printed value from the admin select (d), '' when none.
+function _pAgentVal(f, d) {
+  if(!d) return '';
+  if(!Array.isArray(f[2])) return _pFieldText(d[f[0]]);
+  var v = f[2].map(function(x, i) { return _pFieldText(d[f[0] + i]); });
+  if(f[0] === 'deed') {
+    if(v[0]) return v[0];
+    // CSAR: "Book 1234, page 56"; a page that is already "1234/56" alone.
+    if(v[2] && v[2].indexOf('/') !== -1) return v[2];
+    return [v[1] ? 'Book ' + v[1] : '', v[2] ? (v[1] ? 'page ' : 'Page ') + v[2] : ''].filter(Boolean).join(', ');
   }
-  agentSection = document.getElementById('printAgentSection');
-  if(agentSection) agentSection.style.display = '';
-  propShare('print');
+  return v.filter(Boolean)[0] || '';
 }
+
+function _pEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+  });
+}
+// No em or en dashes in short MLS values (the Details and Features rows, via
+// _mlsVals; screen and paper). The MLS remarks and agent fields are printed
+// exactly as supplied.
+function _pNoDash(s) { return String(s).replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/,\s*,/g, ','); }
+function _pMoney(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
+function _pNum(n) { return String(+Number(n).toFixed(2)); }
+function _pPl(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+function _pToday() { return new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'}); }
+function _pDate(iso) {
+  var d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  return isNaN(d) ? '' : d.toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
+}
+function _pDataAsOf() {
+  var ts = document.getElementById('idxGridTimestamp');
+  var t = ts ? ts.textContent.trim() : '';
+  if(t && t !== 'the last data refresh') return t;
+  return _pToday() + ' at ' + new Date().toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+}
+function _pAcres(l) { var a = parseFloat(l.lot); return a > 0 ? a : 0; }
+function _pDom(l) { return l.daysOnMarket || l.days || 0; }
+function _pSqft(l) {
+  if(l.sqft > 0) return {v: Number(l.sqft).toLocaleString('en-US'), range: false};
+  if(!l.sqftRange) return null;
+  var p = String(l.sqftRange).replace(/,/g, '').split(/\s*[-\u2013\u2014]\s*/);
+  if(p.length === 2 && !isNaN(parseInt(p[0], 10)) && !isNaN(parseInt(p[1], 10))) {
+    return {v: parseInt(p[0], 10).toLocaleString('en-US') + ' to ' + parseInt(p[1], 10).toLocaleString('en-US'), range: true};
+  }
+  return {v: String(l.sqftRange), range: true};
+}
+// Real listing photos only (the stock Unsplash fallbacks are not this property).
+function _pPhotos(l) {
+  var cur = (l === window._currentListing && window._propImgs && window._propImgs.length) ? window._propImgs : null;
+  var arr = cur || ((l.photos && l.photos.length) ? l.photos : (l.photo ? [l.photo] : []));
+  return arr.map(function(p) { return typeof p === 'string' ? p : (p && (p.src || p.url)) || ''; })
+    .filter(function(s) { return s && s.indexOf('unsplash.com') === -1; });
+}
+// Same source rules as the listing view (#propIdxSource): CSAR via Navica,
+// Canopy via MLS GRID with the data timestamp.
+function _pIdxText(l) {
+  var tail = ' IDX information is provided exclusively for consumers\u2019 personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing.';
+  if(MLS_GRID._mlsLabel(l.originatingSystem || '') === 'CSAR') {
+    return 'Listing courtesy of Carolina Smokies Association of Realtors. All data is obtained from various sources and may not have been verified by broker or MLS. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.' + tail;
+  }
+  return 'Listing courtesy of Canopy MLS as distributed by MLS GRID. Based on information submitted to the MLS GRID as of ' + _pDataAsOf() + '. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.' + tail;
+}
+// IDX attribution: listing agent, office and contact, then the MLS and its
+// number ("Canopy MLS #CAR4306860"), then any other MLS carrying the home.
+// Shared by both sheets; on the property sheet it is the only place the MLS
+// number prints.
+function _pBrokerText(l) {
+  var who = [];
+  if(l.listAgent) who.push('Listed by ' + l.listAgent);
+  if(l.listOffice) who.push(l.listOffice);
+  if(l.attributionContact) who.push(l.attributionContact);
+  var mlsName = function(s) { s = s || 'MLS'; return /\bMLS\b/.test(s) ? s : s + ' MLS'; };
+  var src = l.mlsSources || [];
+  var mls = src.length ? mlsName(src[0].system) + ' #' + src[0].mlsId : (l.mlsId ? 'MLS #' + l.mlsId : '');
+  var t = who.join(', ');
+  if(mls) t += (t ? '  \u00b7  ' : '') + mls;
+  if(src.length > 1) {
+    t += '. Also listed in ' + src.slice(1).map(function(s) { return mlsName(s.system) + ' #' + s.mlsId; }).join(', ');
+  }
+  return t;
+}
+// One cell of the at-a-glance band: value, label, optional second line. An
+// empty value prints "Not stated", muted.
+// wide: the cell takes two of the six columns (a word value, one line).
+function _pCell(v, label, sub, wide) {
+  var none = v == null || v === '' || v === 'Not stated'; // hoaFacts() says "Not stated" itself
+  return '<div class="pp-cell' + (none ? ' is-empty' : '') + (wide ? ' is-wide' : '') + '"><div class="pp-cell-v">' + _pEsc(none ? 'Not stated' : v) + '</div>' +
+    '<div class="pp-cell-l">' + _pEsc(label) + '</div>' + (sub ? '<div class="pp-cell-sub">' + _pEsc(sub) + '</div>' : '') + '</div>';
+}
+// The agent copy's label in the top page margin (Chrome 131+ @page margin
+// boxes). The sheets are one page each and carry the NAP in their footer, so
+// there is no running footer. Empty or null clears it.
+function _pPageStyle(top) {
+  var st = document.getElementById('ccPrintPageStyle');
+  if(!st) {
+    if(!top) return;
+    st = document.createElement('style');
+    st.id = 'ccPrintPageStyle';
+    document.head.appendChild(st);
+  }
+  if(!top) { st.textContent = ''; return; }
+  var q = function(s) { return '"' + String(s).replace(/[\\"]/g, '\\$&').replace(/[\r\n]+/g, ' ') + '"'; };
+  // The box hugs the content edge, clear of the printer's unprintable border.
+  st.textContent = '@media print { @page { @top-center { content: ' + q(top) + '; font-family: var(--font); font-size: 7pt;' +
+    ' vertical-align: bottom; padding-bottom: 0.1in; color: var(--text); font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; } } }';
+}
+function _pSetImg(img, src, alt, onFail) {
+  if(!img) return;
+  img._photoFallbackDone = true; // keeps app.js's global image-error swap off print images
+  img.onerror = function() { img.hidden = true; if(onFail) onFail(); };
+  if(src) {
+    img.alt = alt || '';
+    if(img.getAttribute('src') !== src) img.src = src;
+    img.hidden = false;
+  } else {
+    img.hidden = true;
+  }
+}
+// Header headshot (printBrandTemplate in overlays.js): downloaded only when
+// someone prints.
+function _pHeadshot(root) {
+  var hs = root && root.querySelector('.pp-head-photo img');
+  if(hs && !hs.getAttribute('src') && hs.getAttribute('data-src')) _pSetImg(hs, hs.getAttribute('data-src'), 'Cory Coleman');
+}
+// The sheet's Jost weights, loaded before it is measured: a fallback font
+// measures differently. Empty when they are already in.
+function _pFontWaits() {
+  if(!document.fonts || !document.fonts.load || !document.fonts.check) return [];
+  return ['300', '400', '500', '600'].filter(function(w) {
+    try { return !document.fonts.check(w + ' 12px Jost'); } catch(e) { return false; }
+  }).map(function(w) { return document.fonts.load(w + ' 12px Jost').catch(function() {}); });
+}
+
+// QR CODE TO THE LISTING ONLINE (#printQr). The encoder, qr.js
+// (window.QR.svg), is fetched once and only when needed: after a listing has
+// opened and the browser is idle (openProp), or by a print that starts first
+// (_printPropertySheet waits on it, inside _pRun's 2.5s cap). It carries the
+// same ?v= as app.js. If it cannot load, the sheet prints without the code.
+var _pQrP = null;
+function _pQrLoad() {
+  if(window.QR && window.QR.svg) return Promise.resolve(true);
+  if(_pQrP) return _pQrP;
+  _pQrP = new Promise(function(res) {
+    var me = Array.prototype.filter.call(document.scripts, function(s) { return /(^|\/)app\.js(\?|$)/.test(s.getAttribute('src') || ''); })[0];
+    var s = document.createElement('script');
+    s.src = me ? me.src.replace(/app\.js(\?[^#]*)?$/, 'qr.js$1') : '/qr.js';
+    s.async = true;
+    s.onload = function() { res(!!(window.QR && window.QR.svg)); };
+    s.onerror = function() { s.remove(); _pQrP = null; res(false); }; // a later open tries again
+    document.head.appendChild(s);
+  });
+  return _pQrP;
+}
+// The listing's share link (_propShareUrl: the MLS id the site's share
+// buttons use), tagged so a scan shows up as print / qr in the analytics and
+// the lead's source. _checkPropDeepLink reads only ?listing=.
+function _pQrUrl(l) {
+  var u = l === window._currentListing ? _propShareUrl() : (l && l.mlsId ? 'https://coryhelpsyoumove.com/?listing=' + encodeURIComponent(l.mlsId) : '');
+  return u.indexOf('?listing=') !== -1 ? u + '&utm_source=print&utm_medium=qr' : '';
+}
+// Draws the code at 0.95in (its quiet zone, four modules a side, spills into
+// the space around the box: css/print.css .pp-qr), or hides the block.
+function _pQrFill(l) {
+  var box = document.getElementById('printQr'), code = document.getElementById('printQrCode');
+  if(!box || !code) return;
+  var url = l ? _pQrUrl(l) : '';
+  if(!url || !(window.QR && window.QR.svg)) { box.hidden = true; return; }
+  if(code._ppUrl !== url) {
+    var svg = window.QR.svg(url), n = parseInt((/data-modules="(\d+)"/.exec(svg) || [])[1], 10);
+    code.innerHTML = n ? svg : '';
+    code._ppUrl = n ? url : '';
+    if(n) {
+      var el = code.firstChild, mod = 0.95 / n;
+      el.style.width = el.style.height = ((n + 8) * mod).toFixed(4) + 'in';
+      el.style.left = el.style.top = (-4 * mod).toFixed(4) + 'in';
+    }
+  }
+  box.hidden = !code.firstChild;
+}
+
+// ONE PAGE, BY MEASUREMENT. The property sheet always prints on one letter
+// page. _pFit() lays the filled sheet out off screen at the printed width
+// (#printPage.is-measuring, css/print.css), compares its height with the
+// page's content height less a safety margin (screen and print layout can
+// round a little differently), and takes optional content out, lowest value
+// first, until it fits. The body has two columns, so a step runs only while
+// its own column (main or sidebar) is the one past the limit, and feature
+// fields move to the sidebar while it has room before anything is cut.
+// Never taken out: header, photo, hero text, both band rows (short-term
+// rentals included), broker attribution, Restrictions on record (only the
+// agent's note shortens, to one line), Road surface and Road upkeep, the
+// yes-only flags, the two "Notes from the showing" lines, the QR block, the
+// agent box on the agent copy, the compliance footer. The description and
+// the visitor's own notes are only shortened. Then the showing lines fill
+// whatever room is left. Cuts are the .pp-cut class and text cut at a word
+// with an ellipsis; _pFitReset() undoes them, the moves and the added lines
+// (afterprint, and before every fill), so the next print starts full.
+// Content box: letter less the @page margins in css/print.css section 2
+// (7.5in wide, set on #printPage.is-measuring there; 10in tall, here).
+var _P_PAGE_H_IN = 10, _P_FIT_SAFETY_IN = 0.1;
+function _pEach(list, fn) { Array.prototype.forEach.call(list, fn); }
+// Puts a feature field into parent (the main or the sidebar list) in its
+// original order (el._ppI, set by _pFit).
+function _pPlaceFeat(el, parent) {
+  var kids = parent.querySelectorAll('[data-feat]'), before = null;
+  for(var i = 0; i < kids.length && !before; i++) if(kids[i] !== el && kids[i]._ppI > el._ppI) before = kids[i];
+  parent.insertBefore(el, before);
+}
+function _pFitReset(pp) {
+  pp = pp || document.getElementById('printPage');
+  if(!pp) return;
+  pp.classList.remove('is-measuring');
+  pp.style.zoom = '';
+  pp.style.removeProperty('--pp-w');
+  _pEach(pp.querySelectorAll('.pp-cut'), function(el) { el.classList.remove('pp-cut'); });
+  _pEach(pp.querySelectorAll('.pp-fit-added'), function(el) { el.remove(); });
+  // Moved features go back under the description, the showing lines back
+  // into the sidebar above the QR code.
+  var fm = pp.querySelector('#printFeatures'), fs = pp.querySelector('#printFeatSide');
+  if(fm) _pEach(pp.querySelectorAll('#printFeaturesSide [data-feat]'), function(el) { _pPlaceFeat(el, fm); });
+  if(fs) fs.hidden = true;
+  var ls = pp.querySelector('#printLinesSec.is-wide'), qr = pp.querySelector('#printQr');
+  if(ls && qr) { qr.parentNode.insertBefore(ls, qr); ls.classList.remove('is-wide'); }
+  _pEach(pp.querySelectorAll('.pp-clamped'), function(el) {
+    if(el._ppFull != null) el.textContent = el._ppFull;
+    el.classList.remove('pp-clamped');
+  });
+  pp._ppFit = null;
+}
+function _pLineH(el) {
+  var cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight);
+  return /px$/.test(cs.lineHeight) ? lh : (lh || 1.45) * parseFloat(cs.fontSize);
+}
+// Shortens el's text, cut at a word with an ellipsis, until el is no taller
+// than maxPx (binary search over the word breaks). Starts from the full text,
+// so a tighter limit after a looser one still cuts from the original.
+// Returns true when the text changed.
+function _pClampText(el, maxPx) {
+  if(!el) return false;
+  if(!el.classList.contains('pp-clamped')) el._ppFull = el.textContent;
+  var full = el._ppFull || '', before = el.textContent;
+  var fits = function() { return el.getBoundingClientRect().height <= maxPx + 0.5; };
+  el.textContent = full;
+  if(fits()) { el.classList.remove('pp-clamped'); return el.textContent !== before; }
+  el.classList.add('pp-clamped');
+  var cut = function(i) { return full.slice(0, i).replace(/[\s,;:.!?(\-\u2013\u2014]+$/, '') + '\u2026'; };
+  var breaks = [], re = /\s+/g, m;
+  while((m = re.exec(full))) if(m.index > 0) breaks.push(m.index);
+  var lo = 0, hi = breaks.length - 1, best = -1;
+  while(lo <= hi) {
+    var mid = (lo + hi) >> 1;
+    el.textContent = cut(breaks[mid]);
+    if(fits()) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+  }
+  el.textContent = best >= 0 ? cut(breaks[best]) : '\u2026';
+  return el.textContent !== before;
+}
+// One fitter step's changes, recorded so the step can be undone and redone
+// (the put-back pass in _pFit). cut() hides elements, clamp() cuts text,
+// add() inserts an element; each returns true when something changed.
+function _pFitTx() {
+  var log = [];
+  var tx = {
+    changed: false,
+    els: [], // elements this step changed (a later step on the same one blocks undo)
+    cut: function(els) {
+      var any = false;
+      _pEach(els || [], function(el) {
+        if(!el || el.hidden || el.classList.contains('pp-cut')) return;
+        el.classList.add('pp-cut');
+        log.push({undo: function() { el.classList.remove('pp-cut'); }, redo: function() { el.classList.add('pp-cut'); }});
+        tx.els.push(el);
+        any = true;
+      });
+      if(any) tx.changed = true;
+      return any;
+    },
+    clamp: function(el, maxPx) {
+      if(!el) return false;
+      var t0 = el.textContent, c0 = el.classList.contains('pp-clamped');
+      if(!_pClampText(el, maxPx)) return false;
+      var t1 = el.textContent, c1 = el.classList.contains('pp-clamped');
+      log.push({undo: function() { el.textContent = t0; el.classList.toggle('pp-clamped', c0); },
+        redo: function() { el.textContent = t1; el.classList.toggle('pp-clamped', c1); }});
+      tx.els.push(el);
+      tx.changed = true;
+      return true;
+    },
+    add: function(el, parent, before) {
+      parent.insertBefore(el, before || null);
+      log.push({undo: function() { el.remove(); }, redo: function() { parent.insertBefore(el, before || null); }});
+      tx.els.push(el);
+      tx.changed = true;
+      return true;
+    },
+    // A feature field to another list (_pPlaceFeat keeps the original order).
+    move: function(el, parent) {
+      var from = el.parentNode;
+      _pPlaceFeat(el, parent);
+      log.push({undo: function() { _pPlaceFeat(el, from); }, redo: function() { _pPlaceFeat(el, parent); }});
+      tx.els.push(el);
+      tx.changed = true;
+      return true;
+    },
+    undo: function() { for(var i = log.length - 1; i >= 0; i--) log[i].undo(); },
+    redo: function() { for(var i = 0; i < log.length; i++) log[i].redo(); }
+  };
+  return tx;
+}
+// The visitor's notes, shortened to about `lines` lines: one note is cut at a
+// word; a Search Party list keeps its newest notes and says more are saved.
+function _pClampNotes(tx, lines) {
+  var sec = document.getElementById('printNotesSec'), box = document.getElementById('printYourNotes');
+  if(!sec || !box || sec.hidden || sec.classList.contains('pp-cut')) return false;
+  var max = lines * _pLineH(box);
+  var tall = function() { return box.getBoundingClientRect().height > max + 0.5; };
+  if(!tall()) return false;
+  var notes = Array.prototype.slice.call(box.querySelectorAll('.pp-note:not(.pp-cut)'));
+  if(notes.length === 1) return tx.clamp(notes[0], max);
+  if(!box.querySelector('.pp-fit-added')) {
+    var more = document.createElement('p');
+    more.className = 'pp-source pp-fit-added';
+    more.textContent = 'More notes are saved with this home on coryhelpsyoumove.com.';
+    tx.add(more, box, box.firstChild);
+  }
+  // Oldest first in the list: drop from the top until the rest fit.
+  for(var i = 0; i < notes.length - 1 && tall(); i++) tx.cut([notes[i]]);
+  if(tall()) {
+    var last = notes[notes.length - 1];
+    tx.clamp(last, Math.max(_pLineH(box), max - (box.getBoundingClientRect().height - last.getBoundingClientRect().height)));
+  }
+  return tx.changed;
+}
+function _pFit(pp) {
+  pp = pp || document.getElementById('printPage');
+  if(!pp) return null;
+  _pFitReset(pp);
+  var $ = function(id) { return document.getElementById(id); };
+  var all = function(sel) { return pp.querySelectorAll(sel); };
+  var live = function(id) { var el = $(id); return !!el && !el.hidden && !el.classList.contains('pp-cut'); };
+  var keepLast = function(tx, sel, n) { var a = Array.prototype.slice.call(all(sel)); return tx.cut(a.slice(0, Math.max(0, a.length - n))); };
+  var body = pp.querySelector('.pp-body'), main = pp.querySelector('.pp-main'), side = pp.querySelector('.pp-side');
+  // One feature field (data-feat) or listing fact (data-fact). A section
+  // follows its rows: h() hides it whenever no row is left, so undoing a row
+  // in the put-back pass brings the label back with it.
+  var rowCut = function(tx, sel) { var row = pp.querySelector(sel); return !!row && tx.cut([row]); };
+  var featSec = $('printFeatSec'), factsSec = $('printFactsSec'), siteSec = $('printSiteSec');
+  var featMain = $('printFeatures'), featSide = $('printFeatSide'), featSideBox = $('printFeaturesSide');
+  var sync = function() {
+    if(featSec && !featSec.hidden) featSec.classList.toggle('pp-cut', !pp.querySelector('#printFeatures [data-feat]:not(.pp-cut)'));
+    if(factsSec && !factsSec.hidden) factsSec.classList.toggle('pp-cut', !pp.querySelector('#printDetails [data-fact]:not(.pp-cut)'));
+    if(siteSec && !siteSec.hidden) siteSec.classList.toggle('pp-cut', !pp.querySelector('#printSite [data-site]:not(.pp-cut)'));
+    if(featSide) {
+      featSide.hidden = !pp.querySelector('#printFeaturesSide [data-feat]:not(.pp-cut)');
+      // "More features" under a Features list, "Features" when all moved.
+      var t = $('printFeatSideTitle');
+      if(t) t.textContent = featSec && !featSec.hidden && !featSec.classList.contains('pp-cut') ? 'More features' : 'Features';
+    }
+  };
+  var h = function() { sync(); return pp.getBoundingClientRect().height; };
+  // How far past the limit the page would run if this column alone set the
+  // body's height (while measuring, each column keeps its own height and the
+  // body is as tall as the taller one).
+  var over = function(col) {
+    var ph = h();
+    return ph - body.getBoundingClientRect().height + col.getBoundingClientRect().height - limit;
+  };
+  // Feature fields, least useful first: the order they move to the sidebar
+  // and the order they are cut.
+  var FEAT_ORDER = ['waterfront', 'exterior', 'interior', 'flooring', 'appliances', 'view', 'construction',
+    'furnished', 'porch', 'propane', 'basement', 'foundation', 'roof', 'cooling', 'heating',
+    'bedsMain', 'primaryBed', 'levels'];
+  var rank = function(el) { return FEAT_ORDER.indexOf(el.getAttribute('data-feat')); };
+  // Sheets with the extra MLS facts (pp._ppExtra, _fillPropertySheet) carry
+  // more never-dropped rows, so the main column can still run long after the
+  // description is down to its floor. Only they get the two rules below
+  // (swap here, makeRoom further down); a sheet without them fits exactly as
+  // it did before them.
+  var extra = !!pp._ppExtra;
+  // Cutting a feature from the main column: if a less useful one already
+  // sits in the sidebar (moved there before the cuts), that one goes and
+  // this one takes its place when the sidebar still fits.
+  var featCut = function(tx, k) {
+    var row = featMain && featMain.querySelector('[data-feat="' + k + '"]:not(.pp-cut)');
+    if(!row) return false;
+    var lower = extra && featSideBox ? Array.prototype.filter.call(featSideBox.querySelectorAll('[data-feat]:not(.pp-cut)'),
+      function(m) { return rank(m) < rank(row); }).sort(function(a, b) { return rank(a) - rank(b); }) : [];
+    for(var j = 0; j < lower.length; j++) {
+      var t = _pFitTx();
+      t.cut([lower[j]]);
+      t.move(row, featSideBox);
+      var fits = over(side) <= 0;
+      t.undo();
+      if(fits) { tx.cut([lower[j]]); tx.move(row, featSideBox); tx.label = 'feature: ' + lower[j].getAttribute('data-feat') + ' (sidebar, for ' + k + ')'; return true; }
+    }
+    return tx.cut([row]);
+  };
+  var feats = function(keys) { return keys.map(function(k) { return ['feature: ' + k, main, function(tx) { return featCut(tx, k); }]; }); };
+  var facts = function(keys) { return keys.map(function(k) { return ['fact: ' + k, side, function(tx) { return rowCut(tx, '#printDetails [data-fact="' + k + '"]'); }]; }); };
+  // Feature ('f:key') and Site and access ('s:key') fields in one list, in
+  // the order given.
+  var fields = function(specs) {
+    return specs.map(function(s) {
+      var k = s.slice(2);
+      if(s.charAt(0) === 'f') return feats([k])[0];
+      return ['site: ' + k, main, function(tx) { return rowCut(tx, '#printSite [data-site="' + k + '"]'); }];
+    });
+  };
+  // Directions (sidebar) start at four lines (below), then two, then go.
+  var dir = $('printDir'), restrNote = $('printRestrNote');
+  var dirFit = function(lines) { return function(tx) { return !!dir && live('printDirSec') && tx.clamp(dir, lines * _pLineH(dir)); }; };
+  var desc = $('printDesc'), DESC_MIN_LINES = 10;
+  // The description is cut only as far as the main column needs, never
+  // under 10 lines. (The half pixel: _pClampText allows that much, and a
+  // column a fraction over must still lose a line here, not two features.)
+  var descFit = function(tx) {
+    if(!live('printOverview')) return false;
+    tx.desc = true;
+    return tx.clamp(desc, Math.max(DESC_MIN_LINES * _pLineH(desc), desc.getBoundingClientRect().height - over(main) - 0.5));
+  };
+  // [label, column, step], lowest value first.
+  var steps = [
+    ['questions to the 2 newest', main, function(tx) { return keepLast(tx, '#printQAList .pp-qa-item', 2); }],
+    ['questions', main, function(tx) { return tx.cut([$('printQA')]); }]
+  ].concat(
+    feats(['waterfront', 'exterior', 'interior', 'flooring', 'appliances', 'view', 'construction']),
+    fields(['f:furnished', 's:documents', 's:utilities', 'f:porch']),
+    facts(['taxYear', 'stories', 'ptype', 'zoning', 'hoaName', 'financing', 'subdivision']),
+    [['directions to 2 lines', side, dirFit(2)],
+      ['directions', side, function(tx) { return tx.cut([$('printDirSec')]); }],
+      ['description', main, descFit],
+      ['notes to 10 lines', side, function(tx) { return _pClampNotes(tx, 10); }],
+      ['notes to 5 lines', side, function(tx) { return _pClampNotes(tx, 5); }],
+      ['restrictions note to 1 line', main, function(tx) { return !!restrNote && live('printRestrSec') && !restrNote.hidden && tx.clamp(restrNote, _pLineH(restrNote)); }]],
+    fields(['s:terrain', 's:internet', 's:elevation', 'f:propane', 'f:basement', 's:possibleUse', 's:subdivide']),
+    fields(['s:roadFrontage', 'f:foundation', 'f:roof', 'f:cooling', 'f:heating', 'f:bedsMain', 'f:primaryBed', 'f:levels']));
+  var limit = (_P_PAGE_H_IN - _P_FIT_SAFETY_IN) * 96;
+  pp.classList.add('is-measuring');
+  // A long feature or listing-fact value (appliance and interior lists)
+  // keeps two lines at most, cut at a word with an ellipsis; the listing
+  // agent's restrictions note two lines, the directions four. Heights are
+  // read first in one pass; _pFitReset() restores the full text like any
+  // other cut.
+  var vals = Array.prototype.slice.call(all('.pp-feat-v, .pp-kv-row > :last-child')).map(function(el) { return [el, 2]; });
+  if(restrNote && live('printRestrSec') && !restrNote.hidden) vals.push([restrNote, 2]);
+  if(dir && live('printDirSec')) vals.push([dir, 4]);
+  vals.filter(function(v) { return v[0].getBoundingClientRect().height > v[1] * _pLineH(v[0]) + 0.5; })
+    .forEach(function(v) { _pClampText(v[0], v[1] * _pLineH(v[0])); });
+  var start = h(), now = start, applied = [], moved = [];
+  // Before anything is dropped: while the main column runs past the page,
+  // feature fields move to the sidebar (under Listing facts) as long as the
+  // sidebar still fits, least useful first, the order the steps below would
+  // cut them. A long description then costs no feature there is room for.
+  _pEach(featMain ? featMain.querySelectorAll('[data-feat]') : [], function(el, i) { el._ppI = i; });
+  var moveFeats = function() {
+    var n = 0;
+    if(featMain && featSideBox) FEAT_ORDER.forEach(function(k) {
+      var row = featMain.querySelector('[data-feat="' + k + '"]:not(.pp-cut)');
+      if(!row || h() <= limit || over(main) <= 0) return;
+      _pPlaceFeat(row, featSideBox);
+      if(over(side) > 0) _pPlaceFeat(row, featMain); else n++;
+    });
+    return n;
+  };
+  moveFeats();
+  now = h();
+  var run = function(s) { var tx = _pFitTx(); if(s[2](tx)) { applied.push({label: tx.label || s[0], tx: tx, kept: true}); now = h(); } };
+  // A step whose column is not the tall one waits; once a later step makes
+  // its column the tall one, it runs first (it is worth less). A sidebar
+  // step (a fact, the directions) runs while the main column is the tall
+  // one only when the room it frees lets a feature move over, which is then
+  // kept rather than cut (every feature still in the main column by then is
+  // worth more than the sidebar steps).
+  var waiting = [];
+  var runWaiting = function() {
+    for(var q = 0; q < waiting.length && now > limit; q++) if(over(waiting[q][1]) > 0) run(waiting.splice(q--, 1)[0]);
+  };
+  var makeRoom = function(s) {
+    if(!extra || s[1] !== side || over(main) <= 0) return false;
+    var tx = _pFitTx();
+    if(!s[2](tx)) return false;
+    if(moveFeats()) { applied.push({label: tx.label || s[0], tx: tx, kept: true}); now = h(); return true; }
+    tx.undo();
+    return false;
+  };
+  for(var i = 0; i < steps.length && now > limit; i++) {
+    runWaiting();
+    if(now <= limit) break;
+    if(over(steps[i][1]) <= 0) { if(!makeRoom(steps[i])) waiting.push(steps[i]); continue; }
+    run(steps[i]);
+  }
+  runWaiting();
+  // Put back what still fits, highest value first: the last cut often frees
+  // more room than it needed. A step is left alone when a later step that
+  // stays also changed the same element (the notes cut to 10, then 5 lines).
+  // held: elements of steps that stay; from: the first step to try.
+  var putBack = function(held, from) {
+    for(var j = from; j >= 0; j--) {
+      var a = applied[j];
+      if(!a.kept) continue;
+      if(a.tx.els.some(function(el) { return held.indexOf(el) !== -1; })) { held = held.concat(a.tx.els); continue; }
+      a.tx.undo();
+      if(h() <= limit) a.kept = false; else { a.tx.redo(); held = held.concat(a.tx.els); }
+    }
+    now = h();
+  };
+  // A shortened description takes back whatever room the main column has
+  // left (a later cut may have freed more than the page needed).
+  var descBack = function() {
+    if(now <= limit && desc && desc.classList.contains('pp-clamped') && live('printOverview') && -over(main) >= _pLineH(desc)) {
+      _pClampText(desc, desc.getBoundingClientRect().height - over(main));
+      now = h();
+    }
+  };
+  // The last step applied is what made it fit; the pass starts before it.
+  if(now <= limit && applied.length > 1) putBack(applied[applied.length - 1].tx.els.slice(), applied.length - 2);
+  descBack();
+  // Last resort, so it is still one page: scale the whole sheet down. It
+  // keeps the full width on paper (--pp-w, css/print.css), and since the
+  // scale was needed anyway (the column that forced it had nothing left to
+  // give), whatever the cuts took out comes back if it fits at that scale.
+  var z = 1;
+  if(now > limit) {
+    z = Math.floor(limit / now * 100) / 100;
+    for(;;) {
+      pp.style.zoom = String(z);
+      pp.style.setProperty('--pp-w', (7.5 / z).toFixed(3) + 'in');
+      if(h() <= limit || z <= 0.5) break;
+      z = Math.round(z * 100 - 1) / 100;
+    }
+    now = h();
+    putBack([], applied.length - 1);
+    descBack();
+  }
+  var dropped = applied.filter(function(a) { return a.kept && !(a.tx.desc && !desc.classList.contains('pp-clamped')); }).map(function(a) {
+    return a.tx.desc ? 'description to ' + Math.round(desc.getBoundingClientRect().height / (_pLineH(desc) * z)) + ' lines' : a.label;
+  });
+  if(z < 1) dropped.push('scaled to ' + Math.round(z * 100) + '%');
+  // The feature fields that print in the sidebar.
+  _pEach(featSideBox ? featSideBox.querySelectorAll('[data-feat]:not(.pp-cut)') : [], function(el) { moved.push(el.getAttribute('data-feat')); });
+  // "Notes from the showing" stays at its two sidebar lines: Cory asked for
+  // one line's worth of writing room, so a short sheet ends early rather
+  // than filling with blank lines.
+  var linesSec = $('printLinesSec');
+  var linesN = linesSec ? linesSec.querySelectorAll('.pp-line').length : 0;
+  pp.classList.remove('is-measuring');
+  pp._ppFit = {start: Math.round(start), height: Math.round(now), limit: Math.round(limit), dropped: dropped, moved: moved,
+    lines: linesN, linesWide: !!(linesSec && linesSec.classList.contains('is-wide'))};
+  return pp._ppFit;
+}
+
+function _propOverlayOpen() {
+  var o = document.getElementById('propOverlay');
+  return !!o && (o.classList.contains('active') || o.classList.contains('open') || o.getAttribute('data-state') === 'open');
+}
+function _compareTableOpen() {
+  var o = document.getElementById('compareOverlay');
+  if(!o || !(o.classList.contains('active') || o.classList.contains('open') || o.getAttribute('data-state') === 'open')) return false;
+  var tw = document.getElementById('compareTableWrap');
+  if(tw && (tw.hidden || tw.style.display === 'none')) return false;
+  return typeof _compareSelected !== 'undefined' && !!_compareSelected && _compareSelected.length >= 2;
+}
+
+// Agent copy fields come from raw_data, read through the admin-only view
+// mls_listings_admin (the base table grants clients public columns only),
+// fetched when an admin opens a listing so the print button can print at once.
+function _prefetchAgentPrint(l) {
+  var key = l && l.listingKey;
+  if(!key || !_isAdmin || !_sb) return Promise.resolve(null);
+  var c = _agentPrintCache[key];
+  if(c) return c.then ? c : Promise.resolve(c);
+  var sel = _AGENT_FIELDS.map(function(f) {
+    return [].concat(f[2]).map(function(raw, i) { return f[0] + (Array.isArray(f[2]) ? i : '') + ':raw_data->>' + raw; }).join(',');
+  }).join(',');
+  var p = _sb.from('mls_listings_admin').select(sel).eq('listing_key', key).maybeSingle().then(function(r) {
+    if(!r || r.error) { delete _agentPrintCache[key]; return null; }
+    _agentPrintCache[key] = {data: r.data || {}};
+    return _agentPrintCache[key];
+  }, function() { delete _agentPrintCache[key]; return null; });
+  _agentPrintCache[key] = p;
+  return p;
+}
+function _pFieldText(v) {
+  if(v == null) return '';
+  var s = String(v).trim();
+  if(/^\[.*\]$/.test(s)) { try { s = JSON.parse(s).filter(Boolean).join(', '); } catch(e) {} }
+  if(s === 'true') return 'Yes';
+  if(s === 'false') return 'No';
+  return s;
+}
+function _fillAgentSection(l) {
+  var grid = document.getElementById('printAgentGrid');
+  if(!grid) return;
+  var c = l && l.listingKey ? _agentPrintCache[l.listingKey] : null;
+  var d = (c && !c.then && c.data) || null;
+  // Fallback: the admin raw_data panel already on screen (label -> value).
+  var panel = {};
+  document.querySelectorAll('#propAdminNotes .prop-admin-field').forEach(function(row) {
+    var lab = row.querySelector('.prop-admin-field-label'), val = row.querySelector('.prop-admin-field-value');
+    if(lab && val && val.textContent.trim()) panel[lab.textContent.trim().toLowerCase()] = val.textContent.trim();
+  });
+  var legacy = {showing: 'propShowingInstructions', remarks: 'propPrivateRemarks', buyerComp: 'propBuyerAgent'};
+  var any = false, dir = false;
+  var html = _AGENT_FIELDS.map(function(f) {
+    var v = _pAgentVal(f, d);
+    if(!v && f[3]) v = panel[f[3]] || '';
+    if(!v && legacy[f[0]]) { var el = document.getElementById(legacy[f[0]]); v = el ? el.textContent.trim() : ''; }
+    if(v) any = true;
+    if(v && f[0] === 'directions') dir = true;
+    if(!v && f[5]) return '';
+    return '<div class="pp-agent-f' + (f[4] ? ' is-wide' : '') + '"><div class="pp-feat-l">' + _pEsc(f[1]) + '</div>' +
+      '<div class="pp-agent-v' + (v ? '' : ' is-empty') + '">' + (v ? _pEsc(v) : 'Not provided in the MLS') + '</div></div>';
+  }).join('');
+  if(!any && !d) html = '<p class="pp-agent-v is-empty is-wide">Agent fields could not be loaded. Check the MLS before the showing.</p>' + html;
+  grid.innerHTML = html;
+  // The agent box's directions (raw, codes included) stand in for the
+  // sidebar's public ones: the sheet says them once.
+  var ds = document.getElementById('printDirSec');
+  if(ds && dir) ds.hidden = true;
+}
+
+// The MLS subtype where it says more than the type in the eyebrow: "Townhouse",
+// "Cabin", "Wooded Lot"; '' for "Single Family Residence" under Single Family,
+// a plain "Lot" under Land, or CSAR's generic "Residential" and "Land".
+function _pSubType(l) {
+  var t = String(l.type || '').toLowerCase();
+  return ((l.mlsMore && l.mlsMore.subTypes) || []).filter(function(s) {
+    var k = s.toLowerCase();
+    return !/^(residential|land|lot)$/.test(k) && (!t || (k.indexOf(t) === -1 && t.indexOf(k) === -1));
+  }).join(', ');
+}
+
+// Fill #printPage for a listing. opts.mode 'client' | 'agent'; opts.gated
+// leaves out questions and notes (no caller sets it now: every visitor
+// prints the full sheet). The MLS facts (l.mlsMore) are whatever the listing
+// view has loaded; _printPropertySheet refills once they land. Each fact
+// prints once: status and type in the eyebrow, days on market on the price
+// line, the MLS number in the attribution, county and ZIP on the city line,
+// the numbers and terms in the band, and only what is left in Listing facts.
+// Returns the sheet or null.
+function _fillPropertySheet(l, townName, opts) {
+  var pp = document.getElementById('printPage');
+  if(!pp || !l) return null;
+  opts = opts || {};
+  var $ = function(id) { return document.getElementById(id); };
+  var set = function(id, text) { var el = $(id); if(el) el.textContent = text; return el; };
+  var show = function(id, on) { var el = $(id); if(el) el.hidden = !on; };
+  var gated = !!opts.gated, agent = opts.mode === 'agent' && _isAdmin;
+  var isLand = l.type === 'Land';
+  var city = townName || l.city || '';
+  var acres = _pAcres(l), sq = _pSqft(l), days = _lvDays(l);
+  var mx = _mlsFacts(l), mm = l.mlsMore || {}, feat = mm.feat || {}; // '' where the MLS has nothing
+  var used = {}; // facts the band already shows
+
+  // A direct child of <body>, so print.css can show it alone whatever the
+  // listing view's structure.
+  if(pp.parentNode !== document.body) document.body.appendChild(pp);
+  _pFitReset(pp); // the last print's cuts come off before the new fill
+
+  // The top margin line and the boxed agent section already say "Agent copy";
+  // a third label under the header only cost the description its room.
+  show('printAgentMark', false);
+
+  // Photo: the first one only, beside the title. With none (or if it fails to
+  // load) the title takes the full width.
+  var alt = (isLand ? 'Land for sale' : (l.beds ? l.beds + ' bedroom home for sale' : 'Property for sale')) + ' at ' + (l.address || '') + ', ' + city + ', NC';
+  _pSetImg($('printThumb'), _pPhotos(l)[0], alt);
+
+  // Hero: status and type, price, one muted line (price history from the MLS
+  // original list price, days on market), street, city line, attribution.
+  set('printEyebrow', [l.status || 'Active', l.type].filter(Boolean).join('  \u00b7  '));
+  set('printPrice', l.price ? _pMoney(l.price) : 'Price not stated');
+  var dom = days == null ? '' : days === 0 ? 'Listed today' : _pPl(days, 'day', 'days') + ' on market';
+  var priceLine = [mx.priceNote, dom].filter(Boolean).join('  \u00b7  ');
+  set('printPriceNote', priceLine);
+  show('printPriceNote', !!priceLine);
+  set('printAddr', l.address || '');
+  set('printCity', (city ? city + ', ' : '') + 'NC' + (mm.zip ? ' ' + mm.zip : '') + (mx.county ? '  \u00b7  ' + mx.county : ''));
+  var broker = _pBrokerText(l);
+  set('printBroker', broker);
+  show('printBroker', !!broker);
+
+  // The extra MLS facts (l.mlsExtra, listing_more_facts): null until that
+  // call answers, and when it failed, in which case the sheet is laid out as
+  // it was before them (taxes or garage in the band, view in the band on land).
+  var xx = l.mlsExtra || null;
+  var xrows = function(g) { return _mlsExtraRows(l, g); };
+  var xf = {};
+  xrows('facts').forEach(function(r) { xf[r[0]] = r[2]; });
+  var restrList = xx ? xx.restr.join(', ') : '', hasRestr = !!(xx && (restrList || xx.restrNote || xx.minSqft));
+
+  // At a glance, on the page's six columns. Row 1: the big numbers. Row 2:
+  // Restrictions, HOA, HOA fee (hoaFacts()) first, then short-term rentals,
+  // then water and sewer (well and septic matter in the mountains).
+  var hf = hoaFacts(l), sub = _pSubType(l);
+  var acresCell = _pCell(acres ? _pNum(acres) : '', acres === 1 ? 'Acre' : 'Acres');
+  var row1, row2 = [
+    _pCell(hf.restrictions.value, 'Restrictions', hasRestr ? 'Details below' : hf.restrictions.sub),
+    _pCell(hf.hoa.value, 'HOA', hf.hoa.sub),
+    _pCell(hf.hoaFee.value, 'HOA fee', hf.hoaFee.sub)
+  ];
+  if(xx) row2.push(_pCell(xx.str, 'Short-term rentals'));
+  // Band values stay one line: the first item is the value, the rest ("Tap Fee
+  // Required", a second source) drops to the quiet sub-line.
+  var _pSplit = function(v) { var a = String(v || '').split(/,\s*/); return [a[0], a.slice(1).join(', ')]; };
+  var ws = _pSplit(feat.water), ss = _pSplit(feat.sewer);
+  row2.push(_pCell(ws[0], 'Water', ws[1]), _pCell(ss[0], 'Sewer', ss[1]));
+  if(isLand) {
+    // Land has few numbers: the lot type, when the MLS gives one, takes the
+    // last two columns of row 1. The view prints under Features (in the band
+    // only without the extra facts).
+    row1 = [acresCell, _pCell(acres && l.price ? _pMoney(l.price / acres) : '', 'Price per acre'),
+      _pCell(mx.taxAmt, 'Annual taxes'), _pCell(mx.zoning, 'Zoning')];
+    if(sub) row1.push(_pCell(sub, 'Lot type', '', true));
+    if(!xx) { row2.push(_pCell(feat.view, 'View')); used.view = true; }
+    used.taxes = !!mx.taxAmt;
+    used.zoning = true;
+    used.ptype = !!sub;
+  } else {
+    row1 = [
+      _pCell(l.beds ? String(l.beds) : '', 'Beds'),
+      _pCell(l.baths ? String(l.baths) : '', 'Baths', mx.halfBaths ? mx.halfBaths + ' half' : ''),
+      _pCell(sq ? sq.v : '', sq && sq.range ? 'Sq ft (range)' : 'Sq ft'),
+      acresCell,
+      _pCell(l.yearBuilt ? String(l.yearBuilt) : '', 'Year built'),
+      _pCell(l.sqft > 0 && l.price ? _pMoney(l.price / l.sqft) : '', 'Price per sq ft')
+    ];
+    // Without the extra facts the sixth cell is taxes (or the garage); with
+    // them it is short-term rentals and the taxes go to Listing facts.
+    if(!xx) {
+      if(mx.taxAmt || !mx.garage) { row2.push(_pCell(mx.taxAmt, 'Annual taxes')); used.taxes = !!mx.taxAmt; }
+      else { row2.push(_pCell(mx.garage, 'Garage')); used.garage = true; }
+    }
+  }
+  var statsEl = $('printStats'), factsEl = $('printFacts');
+  if(statsEl) statsEl.innerHTML = row1.join('');
+  if(factsEl) factsEl.innerHTML = row2.join('');
+
+  // Directions (sidebar), before the agent box, which hides them when it
+  // prints the MLS's own (_fillAgentSection).
+  set('printDir', (xx && xx.directions) || '');
+  show('printDirSec', !!(xx && xx.directions));
+
+  // Agent copy (admin only).
+  show('printAgentSection', agent);
+  if(agent) _fillAgentSection(l);
+
+  // About this home: the full MLS remarks (never stock text), line breaks
+  // collapsed. _pFit() shortens it only after the lower-value content is gone.
+  var desc = String(l.description || '').replace(/\s+/g, ' ').trim();
+  set('printDesc', desc);
+  set('printDescTitle', isLand || l.type === 'Commercial' ? 'About this property' : 'About this home');
+  show('printOverview', desc.length >= 20);
+  // Land leads the main column with Restrictions on record, then About and
+  // Site and access (css/print.css orders them on .is-land).
+  pp.classList.toggle('is-land', isLand);
+  // _pFit() fits a sheet without the extra facts exactly as it did before them.
+  pp._ppExtra = !!xx;
+
+  // Restrictions on record: the plain-word list on one line, the listing
+  // agent's own note as a quiet second line (_pFit() keeps it to two lines,
+  // one at a squeeze), then the minimum home size. Only when one exists.
+  set('printRestrList', restrList);
+  show('printRestrList', !!restrList);
+  set('printRestrNote', xx ? xx.restrNote : '');
+  show('printRestrNote', !!(xx && xx.restrNote));
+  var rmin = $('printRestrMin');
+  if(rmin) rmin.innerHTML = xx && xx.minSqft ? '<span class="pp-restr-k">Minimum home size</span> ' + _pEsc(xx.minSqft) : '';
+  show('printRestrMin', !!(xx && xx.minSqft));
+  show('printRestrSec', hasRestr);
+
+  // Features (MLS): only what the MLS filled, label above value, minus what
+  // the band shows. On a home the extra facts lead (stories, primary bedroom,
+  // basement, porch, propane, furnished). Fields carry data-feat so _pFit()
+  // can move the least useful ones to the sidebar, or drop them, first.
+  var field = function(attr, f) {
+    return '<div class="pp-feat-f" ' + attr + '="' + f[0] + '"><div class="pp-feat-l">' + _pEsc(f[1]) + '</div><div class="pp-feat-v">' + _pEsc(f[2]) + '</div></div>';
+  };
+  var feats = xrows('home').concat(_mlsFeatures(l).filter(function(f) { return f[0] !== 'water' && f[0] !== 'sewer' && !(used.view && f[0] === 'view'); }));
+  var featEl = $('printFeatures');
+  if(featEl) featEl.innerHTML = feats.map(function(f) { return field('data-feat', f); }).join('');
+  show('printFeatSec', feats.length > 0);
+
+  // Site and access: roads, elevation, terrain, internet, utilities and, on
+  // land, possible use and documents. Fields carry data-site (_pFit()).
+  var site = xrows('site'), siteEl = $('printSite');
+  if(siteEl) siteEl.innerHTML = site.map(function(f) { return field('data-site', f); }).join('');
+  show('printSiteSec', site.length > 0);
+
+  // Listing facts (sidebar): only what prints nowhere else, the yes-only
+  // flags (flood zone, special assessment, assumable loan) first and set in
+  // weight 500. Rows carry data-fact so _pFit() can drop the least useful
+  // ones first; it never drops a flag.
+  var facts = xrows('flags').map(function(r) { return [r[0], r[1], r[2], true]; });
+  if(l.listDate) facts.push(['listed', 'Listed', _pDate(l.listDate)]);
+  if(mx.origPrice && !mx.priceNote) facts.push(['origPrice', 'Original price', mx.origPrice]);
+  if(mx.cdom) facts.push(['cdom', 'Total days on market', mx.cdom]);
+  if(sub && !used.ptype) facts.push(['ptype', isLand ? 'Lot type' : l.type === 'Commercial' ? 'Use' : 'Style', sub]);
+  if(xf.builtAs) facts.push(['builtAs', 'Built as', xf.builtAs]);
+  // The MLS's count of stories, unless Features says it in words (Levels).
+  if(!isLand && mx.stories && !(xx && xx.levels)) facts.push(['stories', 'Stories', mx.stories]);
+  if(!isLand && mx.garage && !used.garage) facts.push(['garage', 'Garage', mx.garage]);
+  if(xf.subdivision) facts.push(['subdivision', 'Subdivision', xf.subdivision]);
+  if(mx.hoaName) facts.push(['hoaName', 'HOA name', mx.hoaName]);
+  if(mx.zoning && !used.zoning) facts.push(['zoning', 'Zoning', mx.zoning]);
+  if(mx.taxes && !used.taxes) facts.push(['taxes', 'Annual taxes', mx.taxes]); // with its year
+  if(mx.taxYear && used.taxes) facts.push(['taxYear', 'Tax year', mx.taxYear]);
+  if(xf.financing) facts.push(['financing', 'Financing', xf.financing]);
+  if(l.elevation && !(xx && xx.elevation)) facts.push(['elevation', 'Elevation', Number(l.elevation).toLocaleString('en-US') + ' ft']);
+  var detailsEl = $('printDetails');
+  if(detailsEl) detailsEl.innerHTML = facts.map(function(r) {
+    return '<div class="pp-kv-row' + (r[3] ? ' is-flag' : '') + '" data-fact="' + r[0] + '"><span>' + _pEsc(r[1]) + '</span><span>' + _pEsc(r[2]) + '</span></div>';
+  }).join('');
+  show('printFactsSec', facts.length > 0);
+
+  // Ask Cory questions and answers (signed in only).
+  var qa = '';
+  if(!gated) document.querySelectorAll('#propQuestionsList .prop-qa-item').forEach(function(item) {
+    var q = item.querySelector('.prop-qa-q'), a = item.querySelector('.prop-qa-a');
+    var qt = q ? q.textContent.replace(/^\s*You:\s*/, '').trim() : '';
+    if(!qt) return;
+    var at = a ? a.textContent.replace(/^\s*Cory:\s*/, '').trim() : '';
+    qa += '<div class="pp-qa-item"><div class="pp-qa-q">' + _pEsc(qt) + '</div><div class="pp-qa-a">' +
+      (at ? '<span class="pp-qa-who">Cory:</span> ' + _pEsc(at) : 'Waiting on Cory\u2019s answer') + '</div></div>';
+  });
+  var qaEl = $('printQAList');
+  if(qaEl) qaEl.innerHTML = qa;
+  show('printQA', !!qa);
+
+  // The client's notes: Search Party transcript, else their own note.
+  var notes = '', notesTitle = 'Your notes';
+  if(!gated) {
+    var key = (typeof _currentPropKey !== 'undefined') ? _currentPropKey : '';
+    var pn = (typeof _activeParty !== 'undefined' && _activeParty && _partyNotes && _partyNotes[key]) || [];
+    if(pn.length) {
+      notesTitle = 'Search party notes';
+      notes = pn.map(function(n) {
+        return '<p class="pp-note"><strong>' + _pEsc(n.user_display_name || 'Party member') + ':</strong> ' + _pEsc(n.note_text) + '</p>';
+      }).join('');
+    } else {
+      var ta = $('propNotesTA');
+      var txt = ta ? ta.value : '';
+      if(!txt && key) { try { txt = localStorage.getItem('cc-note-' + key) || ''; } catch(e) {} }
+      txt = String(txt || '').trim();
+      if(txt) notes = '<p class="pp-note is-solo">' + _pEsc(txt) + '</p>';
+    }
+  }
+  set('printNotesTitle', notesTitle);
+  var notesEl = $('printYourNotes');
+  if(notesEl) notesEl.innerHTML = notes;
+  show('printNotesSec', !!notes);
+
+  _pHeadshot(pp);
+  _pQrFill(l); // left out until qr.js has loaded
+
+  // Compliance.
+  set('printIdx', _pIdxText(l));
+  set('printDate', 'Printed ' + _pToday() + '.');
+  _pPageStyle(agent ? 'Agent copy, not for distribution' : null);
+  return pp;
+}
+
+function _pTrigger() {
+  var a = document.activeElement;
+  return (a && a !== document.body && a.closest) ? a.closest('button') : null;
+}
+function _pImgsPending(root) {
+  return Array.prototype.filter.call(root.querySelectorAll('img'), function(i) {
+    return !i.hidden && i.getAttribute('src') && !i.complete;
+  });
+}
+function _pPrint(kind) {
+  _printKind = kind;
+  _pPrintN++;
+  if(kind === 'prop') _pFit(); // one page: measured here, after fonts and agent fields are in
+  var de = document.documentElement;
+  de.classList.remove('cc-print-prop', 'cc-print-compare');
+  de.classList.add(kind === 'compare' ? 'cc-print-compare' : 'cc-print-prop');
+  window.print();
+}
+function _pEnd() {
+  _printKind = '';
+  document.documentElement.classList.remove('cc-print-prop', 'cc-print-compare');
+  _pPageStyle(null);
+  _pFitReset(); // the next print starts from the full sheet
+}
+// Print at once when everything is ready (keeps the user's gesture for
+// Safari); otherwise wait for photos, fonts and agent fields, capped at 2.5s.
+function _pRun(kind, root, waits, trigger) {
+  waits = (waits || []).filter(Boolean);
+  var pending = _pImgsPending(root);
+  var fontsLoading = document.fonts && document.fonts.status === 'loading';
+  if(!waits.length && !pending.length && !fontsLoading) { _pPrint(kind); return; }
+  var busy = setTimeout(function() {
+    if(trigger) { trigger.classList.add('is-busy'); trigger.setAttribute('aria-busy', 'true'); }
+  }, 150);
+  pending.forEach(function(i) {
+    waits.push(new Promise(function(res) { i.addEventListener('load', res, {once: true}); i.addEventListener('error', res, {once: true}); }));
+  });
+  if(fontsLoading) waits.push(document.fonts.ready);
+  Promise.race([Promise.all(waits), new Promise(function(res) { setTimeout(res, 2500); })]).catch(function() {}).then(function() {
+    clearTimeout(busy);
+    if(trigger) { trigger.classList.remove('is-busy'); trigger.removeAttribute('aria-busy'); }
+    _pPrint(kind);
+  });
+}
+
+function _printPropertySheet(mode) {
+  var l = window._currentListing;
+  if(!l) return;
+  var trigger = _pTrigger();
+  var pp = _fillPropertySheet(l, window._currentTownName, {mode: mode, gated: false});
+  if(!pp) return;
+  var waits = _pFontWaits();
+  if(mode === 'agent' && _isAdmin) {
+    var c = l.listingKey && _agentPrintCache[l.listingKey];
+    if(!c || c.then) waits.push(_prefetchAgentPrint(l).then(function() { _fillAgentSection(l); }, function() {}));
+  }
+  // The MLS facts (band, features, listing facts, price history) come with
+  // the listing view's HOA select (_lvHoaFetch). A print that starts first
+  // waits for them and fills again; if the select fails or outlasts the 2.5s
+  // cap, the sheet prints without them (and a late answer leaves the printed
+  // sheet alone).
+  var n0 = _pPrintN;
+  if(!l.mlsMore && !l._rowWait && _lvNeedsMore(l)) _lvHoaFetch(l, -1);
+  if(l._rowWait) {
+    waits.push(l._rowWait.then(function() {
+      if(_pPrintN === n0) _fillPropertySheet(l, window._currentTownName, {mode: mode, gated: false});
+    }));
+  }
+  // The extra MLS facts (listing_more_facts, _lvExtraFetch) the same way,
+  // inside the same cap; without them the sheet keeps its earlier layout.
+  if(!l.mlsExtra && !l._extraWait && _lvNeedsExtra(l)) _lvExtraFetch(l, -1);
+  if(l._extraWait) {
+    waits.push(l._extraWait.then(function() {
+      if(_pPrintN === n0) _fillPropertySheet(l, window._currentTownName, {mode: mode, gated: false});
+    }));
+  }
+  // The QR encoder, if the idle load after the open has not brought it yet.
+  // Past the cap, or if it fails, the sheet prints without the code.
+  if(!(window.QR && window.QR.svg)) {
+    waits.push(_pQrLoad().then(function(ok) { if(ok && _pPrintN === n0) _pQrFill(l); }));
+  }
+  _pRun('prop', pp, waits, trigger);
+}
+// Admin buttons (#adminPrintBtns). The agent copy is admin-only: anyone else
+// gets the client copy.
+function printAgentCopy() { _printPropertySheet(_isAdmin ? 'agent' : 'client'); }
+function printClientCopy() { _printPropertySheet('client'); }
+
+window.addEventListener('beforeprint', function() {
+  if(_printKind) return; // a sheet print started by the functions above
+  try {
+    if(_propOverlayOpen() && window._currentListing) {
+      if(_fillPropertySheet(window._currentListing, window._currentTownName, {mode: 'client', gated: false})) {
+        _printKind = 'prop';
+        _pFit(); // one page here too (no wait possible: fonts and the MLS facts are whatever has loaded)
+        document.documentElement.classList.add('cc-print-prop');
+      }
+    } else if(_compareTableOpen() && _fillCompareSheet(_compareSelected)) {
+      _printKind = 'compare';
+      document.documentElement.classList.add('cc-print-compare');
+    }
+  } catch(e) { console.error('print sheet:', e); _pEnd(); }
+});
+window.addEventListener('afterprint', _pEnd);
 // ═══ Social Share Modal ═══
 var _socialPosts = null;
 
@@ -10411,15 +13619,20 @@ function openSocialShareModal() {
   // Create modal if it doesn't exist
   if (!document.getElementById('socialShareModal')) {
     document.body.insertAdjacentHTML('beforeend',
-      '<div id="socialShareOverlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9000;display:none" onclick="closeSocialShare()"></div>' +
-      '<div id="socialShareModal" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:90%;max-width:640px;max-height:85vh;background:var(--bg);border:1px solid var(--border);border-radius:12px;z-index:9001;display:none;overflow-y:auto;padding:0">' +
-        '<div style="position:sticky;top:0;background:var(--bg);padding:1.25rem 1.5rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;z-index:2">' +
-          '<span style="font-family:Cormorant Garamond,serif;font-size:1.3rem;color:var(--cream)">Share to Social Media</span>' +
-          '<button onclick="closeSocialShare()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.2rem">&times;</button>' +
+      // Admin only. Light restyle: kit tokens and an icon close button (css/account.css .social-share-*)
+      '<div id="socialShareOverlay" class="social-share-scrim" style="display:none" onclick="closeSocialShare()"></div>' +
+      '<div id="socialShareModal" class="social-share-modal" role="dialog" aria-modal="true" aria-labelledby="socialShareTitle" style="display:none">' +
+        '<div class="social-share-head">' +
+          '<h2 class="sheet-title" id="socialShareTitle">Share to social media</h2>' +
+          '<button type="button" class="icon-btn" onclick="closeSocialShare()" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>' +
         '</div>' +
-        '<div id="socialShareContent" style="padding:1.5rem"></div>' +
+        '<div id="socialShareContent" class="social-share-body"></div>' +
       '</div>'
     );
+    document.addEventListener('keydown', function(e){
+      var m = document.getElementById('socialShareModal');
+      if(e.key === 'Escape' && m && m.style.display !== 'none') closeSocialShare();
+    });
   }
 
   document.getElementById('socialShareOverlay').style.display = 'block';
@@ -10767,12 +13980,6 @@ function copySocialPost(platform) {
   });
 }
 
-function printClientCopy() {
-  var agentSection = document.getElementById('printAgentSection');
-  if(agentSection) agentSection.style.display = 'none';
-  propShare('print');
-}
-
 // ═══ TOWN PAGE INITIALIZATION ═══
 // When app.js loads on a standalone town page, wire cards, search, and filters
 if(_isTownPage){
@@ -10847,14 +14054,39 @@ if(_isTownPage){
       };
     });
 
-    // 3. Run town page search to populate dynamic grid
+    // 3. Run town page search to populate dynamic grid. With live MLS on, both
+    // grids keep their skeleton until loadTownListings lands (see townSearch).
     if(townSlug && townData){
       townSearch(townSlug);
-      // Wire filter change events to re-run townSearch
-      ['tps-type-','tps-beds-','tps-baths-','tps-restrict-'].forEach(function(prefix){
+      if(typeof MLS_GRID === 'undefined' || !MLS_GRID.enabled) renderTownFeatured(townSlug);
+      // Wire filter change events to re-run townSearch. The price slider fires
+      // "change" on its hidden input when a drag ends or a key moves a thumb.
+      // The price search waits two frames so the release (grab ring fade) is on
+      // screen before the grid repaints; repeated key presses coalesce into one.
+      var _tpPricePending = false;
+      ['tps-type-','tps-beds-','tps-baths-','tps-restrict-','tps-price-'].forEach(function(prefix){
         var el = document.getElementById(prefix + townSlug);
-        if(el) el.addEventListener('change', function(){ townSearch(townSlug); });
+        if(!el) return;
+        if(prefix === 'tps-price-') el.addEventListener('change', function(){
+          if(_tpPricePending) return;
+          _tpPricePending = true;
+          requestAnimationFrame(function(){ requestAnimationFrame(function(){ setTimeout(function(){ _tpPricePending = false; townSearch(townSlug); }, 0); }); });
+        });
+        else el.addEventListener('change', function(){ townSearch(townSlug); });
       });
+      // Sign-in or sign-out (or favorites arriving) re-renders the cards so the
+      // hearts match the account. No motion.
+      var _tpAcctSig = function(){ return (_acctLoggedIn ? 'u' : 'g') + (typeof _favProps !== 'undefined' && _favProps ? Object.keys(_favProps).length : 0); };
+      var _tpLastSig = _tpAcctSig();
+      if(typeof updateAcctUI === 'function'){
+        var _tpUpdateAcctUI = updateAcctUI;
+        updateAcctUI = function(){
+          var r = _tpUpdateAcctUI.apply(this, arguments);
+          var sig = _tpAcctSig();
+          if(sig !== _tpLastSig){ _tpLastSig = sig; townSearch(townSlug, true); renderTownFeatured(townSlug); }
+          return r;
+        };
+      }
     }
 
     // 4. Update account UI now that navAcct exists in the injected nav

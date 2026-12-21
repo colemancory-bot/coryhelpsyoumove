@@ -2,7 +2,18 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('cc-theme') || localStorage.getItem('theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    if (t === 'light') document.getElementById('themeColor').setAttribute('content', '#F8F6F1');
+  } catch (e) {}
+})();
+</script>
 <!-- Google Analytics 4 -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-FRXENGTEZF"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-FRXENGTEZF');</script>
@@ -20,8 +31,6 @@
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://coryhelpsyoumove.com/">
 <link rel="sitemap" type="application/xml" href="/sitemap.xml">
-<meta name="theme-color" content="#0C0B09" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F8F6F1" media="(prefers-color-scheme: light)">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <!-- Open Graph -->
@@ -86,8 +95,10 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=109">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css?v=113">
+<script defer src="motion.js?v=113"></script>
+<noscript><style>#featuredGrid .idx-loading, #eventsPreviewGrid .ep-skel { display: none; }</style></noscript>
 <link rel="preload" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css"></noscript>
 <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
@@ -97,602 +108,632 @@
 <script defer src="https://www.google.com/recaptcha/api.js?render=6LcZ7WssAAAAAAfFNuMeWyKnQnRcc5a2kvS8yVdx"></script>
 <script src="https://accounts.google.com/gsi/client" defer></script>
 </head>
-<body>
-<div class="grain"></div>
-
-<!-- ═══════════════ NAVIGATION ═══════════════ -->
+<body class="has-tabbar">
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-<nav class="nav" id="nav">
-  <a href="#" class="nav-logo"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw"> <div class="nav-divider"></div> <div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div></a>
+<nav class="nav nav-hero" id="nav" aria-label="Main">
+  <a href="#main" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text">
+      <span class="nav-logo-name">Cory Coleman</span>
+      <span class="nav-logo-sub">Real Estate</span>
+    </span>
+  </a>
+
   <div class="nav-center">
-    <a href="#about">About</a>
+    <a href="#listings" onclick="return _homeOpenSearch(event)">Search homes</a>
     <a href="#areas">Areas</a>
-    <a href="#listings">Properties</a>
-    <a href="what-is-my-home-worth-western-nc.html">Home Value</a>
-    <a href="#services">Services</a>
-    <a href="#testimonials">Reviews</a>
-    <a href="events.html">Events</a>
+    <a href="what-is-my-home-worth-western-nc.html">Home value</a>
     <a href="blog/">Blog</a>
-    <a href="#contact">Contact</a>
+    <a href="events.html">Events</a>
+    <a href="about-cory-coleman.html">About</a>
   </div>
+
+  <!-- Phone and tablet: search pill. Opens the search view (no-JS: the listings section). -->
+  <a href="#listings" class="search-pill nav-search" aria-label="Search homes" onclick="return _homeOpenSearch(event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+
   <div class="nav-right">
-    <div class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle light/dark mode">
-      <span class="t-sun">☀</span>
-      <span class="t-moon">☽</span>
-      <div class="theme-tooltip" id="themeTooltip">Toggle light / dark mode</div>
-    </div>
-    <div class="nav-acct" id="navAcct" onclick="openAcctModal()">
-      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    <!-- Theme: toggleTheme() (app.js) runs the switch through Motion.theme itself. -->
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="toggleTheme()" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span>
+      <span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
+    <!-- app.js inserts #navNotifBell and #navAdminLink here, before #navAcct -->
+    <button type="button" class="nav-acct" id="navAcct" onclick="openAcctModal()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
       <span id="navAcctLabel">Sign In</span>
-    </div>
+    </button>
     <a href="tel:8285066413" class="nav-phone">
-      <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
       (828) 506-6413
     </a>
-    <button class="nav-chat" id="navChat" onclick="toggleChat()" title="Chat with Cory">
-      <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-      <span class="nav-chat-label">Chat</span>
-      <span class="nav-chat-dot"></span>
+    <!-- The one primary action in the header. Keep the id: app.js toggles .open and injects one if missing. -->
+    <button type="button" class="nav-chat" id="navChat" onclick="toggleChat()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <span class="nav-chat-label">Chat bot</span>
+      <span class="nav-chat-dot" aria-hidden="true"></span>
     </button>
-    <button class="nav-toggle" id="navToggle"><span></span><span></span><span></span></button>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
   </div>
 </nav>
 
-<div class="mobile-menu" id="mobileMenu">
+<!-- Menu sheet (phones and tablets). app.js toggles .open on #navToggle; a finger can drag it down (motion.js). -->
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
 
-  <!-- ═══ GUEST: Sign In / Create Account ═══ -->
-  <div class="mobile-acct-section" id="mobileAcctGuest">
-    <div class="mobile-acct-badge">Account</div>
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="#listings" onclick="return _homeOpenSearch(event)">Search homes</a>
+    <a href="#areas" onclick="closeMobile()">Areas</a>
+    <a href="what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home value</a>
+    <a href="blog/" onclick="closeMobile()">Blog</a>
+    <a href="events.html" onclick="closeMobile()">Events</a>
+    <a href="about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
 
-    <!-- Sign In (default view) -->
-    <div id="mobileLoginFields">
-      <h3 class="mobile-acct-title">Sign In</h3>
-      <div class="acct-oauth-btns" style="margin-bottom:0.75rem">
-        <button class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Continue with Google</button>
-        <button class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Continue with Facebook</button>
-      </div>
-      <div class="acct-or" style="margin:0.5rem 0">&mdash; or sign in with email &mdash;</div>
-      <div class="mobile-acct-error" id="mobileLoginError" style="display:none"></div>
-      <div class="mobile-acct-field">
-        <input type="email" id="mobileLoginEmail" placeholder="Email address">
-      </div>
-      <div class="mobile-acct-field">
-        <input type="password" id="mobileLoginPass" placeholder="Password">
-      </div>
-      <button class="mobile-acct-submit" onclick="mobileLogin()">Sign In</button>
-      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
-      <button class="mobile-acct-create" onclick="toggleMobileSignup()">Create a Free Account</button>
-    </div>
-
-    <!-- Create Account (hidden, expands on tap) — Step 1: Email + Password -->
-    <div id="mobileSignupFields" style="display:none">
-      <h3 class="mobile-acct-title">Create Free Account</h3>
-      <div class="acct-oauth-btns" style="margin-bottom:0.75rem">
-        <button class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Continue with Google</button>
-        <button class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Continue with Facebook</button>
-      </div>
-      <div class="acct-or" style="margin:0.5rem 0">&mdash; or sign up with email &mdash;</div>
-      <div class="mobile-acct-error" id="mobileSignupError" style="display:none"></div>
-      <div class="mobile-acct-field"><input type="email" id="mobileSignupEmail" placeholder="Email address"></div>
-      <div class="mobile-acct-field"><input type="password" id="mobileSignupPass" placeholder="Create a password" minlength="6"></div>
-      <button class="mobile-acct-submit" onclick="mobileSignup()">Continue</button>
-      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
-      <div class="mobile-acct-toggle" onclick="toggleMobileSignup()">Already have an account? <strong>Sign in</strong></div>
-    </div>
-
-    <!-- Complete Account — Step 2: Name (shown after signup or smart login) -->
-    <div id="mobileCompleteFields" style="display:none">
-      <div class="acct-modal-badge" style="font-size:0.65rem;padding:0.2rem 0.6rem;margin:0 auto 0.5rem;display:inline-block">Almost There</div>
-      <h3 class="mobile-acct-title">Complete Your Account</h3>
-      <div class="mobile-acct-email-badge" id="mobileCompleteEmail"></div>
-      <div class="mobile-acct-error" id="mobileCompleteError" style="display:none"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
-        <div class="mobile-acct-field"><input type="text" id="mobileCompleteFirst" placeholder="First name"></div>
-        <div class="mobile-acct-field"><input type="text" id="mobileCompleteLast" placeholder="Last name (optional)"></div>
-      </div>
-      <div class="mobile-acct-field" style="margin-top:0.5rem"><input type="tel" id="mobileCompletePhone" placeholder="Phone (optional)"></div>
-      <button class="mobile-acct-submit" onclick="mobileCompleteSignup()">Get Free Access</button>
-      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
-    </div>
-  </div>
-
-  <!-- ═══ LOGGED IN: User Dashboard ═══ -->
-  <div class="mobile-acct-section mobile-acct-user" id="mobileAcctUser" style="display:none">
-    <div class="mobile-acct-avatar">
-      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-    </div>
-    <h3 class="mobile-acct-title" id="mobileUserName">My Account</h3>
-    <div class="mobile-acct-email" id="mobileUserEmail"></div>
-    <div class="mobile-acct-tools">
-      <button onclick="closeMobile();openAcctModal()" class="mobile-tool-btn">
-        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
-        My Account
-      </button>
-      <button onclick="closeMobile();openAfford()" class="mobile-tool-btn">
-        <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
-        Affordability
-      </button>
-      <button onclick="closeMobile();openQA()" class="mobile-tool-btn">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        Local Q&A
-      </button>
-    </div>
-    <button class="mobile-admin-btn" id="mobileMenuAdmin" onclick="closeMobile();openAdmin()" style="display:none">
-      <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-      Admin Dashboard
-    </button>
-    <button class="mobile-signout-btn" onclick="signOutAcct()">Sign Out</button>
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <button type="button" class="btn btn-secondary" onclick="closeMobile();toggleChat()">Talk to Cory</button>
   </div>
 
   <div class="mobile-menu-divider"></div>
 
-  <!-- ═══ NAV LINKS ═══ -->
-  <a href="#about" onclick="closeMobile()">About</a>
-  <a href="#areas" onclick="closeMobile()">Areas</a>
-  <a href="#listings" onclick="closeMobile()">Properties</a>
-  <a href="what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home Value</a>
-  <a href="#services" onclick="closeMobile()">Services</a>
-  <a href="#testimonials" onclick="closeMobile()">Reviews</a>
-  <a href="events.html" onclick="closeMobile()">Events</a>
-  <a href="blog/" onclick="closeMobile()">Blog</a>
-  <a href="#contact" onclick="closeMobile()">Contact</a>
-  <div class="theme-toggle" onclick="toggleTheme()" style="margin-top:1rem"><span class="t-sun">☀</span><span class="t-moon">☽</span></div>
+  <!-- GUEST: Sign in / Create account -->
+  <div class="mobile-acct-section" id="mobileAcctGuest">
+    <div class="mobile-acct-badge">Account</div>
+
+    <div id="mobileLoginFields">
+      <h3 class="mobile-acct-title">Sign In</h3>
+      <div class="acct-oauth-btns">
+        <button type="button" class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Google</button>
+        <button type="button" class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Facebook</button>
+      </div>
+      <div class="acct-or">or sign in with email</div>
+      <div class="mobile-acct-error" id="mobileLoginError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-field"><input type="email" id="mobileLoginEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" aria-label="Email address"></div>
+      <div class="mobile-acct-field"><input type="password" id="mobileLoginPass" placeholder="Password" autocomplete="current-password" aria-label="Password"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileLogin()">Sign In</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+      <button type="button" class="mobile-acct-create" onclick="toggleMobileSignup()">Create a free account</button>
+    </div>
+
+    <div id="mobileSignupFields" style="display:none">
+      <h3 class="mobile-acct-title">Create Free Account</h3>
+      <div class="acct-oauth-btns">
+        <button type="button" class="acct-oauth-btn acct-oauth-google" onclick="signInWithGoogle()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg> Google</button>
+        <button type="button" class="acct-oauth-btn acct-oauth-facebook" onclick="signInWithFacebook()"><svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg> Facebook</button>
+      </div>
+      <div class="acct-or">or sign up with email</div>
+      <div class="mobile-acct-error" id="mobileSignupError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-field"><input type="email" id="mobileSignupEmail" placeholder="Email address" autocomplete="email" autocapitalize="none" aria-label="Email address"></div>
+      <div class="mobile-acct-field"><input type="password" id="mobileSignupPass" placeholder="Create a password" minlength="6" autocomplete="new-password" aria-label="Create a password"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileSignup()">Continue</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+      <button type="button" class="mobile-acct-toggle" onclick="toggleMobileSignup()">Already have an account? <strong>Sign in</strong></button>
+    </div>
+
+    <div id="mobileCompleteFields" style="display:none">
+      <div class="acct-modal-badge">Almost there</div>
+      <h3 class="mobile-acct-title">Complete Your Account</h3>
+      <div class="mobile-acct-email-badge" id="mobileCompleteEmail"></div>
+      <div class="mobile-acct-error" id="mobileCompleteError" role="alert" style="display:none"></div>
+      <div class="mobile-acct-pair">
+        <div class="mobile-acct-field"><input type="text" id="mobileCompleteFirst" placeholder="First name" autocomplete="given-name" aria-label="First name"></div>
+        <div class="mobile-acct-field"><input type="text" id="mobileCompleteLast" placeholder="Last name (optional)" autocomplete="family-name" aria-label="Last name"></div>
+      </div>
+      <div class="mobile-acct-field"><input type="tel" id="mobileCompletePhone" placeholder="Phone (optional)" autocomplete="tel" aria-label="Phone"></div>
+      <button type="button" class="mobile-acct-submit" onclick="mobileCompleteSignup()">Finish</button>
+      <p class="mobile-acct-privacy">Your information is never sold or rented.</p>
+    </div>
+  </div>
+
+  <!-- SIGNED IN -->
+  <div class="mobile-acct-section mobile-acct-user" id="mobileAcctUser" style="display:none">
+    <div class="mobile-acct-avatar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </div>
+    <h3 class="mobile-acct-title" id="mobileUserName">My Account</h3>
+    <div class="mobile-acct-email" id="mobileUserEmail"></div>
+    <div class="mobile-acct-tools">
+      <button type="button" onclick="closeMobile();openAcctModal()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+        My Account
+      </button>
+      <button type="button" onclick="closeMobile();openAfford()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        Affordability
+      </button>
+      <button type="button" onclick="closeMobile();openQA()" class="mobile-tool-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Local Q&amp;A
+      </button>
+    </div>
+    <button type="button" class="mobile-admin-btn" id="mobileMenuAdmin" onclick="closeMobile();openAdmin()" style="display:none">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-2.82 1.18V21a2 2 0 01-4 0v-.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68 1.65 1.65 0 0010 3.17V3a2 2 0 014 0v.09a1.65 1.65 0 002.82 1.18l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09A1.65 1.65 0 0019.4 15z"/></svg>
+      Admin Dashboard
+    </button>
+    <button type="button" class="mobile-signout-btn" onclick="signOutAcct()">Sign Out</button>
+  </div>
+
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="toggleTheme()" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
+  </div>
 </div>
+<!-- Scrim: must come right after #mobileMenu (CSS uses #mobileMenu.open + .menu-scrim). -->
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
 </header>
 
-<main>
+<main id="main">
 <!-- ═══════════════ HERO ═══════════════ -->
-<section class="hero">
-  <div class="hero-bg">
-    <!-- Hero background image (replace with video embed when ready to go live) -->
-    <div class="hero-bg-fallback"></div>
-    <div class="hero-bg-overlay"></div>
-  </div>
+<section class="hero home-hero">
+  <div class="container hero-grid">
   <div class="hero-content">
-    <div class="hero-badge"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Real Estate Western North Carolina"> Keller Williams Great Smokies</div>
+    <p class="hero-badge"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Real Estate Western North Carolina" width="40" height="20"> Keller Williams Great Smokies</p>
     <h1 class="hero-title">Find Your Place<br>in the <em>Mountains</em></h1>
     <p class="hero-sub">Trusted guidance for buying and selling homes, land, and investment property across Western North Carolina's most beautiful communities.</p>
-    <div class="hero-search">
-      <div class="hero-search-tabs">
-        <button class="hs-tab active" onclick="setSearchType('buy',this)">Buy</button>
-        <button class="hs-tab" onclick="setSearchType('sell',this)">Sell</button>
-        <button class="hs-tab" onclick="setSearchType('land',this)">Land</button>
-      </div>
-      <div class="hero-search-bar" id="heroSearchBar">
-        <div class="hs-field hs-multi-field" id="hsLocField" onclick="toggleHsLocDropdown(event)">
-          <span class="hs-label">Location</span>
-          <span class="hs-multi-label" id="hsLocLabel">All of Western NC</span>
-          <div class="sr-multi-dropdown hs-loc-dropdown" id="hsLocDropdown" onclick="event.stopPropagation()">
-            <label class="sr-multi-option"><input type="checkbox" value="Waynesville" onchange="hsLocChanged()"><span>Waynesville</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Sylva" onchange="hsLocChanged()"><span>Sylva</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Maggie Valley" onchange="hsLocChanged()"><span>Maggie Valley</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Bryson City" onchange="hsLocChanged()"><span>Bryson City</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Cashiers" onchange="hsLocChanged()"><span>Cashiers / Highlands</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Franklin" onchange="hsLocChanged()"><span>Franklin</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Dillsboro" onchange="hsLocChanged()"><span>Dillsboro</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Cullowhee" onchange="hsLocChanged()"><span>Cullowhee</span></label>
-            <label class="sr-multi-option"><input type="checkbox" value="Asheville" onchange="hsLocChanged()"><span>Asheville / Buncombe</span></label>
-          </div>
-        </div>
-        <div class="hs-field">
-          <span class="hs-label">Property Type</span>
-          <select class="hs-select" id="hsType">
-            <option value="">All Types</option>
-            <option value="home">Single Family</option>
-            <option value="cabin">Cabin</option>
-            <option value="multifamily">Multi-Family</option>
-            <option value="land">Land / Acreage</option>
-            <option value="townhome">Townhome / Condo</option>
-          </select>
-        </div>
-        <div class="hs-field hp-field" id="hpField">
-          <span class="hs-label">Price Range</span>
-          <div class="hp-trigger" id="hpTrigger" onclick="hpMobileTap()">
-            <span class="hp-placeholder" id="hpTriggerText">Any Price</span>
-          </div>
-          <!-- Desktop: hover popover -->
-          <div class="hp-pop" id="hpPop">
-            <div class="hp-pop-inner">
-            <div class="hp-pop-label">Set Your Price Range</div>
-            <div class="hp-pop-slider ps-wrap" id="ps-hero">
-              <div class="ps-display" id="psd-hero"></div>
-              <div class="ps-track" id="pst-hero"><div class="ps-fill" id="psf-hero"></div><div class="ps-thumb idle" id="psa-hero"></div><div class="ps-thumb idle" id="psb-hero"></div></div>
-              <div class="ps-ticks"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div>
-            </div>
-            <div class="hp-quick-label">Quick Select</div>
-            <div class="hp-presets">
-              <button class="hp-preset" onclick="hpPreset(0,200000)">Under $200K</button>
-              <button class="hp-preset" onclick="hpPreset(200000,400000)">$200K – $400K</button>
-              <button class="hp-preset" onclick="hpPreset(400000,700000)">$400K – $700K</button>
-              <button class="hp-preset" onclick="hpPreset(700000,1000000)">$700K – $1M</button>
-              <button class="hp-preset" onclick="hpPreset(1000000,2000000)">$1M+</button>
-              <button class="hp-preset" onclick="hpPreset(0,0)" style="color:var(--text-muted)">Reset</button>
-            </div>
-            </div>
-          </div>
-          <input type="hidden" id="hsPrice" value="">
-        </div>
-
-        <div class="hs-field" id="hsBedField">
-          <span class="hs-label">Bedrooms</span>
-          <select class="hs-select" id="hsBeds">
-            <option value="">Any</option>
-            <option value="2">2+</option>
-            <option value="3">3+</option>
-            <option value="4">4+</option>
-            <option value="5">5+</option>
-          </select>
-        </div>
-        <div class="hs-field" id="hsBathField">
-          <span class="hs-label">Bathrooms</span>
-          <select class="hs-select" id="hsBaths">
-            <option value="">Any</option>
-            <option value="1">1+</option>
-            <option value="2">2+</option>
-            <option value="3">3+</option>
-            <option value="4">4+</option>
-          </select>
-        </div>
-        <div class="hs-field hp-field" id="hlField">
-          <span class="hs-label">Lot Size</span>
-          <div class="hp-trigger" id="hlTrigger" onclick="hlMobileTap()">
-            <span class="hp-placeholder" id="hlTriggerText">Any Lot Size</span>
-          </div>
-          <!-- Desktop: hover popover -->
-          <div class="hp-pop" id="hlPop">
-            <div class="hp-pop-inner">
-            <div class="hp-pop-label">Set Your Lot Size</div>
-            <div class="hp-pop-slider ps-wrap" id="ps-lot-hero">
-              <div class="ps-display" id="psd-lot-hero"></div>
-              <div class="ps-track" id="pst-lot-hero"><div class="ps-fill" id="psf-lot-hero"></div><div class="ps-thumb idle" id="psa-lot-hero"></div><div class="ps-thumb idle" id="psb-lot-hero"></div></div>
-              <div class="ps-ticks"><span>0</span><span>1 ac</span><span>5 ac</span><span>15 ac</span><span>25+ ac</span></div>
-            </div>
-            <div class="hp-quick-label">Quick Select</div>
-            <div class="hp-presets">
-              <button class="hp-preset" data-val="0-0.5" onclick="hlPreset(this)">Under 1/2 Acre</button>
-              <button class="hp-preset" data-val="0.5-1" onclick="hlPreset(this)">1/2 to 1 Acre</button>
-              <button class="hp-preset" data-val="1-3" onclick="hlPreset(this)">1 to 3 Acres</button>
-              <button class="hp-preset" data-val="3-5" onclick="hlPreset(this)">3 to 5 Acres</button>
-              <button class="hp-preset" data-val="5-10" onclick="hlPreset(this)">5 to 10 Acres</button>
-              <button class="hp-preset" data-val="10-25" onclick="hlPreset(this)">10 to 25 Acres</button>
-              <button class="hp-preset" data-val="25-" onclick="hlPreset(this)">25+ Acres</button>
-              <button class="hp-preset" data-val="" onclick="hlPreset(this)" style="color:var(--text-muted)">Reset</button>
-            </div>
-            </div>
-          </div>
-          <input type="hidden" id="hsLot" value="">
-        </div>
-        <div class="hs-field hs-restrict-gated" id="hsRestrictField" onclick="if(!_acctLoggedIn){event.preventDefault();event.stopPropagation();openAcctModal();}">
-          <span class="hs-label">Restrictions</span>
-          <select class="hs-select hs-restrict-select" id="hsRestrict" disabled>
-            <option value="">Any</option>
-            <option value="unrestricted">Unrestricted</option>
-            <option value="restricted">Restrictions</option>
-          </select>
-          <div class="hs-restrict-lock-overlay" id="hsRestrictOverlay">
-            <span>Create account to filter</span>
-          </div>
-        </div>
-        <button class="hs-btn" id="hsSearchBtn" onclick="heroSearch()">
-          <svg class="hs-btn-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <span class="hs-btn-spinner" aria-hidden="true"></span>
-          Search
-        </button>
-      </div>
-      <!-- Text search row -->
-      <div class="hero-search-text" id="heroSearchText">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-        <input type="text" class="hs-text-input" id="hsTextQuery" placeholder="Search by address, MLS#, or keyword..." autocomplete="off" onkeydown="if(event.key==='Enter'){this.blur();heroSearch()}">
-      </div>
-      <!-- SELL FORM (hidden by default, shown when Sell tab active) -->
-      <div class="hero-sell-form" id="heroSellForm" style="display:none">
-        <div class="hsf-row">
-          <div class="hsf-field">
-            <span class="hs-label">First Name <span class="hsf-req">*</span></span>
-            <input type="text" class="hsf-input" id="hsfFirst" placeholder="First name" required>
-            <div class="hsf-error" id="hsfFirstErr">First name is required</div>
-          </div>
-          <div class="hsf-field">
-            <span class="hs-label">Last Name <span class="hsf-req">*</span></span>
-            <input type="text" class="hsf-input" id="hsfLast" placeholder="Last name" required>
-            <div class="hsf-error" id="hsfLastErr">Last name is required</div>
-          </div>
-          <div class="hsf-field">
-            <span class="hs-label">Email <span class="hsf-req">*</span></span>
-            <input type="email" class="hsf-input" id="hsfEmail" placeholder="you@example.com" required>
-            <div class="hsf-error" id="hsfEmailErr">Valid email is required</div>
-          </div>
-          <div class="hsf-field">
-            <span class="hs-label">Phone <span class="hsf-req">*</span></span>
-            <input type="tel" class="hsf-input" id="hsfPhone" placeholder="(555) 555-5555" required>
-            <div class="hsf-error" id="hsfPhoneErr">Phone number is required</div>
-          </div>
-        </div>
-        <div class="hsf-row-2">
-          <div class="hsf-field">
-            <span class="hs-label">Tell Me About Your Property <span class="hsf-opt">(optional)</span></span>
-            <textarea class="hsf-input hsf-textarea" id="hsfProperty" placeholder="Location, type of property, approximate acreage, any details you'd like to share..."></textarea>
-          </div>
-          <div class="hsf-field">
-            <span class="hs-label">Create Password <span class="hsf-opt">(optional)</span></span>
-            <div class="hsf-pw-wrap">
-              <input type="password" class="hsf-input" id="hsfPassword" placeholder="Min 8 characters">
-              <button class="hsf-pw-toggle" onclick="toggleSellPw()" id="hsfPwToggle" type="button">Show</button>
-            </div>
-            <div class="hsf-pw-note">Save favorites, get alerts, and track your home's value.</div>
-          </div>
-        </div>
-        <button class="hs-btn hsf-submit" onclick="submitSellForm()">
-          <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--bg);fill:none;stroke-width:2"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
-          Get Your Free Market Analysis
-        </button>
-        <div class="hsf-success" id="hsfSuccess" style="display:none">
-          <svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>
-          <span>Thank you! Cory will be in touch within 24 hours.</span>
-        </div>
-      </div>
-      <div class="hero-search-note">
-        <svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>
-        <span id="hsNote">Searching homes, cabins, and land across 8+ WNC counties</span>
-      </div>
+    <!-- The LCP image: eager, high priority, sized so nothing shifts. -->
+    <div class="hero-photo">
+      <img src="images/hero-bg-1200.webp" srcset="images/hero-bg-800.webp 800w, images/hero-bg-1200.webp 1200w, images/hero-bg.webp 1600w" sizes="(min-width: 1100px) 50vw, 100vw" width="1600" height="1066" alt="Aerial view of rolling Western North Carolina mountains, farmland and a winding road at sunset" fetchpriority="high" decoding="async">
     </div>
-    <div class="hero-actions">
-      <a href="what-is-my-home-worth-western-nc.html" class="btn-secondary" style="flex:1;max-width:410px;justify-content:center;text-align:center;animation:fadeUp 1s cubic-bezier(0.16,1,0.3,1) 1s both">What's my home worth?</a>
-      <a href="#contact" class="btn-secondary" style="flex:1;max-width:410px;justify-content:center;text-align:center;animation:fadeUp 1s cubic-bezier(0.16,1,0.3,1) 1.1s both">Or schedule a consultation with Cory</a>
+    <div class="hero-search" id="heroSearch">
+      <div class="seg hero-search-tabs" role="group" aria-label="Search for">
+        <button type="button" class="seg-item hs-tab active" aria-pressed="true" onclick="setSearchType('buy',this,event)">Buy</button>
+        <button type="button" class="seg-item hs-tab" aria-pressed="false" onclick="setSearchType('land',this,event)">Land</button>
+        <button type="button" class="seg-item hs-tab" aria-pressed="false" onclick="setSearchType('sell',this,event)">Sell</button>
+      </div>
+      <!-- Buy and Land: one plain-words field plus filter chips. Sell swaps in the form below. -->
+      <div class="hs-panel" id="hsFind">
+        <div class="search-pill hero-search-text" id="heroSearchText">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" class="hs-text-input" id="hsTextQuery" placeholder="Town, address, or MLS#" aria-label="Search by town, address, MLS number, or describe the home you want" autocomplete="off" enterkeyhint="search" onkeydown="if(event.key==='Enter'){this.blur();heroSearch()}">
+          <button type="button" class="btn btn-primary hs-btn" id="hsSearchBtn" onclick="heroSearch()"><span class="hs-btn-spinner" aria-hidden="true"></span><span class="hs-btn-label">Search</span></button>
+        </div>
+        <div class="hs-chips" id="heroSearchBar" role="group" aria-label="Search filters">
+          <button type="button" class="chip hs-chip" id="hsLocField" onclick="toggleHsLocDropdown(event)" aria-haspopup="dialog"><span class="sr-only">Location: </span><span id="hsLocLabel">All of Western NC</span><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <label class="chip hs-chip hs-select-chip" id="hsTypeField"><span class="sr-only">Property type</span><select class="hs-select" id="hsType">
+            <option value="">Any type</option>
+            <option value="home">Single family</option>
+            <option value="cabin">Cabin</option>
+            <option value="multifamily">Multi-family</option>
+            <option value="land">Land and acreage</option>
+            <option value="townhome">Townhome or condo</option>
+          </select><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
+          <div class="hs-field hp-field" id="hpField">
+            <button type="button" class="chip hs-chip hp-trigger" id="hpTrigger" onclick="hpMobileTap()" aria-haspopup="dialog"><span class="sr-only">Price: </span><span class="hp-placeholder" id="hpTriggerText">Any price</span><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+            <input type="hidden" id="hsPrice" value="">
+          </div>
+          <label class="chip hs-chip hs-select-chip" id="hsBedField"><span class="sr-only">Bedrooms</span><select class="hs-select" id="hsBeds">
+            <option value="">Any beds</option>
+            <option value="2">2+ beds</option>
+            <option value="3">3+ beds</option>
+            <option value="4">4+ beds</option>
+            <option value="5">5+ beds</option>
+          </select><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
+          <label class="chip hs-chip hs-select-chip" id="hsBathField"><span class="sr-only">Bathrooms</span><select class="hs-select" id="hsBaths">
+            <option value="">Any baths</option>
+            <option value="1">1+ baths</option>
+            <option value="2">2+ baths</option>
+            <option value="3">3+ baths</option>
+            <option value="4">4+ baths</option>
+          </select><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
+          <div class="hs-field hp-field" id="hlField">
+            <button type="button" class="chip hs-chip hp-trigger" id="hlTrigger" onclick="hlMobileTap()" aria-haspopup="dialog"><span class="sr-only">Lot size: </span><span class="hp-placeholder" id="hlTriggerText">Any lot size</span><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+            <input type="hidden" id="hsLot" value="">
+          </div>
+          <div class="chip hs-chip hs-select-chip hs-restrict" id="hsRestrictField">
+            <select class="hs-select hs-restrict-select" id="hsRestrict" aria-label="Restrictions">
+              <option value="">Restrictions: any</option>
+              <option value="unrestricted">Unrestricted</option>
+              <option value="restricted">Has restrictions</option>
+            </select><svg class="hs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </div>
+        </div>
+      </div>
+      <!-- Sell tab: free market analysis request (submitSellForm saves it as a lead). -->
+      <div class="hero-sell-form" id="heroSellForm" hidden>
+        <div class="hsf-grid">
+          <div class="field hsf-field">
+            <label class="field-label" for="hsfFirst">First name</label>
+            <input type="text" class="input hsf-input" id="hsfFirst" autocomplete="given-name" required>
+            <p class="field-error hsf-error" id="hsfFirstErr" role="alert">First name is required</p>
+          </div>
+          <div class="field hsf-field">
+            <label class="field-label" for="hsfLast">Last name</label>
+            <input type="text" class="input hsf-input" id="hsfLast" autocomplete="family-name" required>
+            <p class="field-error hsf-error" id="hsfLastErr" role="alert">Last name is required</p>
+          </div>
+          <div class="field hsf-field">
+            <label class="field-label" for="hsfEmail">Email</label>
+            <input type="email" class="input hsf-input" id="hsfEmail" autocomplete="email" autocapitalize="none" placeholder="you@example.com" required>
+            <p class="field-error hsf-error" id="hsfEmailErr" role="alert">Valid email is required</p>
+          </div>
+          <div class="field hsf-field">
+            <label class="field-label" for="hsfPhone">Phone <span class="hsf-opt">(optional)</span></label>
+            <input type="tel" class="input hsf-input" id="hsfPhone" autocomplete="tel" placeholder="(555) 555-5555">
+            <p class="field-error hsf-error" id="hsfPhoneErr" role="alert">Phone number is required</p>
+          </div>
+        </div>
+        <div class="field hsf-field">
+          <label class="field-label" for="hsfProperty">Tell me about your property <span class="hsf-opt">(optional)</span></label>
+          <textarea class="textarea hsf-input hsf-textarea" id="hsfProperty" rows="3" placeholder="Location, type of property, approximate acreage, any details you'd like to share..."></textarea>
+        </div>
+        <details class="accordion hsf-more">
+          <summary>Save your info with a free account <span class="hsf-opt">(optional)</span><svg class="accordion-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="accordion-body">
+            <div class="field hsf-field">
+              <label class="field-label" for="hsfPassword">Create password</label>
+              <div class="hsf-pw-wrap">
+                <input type="password" class="input hsf-input" id="hsfPassword" placeholder="Min 8 characters" autocomplete="new-password" minlength="8">
+                <button class="btn btn-ghost btn-sm hsf-pw-toggle" onclick="toggleSellPw()" id="hsfPwToggle" type="button">Show</button>
+              </div>
+              <p class="field-hint hsf-pw-note">Save favorites, get alerts, and track your home's value.</p>
+              <p class="field-error hsf-error" id="hsfPasswordErr" role="alert">Use at least 8 characters</p>
+            </div>
+          </div>
+        </details>
+        <button type="button" class="btn btn-primary btn-block hsf-submit" onclick="submitSellForm()">Get Your Free Market Analysis</button>
+        <p class="hsf-success" id="hsfSuccess" role="status" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>
+          <span>Thank you! Cory will be in touch within 24 hours.</span>
+        </p>
+      </div>
+      <p class="hero-search-note"><span id="hsNote">Searching homes, cabins, and land across 8+ WNC counties</span></p>
+    </div>
+
+    <!-- Quick ways in: one tap each. -->
+    <nav class="rows hero-rows hero-actions" aria-label="Quick links">
+      <a class="row" href="#listings" onclick="return _homeOpenSearch(event)">
+        <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>
+        <span class="row-label">Homes for sale</span><span class="row-meta">Map and list</span>
+        <svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </a>
+      <a class="row" href="#listings" onclick="return _homeOpenSearch(event,{type:'Land'})">
+        <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l6-11 4 7 3-4 5 8z"/></svg>
+        <span class="row-label">Land and acreage</span><span class="row-meta">Lots and tracts</span>
+        <svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </a>
+      <a class="row" href="what-is-my-home-worth-western-nc.html">
+        <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        <span class="row-label">What's my home worth?</span><span class="row-meta">Free estimate</span>
+        <svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </a>
+      <a class="row" href="#contact">
+        <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span class="row-label">Or schedule a consultation with Cory</span>
+        <svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </a>
+    </nav>
+  </div>
+  </div>
+
+  <!-- Location: a popover under its chip (Motion.popover). -->
+  <div class="popover hs-pop hs-loc-pop" id="hsLocDropdown" role="dialog" aria-label="Choose areas">
+    <p class="hs-pop-title">Areas</p>
+    <div class="hs-loc-list">
+      <label class="check"><input type="checkbox" value="Waynesville" onchange="hsLocChanged()"><span>Waynesville</span></label>
+      <label class="check"><input type="checkbox" value="Sylva" onchange="hsLocChanged()"><span>Sylva</span></label>
+      <label class="check"><input type="checkbox" value="Maggie Valley" onchange="hsLocChanged()"><span>Maggie Valley</span></label>
+      <label class="check"><input type="checkbox" value="Bryson City" onchange="hsLocChanged()"><span>Bryson City</span></label>
+      <label class="check"><input type="checkbox" value="Cashiers" onchange="hsLocChanged()"><span>Cashiers / Highlands</span></label>
+      <label class="check"><input type="checkbox" value="Franklin" onchange="hsLocChanged()"><span>Franklin</span></label>
+      <label class="check"><input type="checkbox" value="Dillsboro" onchange="hsLocChanged()"><span>Dillsboro</span></label>
+      <label class="check"><input type="checkbox" value="Cullowhee" onchange="hsLocChanged()"><span>Cullowhee</span></label>
+      <label class="check"><input type="checkbox" value="Asheville" onchange="hsLocChanged()"><span>Asheville / Buncombe</span></label>
+    </div>
+    <div class="hs-pop-foot">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="hsLocClear()">Clear</button>
+      <button type="button" class="btn btn-primary btn-sm" data-close>Done</button>
     </div>
   </div>
-  <div class="hero-scroll"><span>Scroll</span><div class="scroll-line"></div></div>
-        <!-- Mobile: bottom sheet -->
-        <div class="hp-overlay" id="hpOverlay" onclick="hpCloseSheet()"></div>
-        <div class="hp-sheet" id="hpSheet">
-          <div class="hp-sheet-handle"></div>
-          <div class="hp-pop-label">Set Your Price Range</div>
-          <div class="hp-pop-slider ps-wrap" id="ps-hero-m">
-            <div class="ps-display" id="psd-hero-m"></div>
-            <div class="ps-track" id="pst-hero-m"><div class="ps-fill" id="psf-hero-m"></div><div class="ps-thumb idle" id="psa-hero-m"></div><div class="ps-thumb idle" id="psb-hero-m"></div></div>
-            <div class="ps-ticks"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div>
-          </div>
-          <div class="hp-quick-label">Quick Select</div>
-          <div class="hp-presets">
-            <button class="hp-preset" onclick="hpPreset(0,200000)">Under $200K</button>
-            <button class="hp-preset" onclick="hpPreset(200000,400000)">$200K – $400K</button>
-            <button class="hp-preset" onclick="hpPreset(400000,700000)">$400K – $700K</button>
-            <button class="hp-preset" onclick="hpPreset(700000,1000000)">$700K – $1M</button>
-            <button class="hp-preset" onclick="hpPreset(1000000,2000000)">$1M+</button>
-            <button class="hp-preset" onclick="hpPreset(0,0)" style="color:var(--text-muted)">Reset</button>
-          </div>
-          <button class="hp-sheet-done" onclick="hpCloseSheet()">Done</button>
-        </div>
-        <!-- Mobile: lot size bottom sheet -->
-        <div class="hp-overlay" id="hlOverlay" onclick="hlCloseSheet()"></div>
-        <div class="hp-sheet" id="hlSheet">
-          <div class="hp-sheet-handle"></div>
-          <div class="hp-pop-label">Set Your Lot Size</div>
-          <div class="hp-pop-slider ps-wrap" id="ps-lot-hero-m">
-            <div class="ps-display" id="psd-lot-hero-m"></div>
-            <div class="ps-track" id="pst-lot-hero-m"><div class="ps-fill" id="psf-lot-hero-m"></div><div class="ps-thumb idle" id="psa-lot-hero-m"></div><div class="ps-thumb idle" id="psb-lot-hero-m"></div></div>
-            <div class="ps-ticks"><span>0</span><span>1 ac</span><span>5 ac</span><span>15 ac</span><span>25+ ac</span></div>
-          </div>
-          <div class="hp-quick-label">Quick Select</div>
-          <div class="hp-presets">
-            <button class="hp-preset" data-val="0-0.5" onclick="hlPreset(this)">Under 1/2 Acre</button>
-            <button class="hp-preset" data-val="0.5-1" onclick="hlPreset(this)">1/2 to 1 Acre</button>
-            <button class="hp-preset" data-val="1-3" onclick="hlPreset(this)">1 to 3 Acres</button>
-            <button class="hp-preset" data-val="3-5" onclick="hlPreset(this)">3 to 5 Acres</button>
-            <button class="hp-preset" data-val="5-10" onclick="hlPreset(this)">5 to 10 Acres</button>
-            <button class="hp-preset" data-val="10-25" onclick="hlPreset(this)">10 to 25 Acres</button>
-            <button class="hp-preset" data-val="25-" onclick="hlPreset(this)">25+ Acres</button>
-            <button class="hp-preset" data-val="" onclick="hlPreset(this)" style="color:var(--text-muted)">Reset</button>
-          </div>
-          <button class="hp-sheet-done" onclick="hlCloseSheet()">Done</button>
-        </div>
+
+  <!-- Price: popover on tablet and desktop -->
+  <div class="popover hs-pop hp-pop" id="hpPop" role="dialog" aria-label="Price range">
+    <p class="hs-pop-title">Price range</p>
+    <div class="hp-pop-slider ps-wrap" id="ps-hero">
+      <div class="ps-display" id="psd-hero"></div>
+      <div class="ps-track" id="pst-hero"><div class="ps-fill" id="psf-hero"></div><div class="ps-thumb idle" id="psa-hero"></div><div class="ps-thumb idle" id="psb-hero"></div></div>
+      <div class="ps-ticks" aria-hidden="true"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div>
+    </div>
+    <div class="hp-presets" role="group" aria-label="Quick price ranges">
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="0-200000">Under $200K</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="200000-400000">$200K to $400K</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="400000-700000">$400K to $700K</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="700000-1000000">$700K to $1M</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="1000000-">$1M+</button>
+      <button type="button" class="btn btn-ghost btn-sm hp-preset hp-reset" data-pv="">Reset</button>
+    </div>
+    <div class="hs-pop-foot"><button type="button" class="btn btn-primary btn-sm" data-close>Done</button></div>
+  </div>
+
+  <!-- Lot size: popover on tablet and desktop -->
+  <div class="popover hs-pop hp-pop" id="hlPop" role="dialog" aria-label="Lot size">
+    <p class="hs-pop-title">Lot size</p>
+    <div class="hp-pop-slider ps-wrap" id="ps-lot-hero">
+      <div class="ps-display" id="psd-lot-hero"></div>
+      <div class="ps-track" id="pst-lot-hero"><div class="ps-fill" id="psf-lot-hero"></div><div class="ps-thumb idle" id="psa-lot-hero"></div><div class="ps-thumb idle" id="psb-lot-hero"></div></div>
+      <div class="ps-ticks" aria-hidden="true"><span>0</span><span>1 ac</span><span>5 ac</span><span>15 ac</span><span>25+ ac</span></div>
+    </div>
+    <div class="hp-presets" role="group" aria-label="Quick lot sizes">
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="0-0.5" onclick="hlPreset(this)">Under 1/2 Acre</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="0.5-1" onclick="hlPreset(this)">1/2 to 1 Acre</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="1-3" onclick="hlPreset(this)">1 to 3 Acres</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="3-5" onclick="hlPreset(this)">3 to 5 Acres</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="5-10" onclick="hlPreset(this)">5 to 10 Acres</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="10-25" onclick="hlPreset(this)">10 to 25 Acres</button>
+      <button type="button" class="chip hp-preset" aria-pressed="false" data-val="25-" onclick="hlPreset(this)">25+ Acres</button>
+      <button type="button" class="btn btn-ghost btn-sm hp-preset hp-reset" data-val="" onclick="hlPreset(this)">Reset</button>
+    </div>
+    <div class="hs-pop-foot"><button type="button" class="btn btn-primary btn-sm" data-close>Done</button></div>
+  </div>
+
+  <!-- Price: bottom sheet on phones (Motion.sheet, drag down to close) -->
+  <div class="sheet hp-sheet" id="hpSheet" role="dialog" aria-modal="true" aria-labelledby="hpSheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <p class="sheet-title" id="hpSheetTitle">Price range</p>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="hp-pop-slider ps-wrap" id="ps-hero-m">
+        <div class="ps-display" id="psd-hero-m"></div>
+        <div class="ps-track" id="pst-hero-m"><div class="ps-fill" id="psf-hero-m"></div><div class="ps-thumb idle" id="psa-hero-m"></div><div class="ps-thumb idle" id="psb-hero-m"></div></div>
+        <div class="ps-ticks" aria-hidden="true"><span>$0</span><span>$500K</span><span>$1M</span><span>$1.5M</span><span>$2M+</span></div>
+      </div>
+      <div class="hp-presets" role="group" aria-label="Quick price ranges">
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="0-200000">Under $200K</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="200000-400000">$200K to $400K</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="400000-700000">$400K to $700K</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="700000-1000000">$700K to $1M</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-pv="1000000-">$1M+</button>
+        <button type="button" class="btn btn-ghost btn-sm hp-preset hp-reset" data-pv="">Reset</button>
+      </div>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn btn-primary btn-block hp-sheet-done" data-close>Done</button></div>
+  </div>
+
+  <!-- Lot size: bottom sheet on phones -->
+  <div class="sheet hp-sheet" id="hlSheet" role="dialog" aria-modal="true" aria-labelledby="hlSheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <p class="sheet-title" id="hlSheetTitle">Lot size</p>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="hp-pop-slider ps-wrap" id="ps-lot-hero-m">
+        <div class="ps-display" id="psd-lot-hero-m"></div>
+        <div class="ps-track" id="pst-lot-hero-m"><div class="ps-fill" id="psf-lot-hero-m"></div><div class="ps-thumb idle" id="psa-lot-hero-m"></div><div class="ps-thumb idle" id="psb-lot-hero-m"></div></div>
+        <div class="ps-ticks" aria-hidden="true"><span>0</span><span>1 ac</span><span>5 ac</span><span>15 ac</span><span>25+ ac</span></div>
+      </div>
+      <div class="hp-presets" role="group" aria-label="Quick lot sizes">
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="0-0.5" onclick="hlPreset(this)">Under 1/2 Acre</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="0.5-1" onclick="hlPreset(this)">1/2 to 1 Acre</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="1-3" onclick="hlPreset(this)">1 to 3 Acres</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="3-5" onclick="hlPreset(this)">3 to 5 Acres</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="5-10" onclick="hlPreset(this)">5 to 10 Acres</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="10-25" onclick="hlPreset(this)">10 to 25 Acres</button>
+        <button type="button" class="chip hp-preset" aria-pressed="false" data-val="25-" onclick="hlPreset(this)">25+ Acres</button>
+        <button type="button" class="btn btn-ghost btn-sm hp-preset hp-reset" data-val="" onclick="hlPreset(this)">Reset</button>
+      </div>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn btn-primary btn-block hp-sheet-done" data-close>Done</button></div>
+  </div>
 </section>
 
 <!-- ═══════════════ STATS ═══════════════ -->
-<div class="stats-bar">
-  <div class="stat-item reveal"><div class="stat-number">8+</div><div class="stat-label">Counties Served</div></div>
-  <div class="stat-item reveal"><div class="stat-number">100%</div><div class="stat-label">Client Dedication</div></div>
-  <div class="stat-item reveal"><div class="stat-number">WNC</div><div class="stat-label">Local Expert</div></div>
-  <div class="stat-item reveal"><div class="stat-number" id="reviewStatNum">5★</div><div class="stat-label">Google Reviews</div></div>
+<div class="container stats-bar">
+  <div class="stat-item"><div class="stat-number">8+</div><div class="stat-label">Counties Served</div></div>
+  <div class="stat-item"><div class="stat-number">100%</div><div class="stat-label">Client Dedication</div></div>
+  <div class="stat-item"><div class="stat-number">WNC</div><div class="stat-label">Local Expert</div></div>
+  <div class="stat-item"><div class="stat-number" id="reviewStatNum">5★</div><div class="stat-label">Google Reviews</div></div>
 </div>
 
 <!-- ═══════════════ ABOUT ═══════════════ -->
-<section class="about" id="about">
-  <div class="reveal" style="position:relative">
+<section class="section container about cv-auto" id="about">
+  <div class="about-media reveal">
     <div class="about-img">
-      <img src="images/about-cory.webp" data-production-src="images/cory-coleman-real-estate-broker-western-north-carolina.png" alt="Cory Coleman - Real Estate Broker, Keller Williams Great Smokies, Western North Carolina" loading="lazy">
+      <img src="images/about-cory.webp" data-production-src="images/cory-coleman-real-estate-broker-western-north-carolina.png" alt="Cory Coleman - Real Estate Broker, Keller Williams Great Smokies, Western North Carolina" loading="lazy" decoding="async" width="1200" height="1200">
     </div>
-    <div class="about-accent"></div>
-    <div class="about-kw"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Broker Cory Coleman Western NC" loading="lazy"><div class="kw-num">KW</div><div class="kw-text">Great Smokies</div></div>
+    <div class="about-kw"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Broker Cory Coleman Western NC" loading="lazy" width="48" height="24"><div class="kw-num">KW</div><div class="kw-text">Great Smokies</div></div>
   </div>
-  <div class="about-text reveal">
-    <div class="section-label">About Cory</div>
+  <div class="about-text">
+    <div class="section-label eyebrow">About Cory</div>
     <h2 class="section-title">Honest Guidance.<br><em>Real Results.</em></h2>
-    <p>When you work with me, you get a broker who listens closely, communicates clearly, and follows through on every detail. You'll always know what's happening and why — with honest guidance through every step.</p>
+    <p>When you work with me, you get a broker who listens closely, communicates clearly, and follows through on every detail. You'll always know what's happening and why, with honest guidance through every step.</p>
     <p>Whether you're buying a mountain home, selling land, or investing in property across Western North Carolina, my approach is straightforward and client-focused. I handle the details so you can focus on your next move with confidence.</p>
     <p><a href="about-cory-coleman.html">More about Cory Coleman, Sylva NC real estate agent</a>, including license, service area, and how to reach him directly.</p>
     <div class="about-values">
-      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div class="value-title">Local Expertise</div><div class="value-desc">Deep roots across Western NC.</div></div>
-      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/></svg><div class="value-title">Strategic Marketing</div><div class="value-desc">Professional photos & video tours.</div></div>
-      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><div class="value-title">Negotiation Skills</div><div class="value-desc">Proven results for buyers & sellers.</div></div>
-      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><div class="value-title">Personal Touch</div><div class="value-desc">You deal directly with me.</div></div>
+      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div class="value-title">Local Expertise</div><div class="value-desc">Deep roots across Western NC.</div></div>
+      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/></svg><div class="value-title">Strategic Marketing</div><div class="value-desc">Professional photos & video tours.</div></div>
+      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><div class="value-title">Negotiation Skills</div><div class="value-desc">Proven results for buyers & sellers.</div></div>
+      <div class="value-item"><svg class="value-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><div class="value-title">Personal Touch</div><div class="value-desc">You deal directly with me.</div></div>
     </div>
   </div>
 </section>
 
-<div class="gold-line"></div>
-
 <!-- ═══════════════ AREAS ═══════════════ -->
-<section class="areas" id="areas">
-  <div class="areas-header reveal">
-    <div><div class="section-label">Communities</div><h2 class="section-title">Explore the <em>Smoky Mountains</em></h2></div>
+<section class="section container areas cv-auto" id="areas">
+  <div class="areas-header">
+    <div><div class="section-label eyebrow">Communities</div><h2 class="section-title">Explore the <em>Smoky Mountains</em></h2></div>
     <p>From charming downtowns to peaceful mountain acreage, Western NC has the perfect place waiting for you.</p>
   </div>
-  <div class="areas-grid">
-    <a href="towns/waynesville.html" class="area-card reveal"><img src="images/area-waynesville.webp" alt="Downtown Waynesville NC main street shops and restaurants Haywood County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Waynesville</div><div class="area-county">Haywood County</div></div></a>
-    <a href="towns/sylva.html" class="area-card reveal"><img src="images/area-sylva.webp" alt="Downtown Sylva NC cherry blossoms historic courthouse Jackson County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Sylva</div><div class="area-county">Jackson County</div></div></a>
-    <a href="towns/cashiers-highlands.html" class="area-card reveal"><img src="images/area-cashiers-highlands.webp" alt="Cashiers Highlands NC mountain plateau estate living Jackson Macon County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Cashiers / Highlands</div><div class="area-county">Jackson & Macon County</div></div></a>
-    <a href="towns/bryson-city.html" class="area-card reveal"><img src="images/area-bryson-city.webp" alt="Bryson City NC Great Smoky Mountains Railroad steam train Swain County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Bryson City</div><div class="area-county">Swain County</div></div></a>
-    <a href="towns/maggie-valley.html" class="area-card reveal"><img src="images/area-maggie-valley.webp" alt="Maggie Valley NC aerial mountain festival sunset Haywood County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Maggie Valley</div><div class="area-county">Haywood County</div></div></a>
-    <a href="towns/franklin.html" class="area-card reveal"><img src="images/area-franklin.webp" alt="Franklin NC downtown clock tower garden Macon County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Franklin</div><div class="area-county">Macon County</div></div></a>
-    <a href="towns/dillsboro.html" class="area-card reveal"><img src="images/area-dillsboro.webp" alt="Dillsboro NC artisan village shops and flowers Jackson County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Dillsboro</div><div class="area-county">Jackson County</div></div></a>
-    <a href="towns/cullowhee.html" class="area-card reveal"><img src="images/area-cullowhee.webp" alt="Cullowhee NC Western Carolina University campus clock tower Jackson County Western North Carolina" loading="lazy"><div class="area-overlay"><div class="area-name">Cullowhee</div><div class="area-county">Jackson County</div></div></a>
+  <div class="areas-grid reveal">
+    <a href="towns/waynesville.html" class="area-card" data-press><img src="images/area-waynesville.webp" alt="Downtown Waynesville NC main street shops and restaurants Haywood County Western North Carolina" loading="lazy" decoding="async" width="800" height="534"><div class="area-overlay"><div class="area-name">Waynesville</div><div class="area-county">Haywood County</div></div></a>
+    <a href="towns/sylva.html" class="area-card" data-press><img src="images/area-sylva.webp" alt="Downtown Sylva NC cherry blossoms historic courthouse Jackson County Western North Carolina" loading="lazy" decoding="async" width="800" height="534"><div class="area-overlay"><div class="area-name">Sylva</div><div class="area-county">Jackson County</div></div></a>
+    <a href="towns/cashiers-highlands.html" class="area-card" data-press><img src="images/area-cashiers-highlands.webp" alt="Cashiers Highlands NC mountain plateau estate living Jackson Macon County Western North Carolina" loading="lazy" decoding="async" width="800" height="419"><div class="area-overlay"><div class="area-name">Cashiers / Highlands</div><div class="area-county">Jackson & Macon County</div></div></a>
+    <a href="towns/bryson-city.html" class="area-card" data-press><img src="images/area-bryson-city.webp" alt="Bryson City NC Great Smoky Mountains Railroad steam train Swain County Western North Carolina" loading="lazy" decoding="async" width="800" height="387"><div class="area-overlay"><div class="area-name">Bryson City</div><div class="area-county">Swain County</div></div></a>
+    <a href="towns/maggie-valley.html" class="area-card" data-press><img src="images/area-maggie-valley.webp" alt="Maggie Valley NC aerial mountain festival sunset Haywood County Western North Carolina" loading="lazy" decoding="async" width="800" height="533"><div class="area-overlay"><div class="area-name">Maggie Valley</div><div class="area-county">Haywood County</div></div></a>
+    <a href="towns/franklin.html" class="area-card" data-press><img src="images/area-franklin.webp" alt="Franklin NC downtown clock tower garden Macon County Western North Carolina" loading="lazy" decoding="async" width="800" height="524"><div class="area-overlay"><div class="area-name">Franklin</div><div class="area-county">Macon County</div></div></a>
+    <a href="towns/dillsboro.html" class="area-card" data-press><img src="images/area-dillsboro.webp" alt="Dillsboro NC artisan village shops and flowers Jackson County Western North Carolina" loading="lazy" decoding="async" width="800" height="600"><div class="area-overlay"><div class="area-name">Dillsboro</div><div class="area-county">Jackson County</div></div></a>
+    <a href="towns/cullowhee.html" class="area-card" data-press><img src="images/area-cullowhee.webp" alt="Cullowhee NC Western Carolina University campus clock tower Jackson County Western North Carolina" loading="lazy" decoding="async" width="800" height="480"><div class="area-overlay"><div class="area-name">Cullowhee</div><div class="area-county">Jackson County</div></div></a>
   </div>
 </section>
 
 <!-- ═══════════════ POPULAR SEARCHES ═══════════════ -->
-<section class="popular-searches" id="popular-searches" style="max-width:1100px;margin:0 auto;padding:3rem 1.5rem 0">
-  <div class="reveal"><div class="section-label">Popular Searches</div><h2 class="section-title">Browse by <em>Price, Land, and Property Type</em></h2></div>
-  <div class="reveal" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.75rem;margin-top:1.75rem">
-    <a href="homes-for-sale-sylva-nc-under-300k.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Sylva Homes Under $300K</a>
-    <a href="homes-for-sale-waynesville-nc-under-400k.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Waynesville Homes Under $400K</a>
-    <a href="homes-for-sale-cashiers-nc-under-500k.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Cashiers Homes Under $500K</a>
-    <a href="waynesville-nc-homes-with-acreage.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Waynesville Homes With Acreage</a>
-    <a href="jackson-county-nc-land-for-sale.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Jackson County Land for Sale</a>
-    <a href="unrestricted-land-for-sale-franklin-nc.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Unrestricted Land in Franklin</a>
-    <a href="cabins-for-sale-maggie-valley-nc.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Maggie Valley Cabins for Sale</a>
-    <a href="mountain-cabins-bryson-city-nc.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Bryson City Mountain Cabins</a>
-    <a href="gated-communities-cashiers-nc.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Gated Communities in Cashiers</a>
-    <a href="cullowhee-nc-rental-investment-property.html" style="display:block;padding:1rem 1.25rem;border:1px solid var(--border);background:var(--bg-warm);text-decoration:none;color:var(--cream);font-size:0.95rem">Cullowhee Rental Investment Property</a>
+<section class="section-sm container popular-searches cv-auto" id="popular-searches">
+  <div><div class="section-label eyebrow">Popular Searches</div><h2 class="section-title">Browse by <em>Price, Land, and Property Type</em></h2></div>
+  <div class="rows ps-rows reveal">
+    <a class="row" href="homes-for-sale-sylva-nc-under-300k.html"><span class="row-label">Sylva Homes Under $300K</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="homes-for-sale-waynesville-nc-under-400k.html"><span class="row-label">Waynesville Homes Under $400K</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="homes-for-sale-cashiers-nc-under-500k.html"><span class="row-label">Cashiers Homes Under $500K</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="waynesville-nc-homes-with-acreage.html"><span class="row-label">Waynesville Homes With Acreage</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="jackson-county-nc-land-for-sale.html"><span class="row-label">Jackson County Land for Sale</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="unrestricted-land-for-sale-franklin-nc.html"><span class="row-label">Unrestricted Land in Franklin</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="cabins-for-sale-maggie-valley-nc.html"><span class="row-label">Maggie Valley Cabins for Sale</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="mountain-cabins-bryson-city-nc.html"><span class="row-label">Bryson City Mountain Cabins</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="gated-communities-cashiers-nc.html"><span class="row-label">Gated Communities in Cashiers</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
+    <a class="row" href="cullowhee-nc-rental-investment-property.html"><span class="row-label">Cullowhee Rental Investment Property</span><svg class="row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>
   </div>
 </section>
 
-<div class="gold-line"></div>
-
 <!-- ═══════════════ FEATURED LISTINGS ═══════════════ -->
-<section class="featured" id="listings">
-  <div class="reveal"><div class="section-label">Featured Properties</div><h2 class="section-title">Latest <em>Listings</em></h2></div>
-  <div class="featured-grid" id="featuredGrid"></div>
-  <div class="featured-cta"><a href="#contact" class="btn-primary"><span>See All Properties</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a></div>
+<section class="section container featured" id="listings">
+  <div class="featured-head">
+    <div><div class="section-label eyebrow">Featured Properties</div><h2 class="section-title">Latest <em>Listings</em></h2></div>
+    <a href="#contact" class="btn btn-ghost btn-sm featured-all-top" onclick="return _homeOpenSearch(event)">See all</a>
+  </div>
+  <!-- Kit skeleton until listings arrive; app.js swaps in the cards (Motion.swap). -->
+  <div class="featured-grid" id="featuredGrid" aria-busy="true">
+    <div class="idx-loading" role="status"><div class="featured-cards">
+      <div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+      <div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+      <div class="lcard lcard-skel" aria-hidden="true"><div class="skeleton skeleton-media"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+    </div><span class="sr-only">Loading live listings</span></div>
+    <noscript><p class="featured-noscript">Live listings need JavaScript. Call or text Cory at <a href="tel:8285066413">(828) 506-6413</a> for current homes and land for sale.</p></noscript>
+  </div>
+  <div class="featured-cta"><a href="#contact" class="btn btn-secondary" onclick="return _homeOpenSearch(event)">See All Properties</a></div>
 </section>
 
-<div class="gold-line"></div>
-
 <!-- ═══════════════ SERVICES ═══════════════ -->
-<section class="services" id="services">
-  <div class="reveal"><div class="section-label">What I Do</div><h2 class="section-title">Full-Service <em>Real Estate</em></h2></div>
+<section class="section container services cv-auto" id="services">
+  <div><div class="section-label eyebrow">What I Do</div><h2 class="section-title">Full-Service <em>Real Estate</em></h2></div>
   <div class="services-grid reveal">
     <div class="service-card">
       <div class="service-num">01</div><div class="service-title">Selling Your Home</div>
       <div class="service-desc">Strategic pricing, professional marketing, and skilled negotiation to maximize your return.</div>
+      <details class="accordion service-more"><summary>What's included<svg class="accordion-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body">
       <div class="service-step">Professional photography, video tours & staging</div><div class="service-step">Strategic pricing to attract strong offers</div><div class="service-step">Targeted marketing campaigns</div><div class="service-step">Expert negotiation & closing coordination</div>
-      <a href="what-is-my-home-worth-western-nc.html" style="display:inline-block;margin-top:1.4rem;color:var(--gold);font-weight:500;font-size:0.9rem;text-decoration:none;border-bottom:1px solid var(--gold);padding-bottom:3px">What's your home worth? &rarr;</a>
+      </div></details>
+      <a href="what-is-my-home-worth-western-nc.html" class="service-link">What's your home worth? &rarr;</a>
     </div>
     <div class="service-card">
       <div class="service-num">02</div><div class="service-title">Buying a Home</div>
       <div class="service-desc">Your goals come first as we find the right property with clear communication and market expertise.</div>
-      <div class="service-step">Personalized property search & market analysis</div><div class="service-step">Loan pre-approval guidance</div><div class="service-step">Home tours — in person or via video chat</div><div class="service-step">Offer strategy, inspections & closing</div>
+      <details class="accordion service-more"><summary>What's included<svg class="accordion-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body">
+      <div class="service-step">Personalized property search & market analysis</div><div class="service-step">Loan pre-approval guidance</div><div class="service-step">Home tours, in person or via video chat</div><div class="service-step">Offer strategy, inspections & closing</div>
+      </div></details>
     </div>
     <div class="service-card">
       <div class="service-num">03</div><div class="service-title">Land & Investment</div>
       <div class="service-desc">Local knowledge and market insight for land, vacation rentals, and investment properties.</div>
+      <details class="accordion service-more"><summary>What's included<svg class="accordion-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="accordion-body">
       <div class="service-step">Land evaluation & due diligence</div><div class="service-step">Investment property analysis</div><div class="service-step">Knowledge from Asheville to Murphy</div><div class="service-step">Long-term relationship & ongoing support</div>
+      </div></details>
     </div>
   </div>
 </section>
-
-<div class="gold-line"></div>
 
 <!-- ═══════════════ TESTIMONIALS ═══════════════ -->
-<section class="testimonials" id="testimonials">
-  <div class="testimonials-inner">
-    <div class="testimonials-header reveal"><div class="section-label" style="justify-content:center">Client Stories</div><h2 class="section-title" style="text-align:center">What People Are <em>Saying</em></h2><p>Real experiences from real clients across Western North Carolina.</p></div>
-    <div class="test-grid" id="reviewsGrid">
-      <!-- Loaded dynamically from Supabase; fallback hardcoded below -->
-      <div class="test-card reveal"><div class="test-quote">&ldquo;</div><div class="test-text">Cory has exceptional market knowledge, outstanding communication skills, and provided a personalized approach to our needs. He was responsive and reliable, always exhibiting genuine care and support.</div><div class="test-author"><div class="test-avatar">RF</div><div><div class="test-name">Rick Ferri</div><div class="test-source">Google</div><div class="test-stars"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div></div></div></div>
-      <div class="test-card reveal"><div class="test-quote">&ldquo;</div><div class="test-text">Cory showed us a variety of options and kept the search fun. When we found the old farmhouse, we all knew it was perfect. During the closing we relied heavily on Cory and he delivered.</div><div class="test-author"><div class="test-avatar">MM</div><div><div class="test-name">Marie Moceri</div><div class="test-source">Google</div><div class="test-stars"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div></div></div></div>
-      <div class="test-card reveal"><div class="test-quote">&ldquo;</div><div class="test-text">Cory video chats with us to show full property details and always gives an honest assessment. He is extremely knowledgeable across Western NC from Asheville to Murphy.</div><div class="test-author"><div class="test-avatar">CN</div><div><div class="test-name">Christian Noriega</div><div class="test-source">Google</div><div class="test-stars"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div></div></div></div>
+<section class="section testimonials cv-auto" id="testimonials">
+  <div class="container testimonials-inner">
+    <div class="testimonials-header"><div class="section-label eyebrow">Client Stories</div><h2 class="section-title">What People Are <em>Saying</em></h2><p>Real experiences from real clients across Western North Carolina.</p></div>
+    <div class="test-grid reveal" id="reviewsGrid">
+      <!-- Loaded from Supabase by renderReviews (same markup); these three show until then and with JS off. -->
+      <figure class="test-card"><div class="test-stars" role="img" aria-label="5 out of 5 stars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div><blockquote class="test-text">Cory has exceptional market knowledge, outstanding communication skills, and provided a personalized approach to our needs. He was responsive and reliable, always exhibiting genuine care and support.</blockquote><figcaption class="test-author"><span class="test-avatar" aria-hidden="true">RF</span><span class="test-who"><span class="test-name">Rick Ferri</span><span class="test-source">Google review</span></span></figcaption></figure>
+      <figure class="test-card"><div class="test-stars" role="img" aria-label="5 out of 5 stars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div><blockquote class="test-text">Cory showed us a variety of options and kept the search fun. When we found the old farmhouse, we all knew it was perfect. During the closing we relied heavily on Cory and he delivered.</blockquote><figcaption class="test-author"><span class="test-avatar" aria-hidden="true">MM</span><span class="test-who"><span class="test-name">Marie Moceri</span><span class="test-source">Google review</span></span></figcaption></figure>
+      <figure class="test-card"><div class="test-stars" role="img" aria-label="5 out of 5 stars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div><blockquote class="test-text">Cory video chats with us to show full property details and always gives an honest assessment. He is extremely knowledgeable across Western NC from Asheville to Murphy.</blockquote><figcaption class="test-author"><span class="test-avatar" aria-hidden="true">CN</span><span class="test-who"><span class="test-name">Christian Noriega</span><span class="test-source">Google review</span></span></figcaption></figure>
     </div>
   </div>
 </section>
 
-<div class="gold-line"></div>
-
-<!-- Market Urgency Banner -->
-<div class="market-urgency-banner">
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+<!-- Market note: one quiet line -->
+<p class="container market-urgency-banner">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
   <span>Homes that are priced right and marketed well don't last long in Western NC.</span>
-</div>
+</p>
 
 <!-- ═══════════════ BLOG ═══════════════ -->
-<section class="blog" id="blog">
-  <div class="blog-inner">
+<section class="section blog cv-auto" id="blog">
+  <div class="container blog-inner">
     <div class="blog-header">
-      <div class="reveal">
-        <div class="section-label">Local Insights</div>
+      <div>
+        <div class="section-label eyebrow">Local Insights</div>
         <h2 class="section-title">From the <em>Blog</em></h2>
       </div>
-      <a href="blog/" class="blog-link reveal">View All Posts <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      <a href="blog/" class="btn btn-ghost btn-sm blog-link">View All Posts</a>
     </div>
-    <div class="blog-grid">
+    <div class="blog-grid reveal">
 
-      <a href="blog/best-time-to-sell-house-western-nc.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/area-waynesville.webp" alt="Western NC mountain home for sale with autumn mountain views" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="blog/best-time-to-sell-house-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/area-waynesville.webp" alt="Western NC mountain home for sale with autumn mountain views" loading="lazy" decoding="async"><div class="blog-card-cat">Seller Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 9 min read</span></div>
+          <div class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>9 min read</span></div>
           <h3>Best Time to Sell a House in the Western NC Mountains</h3>
           <p>The seasons, leaf-season timing, pricing a mountain home, and what actually sells. A local broker's honest take on when to list.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/selling-to-a-cash-buyer-western-nc.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/hero-bg.webp" alt="Western North Carolina home owner weighing a we buy houses cash offer" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="blog/selling-to-a-cash-buyer-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/hero-bg-800.webp" alt="Western North Carolina home owner weighing a we buy houses cash offer" loading="lazy" decoding="async"><div class="blog-card-cat">Seller Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 8 min read</span></div>
+          <div class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>8 min read</span></div>
           <h3>Should You Sell to a Cash Buyer? How 'We Buy Houses' Really Works</h3>
           <p>Many cash-for-your-house offers come from wholesalers. Here's the assignment game, the real net-proceeds math, and when a cash sale actually makes sense.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/moving-to-western-north-carolina.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/hero-bg.webp" alt="Western North Carolina mountains, a popular relocation destination" loading="lazy"><div class="blog-card-cat">Relocation Guide</div></div>
+      <a href="blog/moving-to-western-north-carolina.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/hero-bg-800.webp" alt="Western North Carolina mountains, a popular relocation destination" loading="lazy" decoding="async"><div class="blog-card-cat">Relocation Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 11 min read</span></div>
+          <div class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>11 min read</span></div>
           <h3>Moving to Western North Carolina: A Local's Honest Guide</h3>
           <p>Cost of living, the housing market, climate, healthcare, and how the towns differ. What relocating to the WNC mountains is really like.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/unrestricted-land-western-nc.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/blog/unrestricted-land.webp" alt="Open mountain meadow with Blue Ridge views in Western NC" loading="lazy"><div class="blog-card-cat">Land Guide</div></div>
+      <a href="blog/unrestricted-land-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/blog/unrestricted-land.webp" alt="Open mountain meadow with Blue Ridge views in Western NC" loading="lazy" decoding="async"><div class="blog-card-cat">Land Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 12 min read</span></div>
+          <div class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>12 min read</span></div>
           <h3>The Complete Guide to Buying Unrestricted Land in Western NC</h3>
           <p>What "unrestricted" really means, what to watch for, and how to evaluate land parcels across Western North Carolina's mountain counties.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/mountain-towns-guide.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/blog/mountain-towns.webp" alt="Scenic mountain town street in Western North Carolina" loading="lazy"><div class="blog-card-cat">Community Guide</div></div>
+      <a href="blog/mountain-towns-guide.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/blog/mountain-towns.webp" alt="Scenic mountain town street in Western North Carolina" loading="lazy" decoding="async"><div class="blog-card-cat">Community Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 15 min read</span></div>
+          <div class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>15 min read</span></div>
           <h3>8 Mountain Towns in Western NC: A Neighborhood-by-Neighborhood Guide</h3>
-          <p>From Waynesville's walkable downtown to Bryson City's river access — what makes each WNC community unique and what to expect when you visit.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <p>From Waynesville's walkable downtown to Bryson City's river access, here's what makes each WNC community unique and what to expect when you visit.</p>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/market-update-2026.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/blog/market-update.webp" alt="Mountain home with real estate market analysis" loading="lazy"><div class="blog-card-cat">Market Update</div></div>
+      <a href="blog/market-update-2026.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/blog/market-update.webp" alt="Mountain home with real estate market analysis" loading="lazy" decoding="async"><div class="blog-card-cat">Market Update</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 10 min read</span></div>
+          <div class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>10 min read</span></div>
           <h3>Western NC Real Estate Market Update: What to Know in 2026</h3>
           <p>Inventory is rising, days on market are shifting, and new opportunities are emerging. Here's what the latest data tells us about buying and selling in WNC.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="blog/how-to-sell-land-western-nc.html" class="blog-card reveal">
-        <div class="blog-card-img"><img src="images/blog/sell-land.webp" alt="Mountain land parcel with survey markers" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="blog/how-to-sell-land-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="images/blog/sell-land.webp" alt="Mountain land parcel with survey markers" loading="lazy" decoding="async"><div class="blog-card-cat">Seller Guide</div></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 11 min read</span></div>
+          <div class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>11 min read</span></div>
           <h3>How to Sell Land in Western North Carolina: A Step-by-Step Guide</h3>
-          <p>Selling mountain land is different from selling a home. From surveys to timber value to access roads — everything you need to know to get top dollar.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <p>Selling mountain land is different from selling a home. From surveys to timber value to access roads, here's everything you need to know to get top dollar.</p>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
@@ -700,53 +741,56 @@
   </div>
 </section>
 
-<div class="gold-line"></div>
-
 <!-- ═══════════════ CTA / CONTACT ═══════════════ -->
-<section class="cta" id="contact">
-  <div class="cta-bg">WESTERN NC</div>
-  <div class="cta-inner">
-    <div class="cta-text reveal">
-      <div class="section-label">Get in Touch</div>
+<section class="section cta cv-auto" id="contact">
+  <div class="container cta-inner">
+    <div class="cta-text">
+      <div class="section-label eyebrow">Get in Touch</div>
       <h2 class="section-title">Let's Start Your<br><em>Next Chapter</em></h2>
-      <p>Whether you're ready to make a move or just starting to explore, I'm here to help. No pressure — just honest conversation about your real estate goals.</p>
-      <div class="cta-info">
-        <div class="cta-info-item"><div class="cta-info-icon"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg></div><div><div class="cta-info-label">Phone</div><div class="cta-info-value"><a href="tel:8285066413">(828) 506-6413</a></div></div></div>
-        <div class="cta-info-item"><div class="cta-info-icon"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg></div><div><div class="cta-info-label">Email</div><div class="cta-info-value"><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></div></div></div>
-        <div class="cta-info-item"><div class="cta-info-icon"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></div><div><div class="cta-info-label">Serving</div><div class="cta-info-value">Western North Carolina</div></div></div>
+      <p>Whether you're ready to make a move or just starting to explore, I'm here to help. No pressure, just honest conversation about your real estate goals.</p>
+      <div class="rows cta-info">
+        <a class="row cta-info-item" href="tel:8285066413"><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg><span class="row-label"><span class="cta-info-label">Phone</span> <span class="cta-info-value">(828) 506-6413</span></span></a>
+        <a class="row cta-info-item" href="mailto:coryhelpsyoumove@gmail.com"><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg><span class="row-label"><span class="cta-info-label">Email</span> <span class="cta-info-value">coryhelpsyoumove@gmail.com</span></span></a>
+        <div class="row cta-info-item"><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="row-label"><span class="cta-info-label">Serving</span> <span class="cta-info-value">Western North Carolina</span></span></div>
       </div>
-      <div class="kw-badge"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Real Estate Agent Western NC"> Brokered by <span>Keller Williams Great Smokies</span></div>
+      <div class="kw-badge"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Real Estate Agent Western NC" loading="lazy" width="48" height="24"> Brokered by <span>Keller Williams Great Smokies</span></div>
     </div>
-    <div class="cta-form reveal">
+    <div class="card cta-form">
       <div class="form-title">Request a Consultation</div>
       <div class="form-sub">I'll get back to you within 24 hours.</div>
-      <div class="form-row"><div class="form-group"><label class="form-label">First Name</label><input type="text" class="form-input" id="ctaFirst" placeholder="John"></div><div class="form-group"><label class="form-label">Last Name</label><input type="text" class="form-input" id="ctaLast" placeholder="Smith"></div></div>
-      <div class="form-row"><div class="form-group"><label class="form-label">Email</label><input type="email" class="form-input" id="ctaEmail" placeholder="john@example.com"></div><div class="form-group"><label class="form-label">Phone <span class="acct-optional">(optional)</span></label><input type="tel" class="form-input" id="ctaPhone" placeholder="(555) 555-5555"></div></div>
-      <div class="form-group"><label class="form-label">I'm Interested In</label><select class="form-select" id="ctaType"><option value="">Select an option</option><option>Buying a Home</option><option>Selling a Home</option><option>Buying Land</option><option>Selling Land</option><option>Investment Property</option><option>General Inquiry</option></select></div>
-      <div class="form-group"><label class="form-label">Message</label><textarea class="form-input" id="ctaMessage" placeholder="Tell me about what you're looking for..."></textarea></div>
-      <div class="form-acct-opt" id="ctaAcctOpt">
-        <label class="form-acct-toggle"><input type="checkbox" id="ctaAcctCheck" onchange="document.getElementById('ctaPassRow').style.display=this.checked?'flex':'none'"> <span class="form-acct-check-box"></span> <span>Create an account to save favorites &amp; unlock all filters</span></label>
-        <div class="form-row form-acct-pass-row" id="ctaPassRow" style="display:none"><div class="form-group" style="flex:1"><label class="form-label">Password</label><input type="password" class="form-input" id="ctaPassword" placeholder="6+ characters" minlength="6"></div></div>
+      <div class="cta-grid">
+        <div class="field"><label class="field-label" for="ctaFirst">First Name</label><input type="text" class="input form-input" id="ctaFirst" placeholder="John" autocomplete="given-name"></div>
+        <div class="field"><label class="field-label" for="ctaLast">Last Name</label><input type="text" class="input form-input" id="ctaLast" placeholder="Smith" autocomplete="family-name"></div>
+        <div class="field"><label class="field-label" for="ctaEmail">Email</label><input type="email" class="input form-input" id="ctaEmail" placeholder="john@example.com" autocomplete="email" autocapitalize="none"></div>
+        <div class="field"><label class="field-label" for="ctaPhone">Phone <span class="acct-optional">(optional)</span></label><input type="tel" class="input form-input" id="ctaPhone" placeholder="(555) 555-5555" autocomplete="tel"></div>
       </div>
-      <button class="form-submit" id="ctaSubmitBtn" onclick="submitConsultation(this)">Send Message</button>
-      <div class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information is never sold or rented. I use it only to help with your real estate needs. <a href="/privacy/" style="color:inherit;text-decoration:underline">Privacy Policy</a>.</div>
+      <div class="field"><label class="field-label" for="ctaType">I'm Interested In</label><select class="select form-select" id="ctaType"><option value="">Select an option</option><option>Buying a Home</option><option>Selling a Home</option><option>Buying Land</option><option>Selling Land</option><option>Investment Property</option><option>General Inquiry</option></select></div>
+      <div class="field"><label class="field-label" for="ctaMessage">Message</label><textarea class="textarea form-input" id="ctaMessage" rows="4" placeholder="Tell me about what you're looking for..."></textarea></div>
+      <div class="form-acct-opt" id="ctaAcctOpt">
+        <label class="check form-acct-toggle"><input type="checkbox" id="ctaAcctCheck" onchange="document.getElementById('ctaPassRow').hidden=!this.checked"> <span>Create an account to save homes and get email alerts</span></label>
+        <div class="field form-acct-pass-row" id="ctaPassRow" hidden><label class="field-label" for="ctaPassword">Password</label><input type="password" class="input form-input" id="ctaPassword" placeholder="6+ characters" minlength="6" autocomplete="new-password"></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block form-submit" id="ctaSubmitBtn" onclick="submitConsultation(this)">Send Message</button>
+      <p class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information is never sold or rented. I use it only to help with your real estate needs. <a href="/privacy/">Privacy Policy</a>.</p>
     </div>
   </div>
 </section>
 
 
 <!-- ═══════════════ COMMUNITY EVENTS PREVIEW ═══════════════ -->
-<section id="eventsSection" class="events-preview-section">
-  <div class="section-label">What's Happening</div>
-  <h2 class="events-preview-title">Discover Western NC</h2>
-  <p class="events-preview-sub">There's always something happening in these mountains — from weekly farmers markets to world-class festivals.</p>
-  <div class="events-preview-grid" id="eventsPreviewGrid">
-    <div class="event-skeleton"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line"></div></div>
-    <div class="event-skeleton"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line"></div></div>
-    <div class="event-skeleton"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line"></div></div>
+<section id="eventsSection" class="section container events-preview-section cv-auto">
+  <div class="section-label eyebrow">What's Happening</div>
+  <h2 class="events-preview-title section-title">Discover Western NC</h2>
+  <p class="events-preview-sub">There's always something happening in these mountains, from weekly farmers markets to world-class festivals.</p>
+  <!-- Kit skeleton rows until events load; renderPreview swaps in the cards. -->
+  <div class="rows events-preview-grid" id="eventsPreviewGrid" aria-busy="true">
+    <div class="ep-skel" aria-hidden="true"><div class="skeleton ep-skel-date"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+    <div class="ep-skel" aria-hidden="true"><div class="skeleton ep-skel-date"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+    <div class="ep-skel" aria-hidden="true"><div class="skeleton ep-skel-date"></div><div class="skeleton-text"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></div>
+    <noscript><p class="featured-noscript"><a href="events.html">See events and things to do in Western NC</a></p></noscript>
   </div>
-  <div class="events-preview-cta" id="eventsPreviewCta" style="display:none">
-    <a href="events.html" class="events-cta-btn">See All Events &amp; Things to Do →</a>
+  <div class="events-preview-cta" id="eventsPreviewCta" hidden>
+    <a href="events.html" class="btn btn-secondary events-cta-btn">See All Events &amp; Things to Do</a>
   </div>
 </section>
 </main>
@@ -755,18 +799,30 @@
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-brand">
-      <div class="nav-logo"><img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw"> <div class="nav-divider"></div> <div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div></div>
-      <p>Your trusted guide to real estate across Western North Carolina. From mountain homes to peaceful acreage — honest guidance and real results.</p>
+      <div class="nav-logo">
+        <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy">
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+      </div>
+      <p>Your trusted guide to real estate across Western North Carolina. From mountain homes to peaceful acreage, honest guidance and real results.</p>
       <div class="footer-social">
-        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" aria-label="Facebook"><svg viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
-        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" aria-label="Instagram"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
-        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" fill="none"/></svg></a><a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Cory Coleman on Google"><svg viewBox="0 0 24 24"><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg></a><a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review" title="Leave a Google review"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
+        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
+        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><path d="M9.75 15.02l5.75-3.27-5.75-3.27v6.54z"/></svg></a>
+        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Cory Coleman on Google"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></a>
+        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
       </div>
     </div>
-    <div class="footer-col"><h4>Quick Links</h4><a href="#about">About</a><a href="#areas">Communities</a><a href="#listings">Properties</a><a href="#testimonials">Reviews</a><a href="#contact">Contact</a><a href="privacy/">Privacy Policy</a></div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="about-cory-coleman.html">About</a><a href="#areas">Communities</a><a href="#listings">Properties</a><a href="#testimonials">Reviews</a><a href="#contact">Contact</a><a href="what-is-my-home-worth-western-nc.html">Home value</a></div>
     <div class="footer-col"><h4>Communities</h4><a href="towns/waynesville.html">Waynesville</a><a href="towns/sylva.html">Sylva</a><a href="towns/maggie-valley.html">Maggie Valley</a><a href="towns/bryson-city.html">Bryson City</a><a href="towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
-    <div class="footer-col"><h4>More Areas</h4><a href="towns/franklin.html">Franklin</a><a href="towns/dillsboro.html">Dillsboro</a><a href="towns/cullowhee.html">Cullowhee</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="towns/franklin.html">Franklin</a><a href="towns/dillsboro.html">Dillsboro</a><a href="towns/cullowhee.html">Cullowhee</a><a href="blog/">Blog</a><a href="events.html">Events</a></div>
   </div>
+
+  <div class="footer-nap">
+    <span>Cory Coleman - Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a>, coryhelpsyoumove.com</span>
+    <span class="footer-legal"><a href="privacy/">Privacy Policy</a><a href="data-deletion/">Data deletion</a><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></span>
+  </div>
+
   <div class="idx-disclaimer">
     <p class="idx-source">Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
     <p>Some IDX listings have been excluded from this website.</p>
@@ -791,835 +847,40 @@
       </div>
     </div>
   </div>
-  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo"> Keller Williams Great Smokies. All rights reserved.</p></div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
 </footer>
 
-<!-- ═══════════════ CHATBOT ═══════════════ -->
-<div class="chat-preview" id="chatPreview">
-  <div class="chat-preview-header">
-    <div class="chat-preview-hinfo"><div class="chat-av">CC</div><div><div class="chat-hname">Cory's Assistant</div><div class="chat-hstatus">Online now</div></div></div>
-    <button class="chat-hbtn" id="chatPreviewClose" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-  </div>
-  <div class="chat-preview-body">
-    <div class="msg assistant"><div class="msg-bubble">Skip the filters. Tell me what you're after — I can dial in your search better than the big real estate sites. Are you searching for a home, land, investment property, or are you looking to sell?</div></div>
-    <div class="quick-actions" id="previewChips">
-      <button class="chip" data-preview-chip>I'm looking to buy</button>
-      <button class="chip" data-preview-chip>I want to sell</button>
-      <button class="chip" data-preview-chip>Tell me about the area</button>
-    </div>
-  </div>
-  <div class="chat-preview-input">
-    <div class="chat-input-wrap"><input type="text" class="chat-input" id="chatPreviewInput" placeholder="Type a message..." maxlength="500"><button class="chat-send" id="chatPreviewSend"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div>
-  </div>
-</div>
-<button class="chat-trigger" id="chatTrigger">
-  <div class="chat-trigger-av">CC</div>
-  <div class="chat-trigger-label">
-    <span class="chat-trigger-name">Chat with Cory</span>
-    <span class="chat-trigger-status">Online Now</span>
-  </div>
-  <div class="chat-trigger-dot"></div>
-  <svg id="triggerIcon" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" fill="none"/></svg>
-  <div class="chat-badge" id="chatBadge">1</div>
-</button>
-
-<div class="chat-panel" id="chatPanel">
-  <div class="chat-header" id="chatHeader"><div class="chat-hinfo"><div class="chat-av">CC</div><div><div class="chat-hname">Cory's Assistant</div><div class="chat-hstatus">Online now</div></div></div><div style="display:flex;gap:0.4rem"><button class="chat-hbtn" onclick="clearChat()" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="chat-hbtn" onclick="minimizeChat()" title="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="chat-hbtn" onclick="toggleChat()" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div></div>
-  <div class="chat-messages" id="chatMessages"></div>
-  <div class="chat-input-area"><input type="text" class="chat-hp" id="chatHp" tabindex="-1" autocomplete="off"><div class="chat-input-wrap"><textarea class="chat-input" id="chatInput" placeholder="Type your message..." rows="1" maxlength="500"></textarea><button class="chat-send" id="chatSend" onclick="sendMessage()"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></div><div class="chat-powered">Powered by AI &middot; Cory Coleman Realty</div></div>
-</div>
+<!-- Phone tab bar (home and the search app). Search opens the search view; the hrefs are no-JS fallbacks. -->
+<nav class="tabbar" aria-label="App">
+  <a href="#main" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>
+    Home
+  </a>
+  <a href="#listings" onclick="return _homeOpenSearch(event)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    Search
+  </a>
+  <button type="button" onclick="openSaved()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+    Saved
+    <span class="tabbar-count" aria-label="saved homes"></span>
+  </button>
+  <button type="button" onclick="toggleChat()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+    Ask Cory
+  </button>
+  <button type="button" onclick="openAcctModal()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    Account
+  </button>
+</nav>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
+<!-- overlays.js injects the chat widget and every overlay (property, lightbox, account, search, compare, popups). It must run right before app.js. -->
 <script defer src="social-image.js"></script>
 <script defer src="lead-extract.js?v=1"></script>
-<script defer src="app.js?v=112"></script>
-
-
-</div>
-
-
-<!-- ═══════════════ PROPERTY DETAIL PAGE ═══════════════ -->
-<div class="prop-overlay" id="propOverlay">
-  <button class="prop-close" onclick="closeProp()">&times;</button>
-  <div class="prop-theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode">
-    <span class="prop-toggle-sun">☀</span>
-    <span class="prop-toggle-moon">☽</span>
-  </div>
-
-  <!-- Hero — sticky image -->
-  <div class="prop-hero-wrap">
-    <div class="prop-hero" id="propHeroZone">
-      <div class="prop-hero-img" id="propHeroImg"></div>
-      <img id="propHeroSeo" src="" alt="Property listing photo" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">
-      <div class="prop-nav prop-nav-left" onclick="propImgNav(-1)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
-      <div class="prop-nav prop-nav-right" onclick="propImgNav(1)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
-      <div class="prop-hero-expand" onclick="openLightbox()"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg> View Photos</div>
-      <div class="prop-hero-counter" id="propHeroCounter"></div>
-      <div class="prop-hero-content">
-        <div class="prop-hero-status active-status" id="propStatus">Active Listing</div>
-        <div class="prop-thumbs" id="propThumbs"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Price bar below image -->
-  <div class="prop-info-bar">
-    <div class="prop-info-bar-inner">
-      <div class="prop-info-left">
-        <div class="prop-hero-price" id="propPrice"></div>
-        <div class="prop-hero-addr" id="propAddr"></div>
-        <div class="prop-hero-city" id="propCity"></div>
-      </div>
-      <div class="prop-info-right">
-        <div class="prop-admin-mls" id="propAdminMls" style="display:none"></div>
-        <div class="prop-info-scroll-hint" id="propScrollHint">
-          <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M19 12l-7 7-7-7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
-          <span>Scroll for details</span>
-        </div>
-        <button class="prop-fav-btn" id="propFavBtn" onclick="toggleFavProp()">
-          <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
-          <span id="propFavLabel">Save</span>
-        </button>
-        <button class="prop-info-print-btn" id="propInfoPrintBtn" onclick="propShare('print')">
-          <svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          <span>Print</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Content area with solid bg -->
-  <div class="prop-content-area" id="propContentArea">
-  <!-- Stats ribbon -->
-  <div class="prop-stats" id="propStats"></div>
-
-  <!-- Body -->
-  <div class="prop-body">
-    <!-- Left column -->
-    <div class="prop-main">
-      <div class="prop-section-label">Property Overview</div>
-      <h2 class="prop-section-title" id="propTitle"></h2>
-      <p class="prop-desc" id="propDesc1"></p>
-      <p class="prop-desc" id="propDesc2"></p>
-
-      <!-- Features grid -->
-      <div class="prop-section-label" style="margin-top:2.5rem">Property Details</div>
-      <div class="prop-features" id="propFeatures"></div>
-
-      <!-- Property History (NOT gated — public information) -->
-      <div class="prop-history" id="propHistory" style="display:none">
-        <div class="prop-section-label" style="margin-top:2.5rem">Property History</div>
-        <details class="prop-history-section" id="propPriceHistorySection" open>
-          <summary class="prop-history-toggle"><span class="prop-history-toggle-label">Price History</span><span class="prop-history-toggle-icon"></span></summary>
-          <div class="prop-history-content">
-            <table class="prop-history-table" id="propPriceHistoryTable">
-              <thead><tr><th>Date</th><th>Event</th><th>Price</th><th>Change</th><th>Source</th></tr></thead>
-              <tbody id="propPriceHistoryBody"></tbody>
-            </table>
-            <div class="prop-history-empty" id="propPriceHistoryEmpty" style="display:none">Price history will be available when MLS data is live.</div>
-          </div>
-        </details>
-        <details class="prop-history-section" id="propTaxHistorySection">
-          <summary class="prop-history-toggle"><span class="prop-history-toggle-label">Tax &amp; Assessment History</span><span class="prop-history-toggle-icon"></span></summary>
-          <div class="prop-history-content">
-            <table class="prop-history-table" id="propTaxHistoryTable">
-              <thead><tr><th>Year</th><th>Property Tax</th><th>Assessment</th><th>Change</th></tr></thead>
-              <tbody id="propTaxHistoryBody"></tbody>
-            </table>
-            <div class="prop-history-empty" id="propTaxHistoryEmpty" style="display:none">Tax history will be available soon.</div>
-          </div>
-        </details>
-      </div>
-
-      <!-- Cory's Take (gated) -->
-      <div class="corys-take-gated gated-wrap locked" id="gatedCorysTake" onclick="onGatedClick()">
-        <div class="gated-prompt">
-          <svg class="gated-prompt-icon" viewBox="0 0 24 24"><path d="M12 22s-8-4.5-8-11.8A8 8 0 0112 2a8 8 0 018 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/></svg>
-          <div class="gated-prompt-text"><strong>Unlock Cory's Market Insights</strong> &mdash; Free</div>
-          <div class="gated-prompt-sub">Click anywhere to unlock</div>
-        </div>
-        <div class="gated-content">
-          <div class="corys-take" id="corysTake" style="display:none">
-            <div class="corys-take-pin">
-              <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="6" r="4" fill="#C4B08C" stroke="none"/><path d="M12 10v10" stroke="#C4B08C" stroke-width="2" fill="none"/></svg>
-            </div>
-            <div class="corys-take-header">
-              <div class="corys-take-label">From the Broker</div>
-              <div class="corys-take-title">Cory's Take</div>
-            </div>
-            <div class="corys-take-insights" id="corysTakeInsights"></div>
-            <div class="corys-take-sig">— Cory Coleman, Keller Williams Great Smokies</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Highlights -->
-      <div class="prop-section-label" style="margin-top:2.5rem">Property Highlights</div>
-      <div class="prop-highlights" id="propHighlights"></div>
-
-      <!-- Neighborhood Deep Dives (gated) -->
-      <div class="gated-wrap locked" id="gatedNeighborhood" onclick="onGatedClick()">
-        <div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><div class="gated-prompt-text"><strong>Unlock Neighborhood Details</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div>
-        <div class="gated-content">
-          <div class="prop-section-label" style="margin-top:2.5rem">Neighborhood Details</div>
-          <div class="neighborhood-dive" id="neighborhoodDive"></div>
-        </div>
-      </div>
-
-      <!-- Distances & Drive Times (gated) -->
-      <div class="gated-wrap locked" id="gatedDistances" onclick="onGatedClick()">
-        <div class="gated-prompt"><svg class="gated-prompt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><div class="gated-prompt-text"><strong>Unlock Drive Times</strong> &mdash; Free</div><div class="gated-prompt-sub">Click anywhere to unlock</div></div>
-        <div class="gated-content">
-          <div class="prop-section-label" style="margin-top:2.5rem">Distances & Drive Times</div>
-          <div class="prop-distances" id="propDistances"></div>
-        </div>
-      </div>
-
-      <!-- Map -->
-      <div class="prop-section-label" style="margin-top:2.5rem">Location</div>
-      <div class="prop-map" id="propMapContainer"></div>
-      <div class="prop-listing-broker" id="propListingBroker"></div>
-      <div class="prop-idx-source" id="propIdxSource" style="font-size:0.65rem;opacity:0.35;margin-top:0.5rem;line-height:1.4"></div>
-
-      <!-- BBO Admin Notes (hidden unless admin) -->
-      <div class="prop-admin-notes" id="propAdminNotes" style="display:none">
-        <div class="prop-section-label" style="margin-top:2rem">Agent Notes <span class="admin-badge">Admin Only</span></div>
-        <div class="prop-admin-field" id="propPrivateRemarks"></div>
-        <div class="prop-admin-field" id="propShowingInstructions"></div>
-        <div class="prop-admin-field" id="propDirections"></div>
-        <div class="prop-admin-field" id="propBuyerAgent"></div>
-        <div class="prop-admin-field" id="propListAgentContact"></div>
-      </div>
-    </div>
-
-    <!-- Right column — sidebar -->
-    <div class="prop-sidebar">
-      <!-- Agent card -->
-      <div class="prop-agent">
-        <div class="prop-agent-header">
-          <div class="prop-agent-avatar">CC</div>
-          <div>
-            <div class="prop-agent-name">Cory Coleman</div>
-            <div class="prop-agent-brokerage">Keller Williams Great Smokies</div>
-          </div>
-        </div>
-        <a href="tel:8285066413" class="prop-agent-cta primary">
-          <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
-          Call Cory
-        </a>
-        <a href="sms:8285066413" class="prop-agent-cta secondary">
-          <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
-          Text About This Property
-        </a>
-        <a href="mailto:coryhelpsyoumove@gmail.com" class="prop-agent-cta secondary">
-          <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg>
-          Email Inquiry
-        </a>
-        <a href="tel:8285066413" class="prop-agent-phone">
-          <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
-          (828) 506-6413
-        </a>
-        <button class="prop-showing-btn" id="propShowingBtn" onclick="openShowingRequest()">
-          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-          Request a Showing
-        </button>
-        <button class="prop-pricedrop-btn" id="propPriceDropBtn" onclick="subscribePriceDrop()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 17H2"/><path d="M6 17V4"/><path d="M12 17V10"/><path d="M18 17V7"/><path d="M3 7l3-3 3 3"/></svg>
-          Get Price Drop Alerts
-        </button>
-        <button class="prop-partyshare-btn" id="propPartyShareBtn" onclick="quickPartyShare()" style="display:none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-          Share with Search Party
-        </button>
-      </div>
-
-      <!-- Your Notes (logged-in only) -->
-      <div class="prop-notes-wrap" id="propNotesWrap" style="display:none">
-        <div class="prop-notes-header">
-          <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          <div class="prop-notes-title">Your Notes</div>
-        </div>
-        <textarea class="prop-notes-ta" id="propNotesTA" placeholder="Jot down thoughts, questions, or things to look for at the showing..."></textarea>
-        <div class="prop-notes-hint">
-          <svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          Notes appear on your printed property sheet
-        </div>
-      </div>
-
-      <!-- Ask Cory (logged-in only) -->
-      <div class="prop-ask-cory" id="propAskCory" style="display:none">
-        <div class="prop-notes-header">
-          <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-          <div class="prop-notes-title">Ask Cory</div>
-        </div>
-        <div id="propQuestionsList"></div>
-        <textarea class="prop-notes-ta" id="propQuestionTA" placeholder="Have a question about this property? Ask Cory directly..."></textarea>
-        <button class="prop-ask-send" onclick="submitPropertyQuestion()">Send Question</button>
-      </div>
-
-      <!-- Mortgage calc (gated) -->
-      <div class="gated-wrap locked" id="gatedCalc" onclick="onGatedClick()">
-        <div class="gated-prompt">
-          <svg class="gated-prompt-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-          <div class="gated-prompt-text"><strong>Unlock Mortgage Estimates</strong> &mdash; Free</div>
-          <div class="gated-prompt-sub">Click anywhere to unlock</div>
-        </div>
-        <div class="gated-content">
-      <div class="prop-calc">
-        <div class="prop-calc-title">Estimated Payment</div>
-        <div class="prop-calc-row"><span class="prop-calc-label">Purchase Price</span><span class="prop-calc-val" id="calcPrice"></span></div>
-        <div class="prop-calc-row"><span class="prop-calc-label">Down Payment (20%)</span><span class="prop-calc-val" id="calcDown"></span></div>
-        <div class="prop-calc-row"><span class="prop-calc-label">Loan Amount</span><span class="prop-calc-val" id="calcLoan"></span></div>
-        <div class="prop-calc-row"><span class="prop-calc-label">Interest Rate</span><span class="prop-calc-val">6.75%</span></div>
-        <div class="prop-calc-row"><span class="prop-calc-label">Loan Term</span><span class="prop-calc-val">30 years</span></div>
-        <div class="prop-calc-total">
-          <span class="prop-calc-label">Est. Monthly</span>
-          <span class="prop-calc-val" id="calcMonthly"></span>
-        </div>
-        <div class="prop-calc-note">Estimate only. Does not include taxes, insurance, or HOA. Contact a lender for an accurate pre-approval.</div>
-      </div>
-        </div>
-      </div>
-
-      <!-- Share -->
-      <div class="prop-share">
-        <button class="prop-share-btn" onclick="propShare('copy')"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy Link</button>
-        <button class="prop-share-btn" onclick="propShare('email')"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg> Email</button>
-        <button class="prop-share-btn gated-print-btn" id="propPrintBtn" onclick="propShare('print')"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Print</button>
-        <button class="prop-share-btn prop-sms-share" onclick="propShare('sms')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg> Text</button>
-      </div>
-    </div>
-  </div>
-
-  </div><!-- /prop-content-area -->
-
-  <!-- Cory's Suggestions (NOT gated — keeps visitors on site) -->
-  <div class="corys-suggestions" id="corysSuggestions" style="display:none">
-    <div class="corys-suggestions-inner">
-      <div class="corys-take-label">Personalized for You</div>
-      <div class="prop-section-title" style="margin-bottom:0.5rem">Cory's <em>Suggestions</em></div>
-      <div class="corys-suggestions-reason" id="corysSuggestionsReason"></div>
-      <div class="corys-suggestions-grid" id="corysSuggestionsGrid"></div>
-    </div>
-  </div>
-
-  <!-- Print-Only Property Sheet (hidden on screen) -->
-  <div class="print-page" id="printPage">
-    <div class="print-page-header">Cory Coleman | Keller Williams Great Smokies</div>
-    <div class="print-hero-row">
-      <div class="print-hero-left">
-        <img class="print-page-thumb" id="printThumb" src="" alt="Property photo">
-      </div>
-      <div class="print-hero-right">
-        <div class="print-page-price" id="printPrice"></div>
-        <div class="print-page-addr" id="printAddr"></div>
-        <div class="print-page-city" id="printCity"></div>
-        <div class="print-page-date" id="printDate"></div>
-        <div class="print-page-broker" id="printBroker"></div>
-        <div class="print-page-stats" id="printStats"></div>
-      </div>
-    </div>
-
-    <!-- Property Overview -->
-    <div class="print-section-label">Property Overview</div>
-    <div class="print-page-desc" id="printDesc"></div>
-
-    <!-- Property Details -->
-    <div class="print-section-label">Property Details</div>
-    <div class="print-page-details" id="printDetails"></div>
-
-    <!-- Cory's Take -->
-    <div class="print-corys-take" id="printCorysTake" style="display:none">
-      <div class="print-section-label">Cory's Take</div>
-      <div class="print-corys-take-insights" id="printCorysTakeInsights"></div>
-    </div>
-
-    <!-- Neighborhood Details -->
-    <div class="print-neighborhood" id="printNeighborhood" style="display:none">
-      <div class="print-section-label">Neighborhood Details</div>
-      <div class="print-nd-grid" id="printNdGrid"></div>
-      <div class="print-nd-amenities" id="printNdAmenities"></div>
-    </div>
-
-    <!-- Distances & Drive Times -->
-    <div class="print-distances" id="printDistances" style="display:none">
-      <div class="print-section-label">Distances &amp; Drive Times</div>
-      <div class="print-dist-grid" id="printDistGrid"></div>
-    </div>
-
-    <!-- Ask Cory Q&A -->
-    <div class="print-qa" id="printQA" style="display:none">
-      <div class="print-section-label" style="border-left:none;padding-left:0;margin-top:0">Questions &amp; Answers</div>
-      <div id="printQAList"></div>
-    </div>
-
-    <div class="print-bottom-row">
-      <div class="print-notes-section">
-        <div class="print-notes-title">Your Notes</div>
-        <div class="print-notes-content" id="printYourNotes"></div>
-      </div>
-      <div class="print-notepad-section">
-        <div class="print-notepad-title">Additional Notes</div>
-        <div class="print-notepad-lines" id="printNotepadLines">
-          <div class="print-line"></div><div class="print-line"></div>
-          <div class="print-line"></div><div class="print-line"></div>
-          <div class="print-line"></div><div class="print-line"></div>
-          <div class="print-line"></div><div class="print-line"></div>
-        </div>
-      </div>
-    </div>
-    <div class="print-page-footer">Cory Coleman | Keller Williams Great Smokies | (828) 506-6413 | coryhelpsyoumove.com</div>
-  </div>
-</div>
-
-
-
-
-<!-- Fullscreen Lightbox -->
-<div class="prop-lightbox" id="propLightbox" onclick="closeLightbox(event)">
-  <button class="prop-lightbox-close" onclick="closeLightbox()">&times;</button>
-  <div class="prop-lb-nav prop-lb-prev" onclick="event.stopPropagation();lbNav(-1)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
-  <div class="prop-lb-nav prop-lb-next" onclick="event.stopPropagation();lbNav(1)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
-  <img id="propLbImg" src="" alt="Property photo fullscreen">
-  <div class="prop-lb-count" id="propLbCount"></div>
-</div>
-
-
-<!-- ═══════════════ ACCOUNT CREATION MODAL ═══════════════ -->
-<div class="acct-modal-bg" id="acctModal" onclick="if(event.target===this)closeAcctModal()">
-  <div class="acct-modal" id="acctModalInner">
-    <button class="acct-modal-close" onclick="closeAcctModal()">&times;</button>
-    <!-- LOGIN VIEW (default — sign in first, like mobile) -->
-    <div id="acctLoginView">
-      <div class="acct-modal-badge">Welcome Back</div>
-      <h3>Sign In</h3>
-      <div class="acct-modal-sub">Access your saved favorites, searches, and full property details.</div>
-      <div class="acct-error" id="acctLoginError" style="display:none"></div>
-      <div class="acct-field">
-        <label>Email Address</label>
-        <input type="email" id="acctLoginEmail" placeholder="john@example.com" required>
-      </div>
-      <div class="acct-field">
-        <label>Password</label>
-        <input type="password" id="acctLoginPass" placeholder="Your password" required>
-      </div>
-      <button class="acct-submit" onclick="loginAcct()">Sign In</button>
-      <div class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information is never sold or rented. I use it only to help with your real estate needs. <a href="/privacy/" style="color:inherit;text-decoration:underline">Privacy Policy</a>.</div>
-      <div class="acct-or">— or —</div>
-      <button class="acct-create-btn" onclick="showAcctSignup()">Create a Free Account</button>
-    </div>
-    <!-- SIGNUP VIEW (hidden by default) -->
-    <div id="acctFormView" style="display:none">
-      <div class="acct-modal-badge">Free Account</div>
-      <h3>Unlock <em>Full Details</em></h3>
-      <div class="acct-modal-sub">Unlock mortgage calculators, restriction details, saved favorites, and more &mdash; completely free.</div>
-      <div class="acct-error" id="acctSignupError" style="display:none"></div>
-      <div class="acct-field">
-        <label>Email Address</label>
-        <input type="email" id="acctEmail" placeholder="john@example.com" required>
-      </div>
-      <div class="acct-field">
-        <label>Password</label>
-        <input type="password" id="acctPass" placeholder="Create a password" required minlength="6">
-        <div class="acct-pass-note">Minimum 6 characters</div>
-      </div>
-      <button class="acct-submit" onclick="submitAcct()">Continue</button>
-      <div class="acct-or">— or —</div>
-      <div class="acct-login-link" onclick="showAcctLogin()">Already have an account? <strong>Sign in</strong></div>
-    </div>
-    <!-- COMPLETE ACCOUNT VIEW — Step 2: Name (shown after signup or smart login) -->
-    <div id="acctCompleteView" style="display:none">
-      <div class="acct-modal-badge">Almost There</div>
-      <h3>Complete Your <em>Account</em></h3>
-      <div class="acct-modal-sub">Just one more detail to unlock full property access.</div>
-      <div class="acct-complete-email" id="acctCompleteEmail"></div>
-      <div class="acct-error" id="acctCompleteError" style="display:none"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
-        <div class="acct-field">
-          <label>First Name</label>
-          <input type="text" id="acctCompleteFirst" placeholder="John" required>
-        </div>
-        <div class="acct-field">
-          <label>Last Name <span class="acct-optional">(optional)</span></label>
-          <input type="text" id="acctCompleteLast" placeholder="Smith">
-        </div>
-      </div>
-      <button class="acct-submit" onclick="completeAcctSetup()">Get Free Access</button>
-      <div class="form-privacy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg> Your information is never sold or rented. I use it only to help with your real estate needs. <a href="/privacy/" style="color:inherit;text-decoration:underline">Privacy Policy</a>.</div>
-    </div>
-    <!-- SUCCESS VIEW -->
-    <div id="acctSuccessView" style="display:none">
-      <div class="acct-success">
-        <svg class="acct-success-icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>
-        <h3>Welcome!</h3>
-        <p>Your free account is ready. You now have full access to property details, mortgage estimates, and can save your favorites.</p>
-      </div>
-    </div>
-    <div id="acctDashView" style="display:none">
-      <div style="text-align:center;margin-bottom:1rem">
-        <svg viewBox="0 0 24 24" style="width:40px;height:40px;stroke:var(--gold);fill:none;stroke-width:1.5"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <h3 id="acctDashName" style="margin:0.5rem 0 0;color:var(--text)">My Account</h3>
-        <p id="acctDashEmail" style="margin:0;font-size:0.85rem;color:var(--text-muted)"></p>
-      </div>
-      <div class="acct-dash-tools">
-        <button onclick="closeAcctModal();openAfford()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>Affordability</button>
-        <button onclick="closeAcctModal();openCol()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>Cost of Living</button>
-        <button onclick="closeAcctModal();openQA()" class="acct-tool-btn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Local Q&A</button>
-      </div>
-      <div class="party-dash-section" id="partyDashSection" style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Search Party</h4>
-        <div id="partyDashContent"></div>
-      </div>
-      <div style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Saved Searches</h4>
-        <div id="acctSavedSearches" style="max-height:200px;overflow-y:auto"></div>
-      </div>
-      <div style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Favorites</h4>
-        <p id="acctFavCount" style="font-size:0.85rem;color:var(--text-muted)"></p>
-        <button onclick="closeAcctModal();openCompare()" style="margin-top:0.5rem;padding:0.55rem 1rem;border:1px solid var(--gold);background:transparent;color:var(--gold);font-family:'Outfit',sans-serif;font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;transition:all 0.3s;width:100%" id="acctCompareBtn">Compare Favorites</button>
-      </div>
-      <div style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Recently Viewed</h4>
-        <div id="acctViewingHistory" style="max-height:200px;overflow-y:auto"><p style="font-size:0.85rem;color:var(--text-muted)">No properties viewed yet</p></div>
-      </div>
-      <div style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">My Journey</h4>
-        <div id="acctTimeline" style="max-height:250px;overflow-y:auto"><p style="font-size:0.85rem;color:var(--text-muted)">No activity yet</p></div>
-      </div>
-      <div style="margin:1rem 0">
-        <h4 style="color:var(--gold);font-size:0.9rem;margin-bottom:0.5rem;border-bottom:1px solid var(--border);padding-bottom:0.4rem">Cory's Suggestions</h4>
-        <div id="acctSuggestionsPreview" style="max-height:300px;overflow-y:auto">
-          <p style="font-size:0.85rem;color:var(--text-muted)">Save at least 2 properties to unlock personalized suggestions.</p>
-        </div>
-      </div>
-      <div id="acctAdminBtn" style="display:none;margin:1rem 0">
-        <button onclick="closeAcctModal();openAdmin()" style="width:100%;padding:0.65rem;border-radius:8px;border:1px solid var(--gold);background:rgba(196,176,140,0.1);color:var(--gold);cursor:pointer;font-size:0.82rem;font-weight:500">Open Admin Dashboard</button>
-      </div>
-      <div style="display:flex;gap:0.5rem;margin-top:1.2rem">
-        <button onclick="closeAcctModal()" style="flex:1;padding:0.65rem;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;font-size:0.85rem">Close</button>
-        <button onclick="signOutAcct()" style="flex:1;padding:0.65rem;border-radius:8px;border:none;background:#c0392b;color:#fff;cursor:pointer;font-size:0.85rem">Sign Out</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ═══════════════ SEARCH RESULTS PAGE ═══════════════ -->
-<div class="search-overlay" id="searchOverlay">
-  <!-- Top bar -->
-  <div class="sr-topbar">
-    <div class="sr-topbar-left">
-      <button class="sr-back" onclick="closeSearch()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <div>
-        <div class="sr-title">Properties in <em id="srRegion">Western NC</em></div>
-        <div class="sr-count" id="srCount">0 listings</div>
-      </div>
-    </div>
-    <div class="sr-topbar-right">
-      <button class="sr-curate-btn" id="srCurateBtn" onclick="toggleCurateMode()" style="display:none" title="Curate Collection">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-      </button>
-      <button class="theme-toggle" onclick="toggleTheme()" style="width:36px;height:36px;font-size:0.85rem" aria-label="Toggle theme">
-        <span class="prop-toggle-sun" style="display:none">☀</span>
-        <span class="prop-toggle-moon">☽</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Filter chips -->
-  <div class="sr-filters" id="srFilters">
-    <div class="sr-filter-chip sr-multi-chip" id="srfLocation" onclick="toggleLocDropdown(event)">
-      <svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
-      <span class="sr-multi-label" id="srfLocLabel">All Areas</span>
-      <svg class="sr-multi-arrow" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-      <div class="sr-multi-dropdown" id="srfLocDropdown" onclick="event.stopPropagation()">
-        <label class="sr-multi-option"><input type="checkbox" value="Waynesville" onchange="srLocChanged()"><span>Waynesville</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Sylva" onchange="srLocChanged()"><span>Sylva</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Maggie Valley" onchange="srLocChanged()"><span>Maggie Valley</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Bryson City" onchange="srLocChanged()"><span>Bryson City</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Cashiers" onchange="srLocChanged()"><span>Cashiers / Highlands</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Franklin" onchange="srLocChanged()"><span>Franklin</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Dillsboro" onchange="srLocChanged()"><span>Dillsboro</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Cullowhee" onchange="srLocChanged()"><span>Cullowhee</span></label>
-        <label class="sr-multi-option"><input type="checkbox" value="Asheville" onchange="srLocChanged()"><span>Asheville / Buncombe</span></label>
-      </div>
-    </div>
-    <div class="sr-filter-chip" id="srfType">
-      <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
-      <select id="srfTypeSelect" onchange="srApplyFilters()">
-        <option value="">All Types</option>
-        <option value="Single Family">Single Family</option>
-        <option value="Cabin">Cabin</option>
-        <option value="Multi-Family">Multi-Family</option>
-        <option value="Land">Land</option>
-      </select>
-    </div>
-    <div class="sr-filter-chip" id="srfPrice">
-      <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
-      <select id="srfPriceSelect" onchange="srApplyFilters()">
-        <option value="">Any Price</option>
-        <option value="0-200000">Under $200K</option>
-        <option value="200000-400000">$200K – $400K</option>
-        <option value="400000-700000">$400K – $700K</option>
-        <option value="700000-1000000">$700K – $1M</option>
-        <option value="1000000-99999999">$1M+</option>
-      </select>
-    </div>
-    <div class="sr-filter-chip" id="srfBeds">
-      <select id="srfBedsSelect" onchange="srApplyFilters()">
-        <option value="">Any Beds</option>
-        <option value="2">2+ Beds</option>
-        <option value="3">3+ Beds</option>
-        <option value="4">4+ Beds</option>
-        <option value="5">5+ Beds</option>
-      </select>
-    </div>
-    <div class="sr-filter-chip" id="srfBaths">
-      <select id="srfBathsSelect" onchange="srApplyFilters()">
-        <option value="">Any Baths</option>
-        <option value="1">1+ Bath</option>
-        <option value="2">2+ Baths</option>
-        <option value="3">3+ Baths</option>
-        <option value="4">4+ Baths</option>
-      </select>
-    </div>
-    <div class="sr-filter-chip" id="srfLot">
-      <select id="srfLotSelect" onchange="srApplyFilters()">
-        <option value="">Any Lot Size</option>
-        <option value="0-0.5">Under 1/2 Acre</option>
-        <option value="0.5-1">1/2 to 1 Acre</option>
-        <option value="1-3">1 to 3 Acres</option>
-        <option value="3-5">3 to 5 Acres</option>
-        <option value="5-10">5 to 10 Acres</option>
-        <option value="10-25">10 to 25 Acres</option>
-        <option value="25-">25+ Acres</option>
-      </select>
-    </div>
-    <div class="sr-filter-chip sr-restrict-gated" id="srfRestrict" onclick="if(!_acctLoggedIn){event.preventDefault();event.stopPropagation();openAcctModal();}">
-      <select id="srfRestrictSelect" onchange="srApplyFilters()" class="sr-restrict-select" disabled>
-        <option value="">Any Restrictions</option>
-        <option value="unrestricted">Unrestricted</option>
-        <option value="restricted">Restrictions</option>
-      </select>
-      <div class="restrict-lock-overlay" id="srRestrictOverlay"><span>Create account to filter</span></div>
-    </div>
-    <div class="sr-filter-chip sr-text-search" id="srfTextChip">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-      <input type="text" class="sr-text-input" id="srfTextQuery" placeholder="Address, MLS#, keyword..." onkeyup="if(event.key==='Enter')this.blur();srApplyFilters()" autocomplete="off">
-    </div>
-    <button class="sr-save-search-btn" id="srSaveSearchBtn" onclick="saveCurrentSearch()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
-      Save Search
-    </button>
-    <button class="sr-filter-clear" id="srfClear" onclick="srClearFilters()">Clear All</button>
-  </div>
-
-  <!-- Split view -->
-  <div class="sr-body" id="srBody">
-    <div class="sr-map-panel" id="srMapPanel">
-      <div class="sr-map-loading" id="srMapLoading"><span>Loading Map...</span></div>
-      <div id="srMap" style="height:100%;width:100%"></div>
-      <!-- Drawing toolbar -->
-      <div class="sr-draw-toolbar" id="srDrawToolbar">
-        <button class="sr-draw-btn" id="srDrawRadius" title="Radius Search" onclick="srStartRadius()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><line x1="12" y1="3" x2="12" y2="6"/></svg>
-        </button>
-        <button class="sr-draw-btn" id="srDrawPolygon" title="Polygon Search" onclick="srStartPolygon()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12,2 22,8.5 19,20 5,20 2,8.5"/></svg>
-        </button>
-        <button class="sr-draw-btn" id="srDrawFree" title="Free Draw Search" onclick="srStartFreedraw()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17c1.5-3 4-5 7-4s4 4 7 3 4-3 4-3"/><path d="M3 12c1.5-3 4-5 7-4s4 4 7 3 4-3 4-3" opacity="0.4"/></svg>
-        </button>
-        <button class="sr-draw-btn sr-draw-clear" id="srDrawClear" title="Clear Drawing" onclick="srClearDrawing()" style="display:none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <button class="sr-search-area-btn" id="srSearchAreaBtn" onclick="srSearchThisArea()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search this area</button>
-      <div class="sr-map-overlay"></div>
-      <div class="sr-map-brand"><div class="sr-map-brand-text">Western North Carolina</div><div class="sr-map-brand-sub">Keller Williams Great Smokies</div></div>
-    </div>
-    <div class="sr-list-panel" id="srListPanel">
-      <div class="sr-sort">
-        <span>Sort by</span>
-        <select id="srSort" onchange="srApplyFilters()">
-          <option value="relevance">Best Match</option>
-          <option value="price-asc">Price: Low to High</option>
-          <option value="price-desc">Price: High to Low</option>
-          <option value="beds-desc">Most Bedrooms</option>
-          <option value="sqft-desc">Largest</option>
-        </select>
-      </div>
-      <div class="sr-cards" id="srCards"></div>
-    </div>
-  </div>
-
-  <!-- Mobile view toggle -->
-  <button class="sr-view-toggle" id="srViewToggle" onclick="srToggleView()">
-    <svg viewBox="0 0 24 24" id="srToggleIcon"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
-    <span id="srToggleLabel">Show Map</span>
-  </button>
-</div>
-
-<!-- ═══════════════ COMPARE PROPERTIES ═══════════════ -->
-<div class="compare-overlay" id="compareOverlay">
-  <div class="compare-topbar">
-    <div class="compare-topbar-left">
-      <button class="sr-back" onclick="closeCompare()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <div>
-        <div class="compare-title">Compare <em>Properties</em></div>
-        <div class="compare-count" id="compareCount">Select properties to compare</div>
-      </div>
-    </div>
-    <div class="compare-topbar-right">
-      <button class="theme-toggle" onclick="toggleTheme()" style="width:36px;height:36px;font-size:0.85rem" aria-label="Toggle theme">
-        <span class="prop-toggle-sun" style="display:none">☀</span>
-        <span class="prop-toggle-moon">☽</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Selection phase -->
-  <div class="compare-select" id="compareSelect">
-    <div class="compare-select-header">
-      <div class="prop-section-label">Your Favorites</div>
-      <h2 class="prop-section-title">Choose Properties to <em>Compare</em></h2>
-      <p class="compare-select-sub">Select 2 to 10 saved properties, then hit Compare.</p>
-    </div>
-    <div class="compare-fav-grid" id="compareFavGrid"></div>
-    <div class="compare-select-actions">
-      <button class="compare-go-btn" id="compareGoBtn" onclick="runCompare()" disabled>Compare Selected (0)</button>
-    </div>
-  </div>
-
-  <!-- Comparison table phase -->
-  <div class="compare-table-wrap" id="compareTableWrap" style="display:none">
-    <div class="compare-table-actions">
-      <button class="compare-back-btn" onclick="showCompareSelect()">&#8592; Change Selection</button>
-      <button class="compare-print-btn" onclick="printComparison()"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Print Comparison</button>
-    </div>
-    <div class="compare-table-scroll">
-      <table class="compare-table" id="compareTable">
-        <thead id="compareHead"></thead>
-        <tbody id="compareBody"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<!-- Compare Print Sheet (hidden on screen, shown only in print) -->
-<div class="compare-print-page" id="comparePrintPage">
-  <div class="cp-header">
-    <div class="cp-header-brand">Keller Williams Great Smokies</div>
-    <div class="cp-header-agent">Prepared by Cory Coleman</div>
-  </div>
-  <div class="cp-title-row">
-    <div class="cp-title">Property Comparison</div>
-    <div class="cp-date" id="cpDate"></div>
-  </div>
-  <div class="cp-props-row" id="cpPropsRow"></div>
-  <table class="cp-table" id="cpTable">
-    <thead id="cpTableHead"></thead>
-    <tbody id="cpTableBody"></tbody>
-  </table>
-  <div class="cp-brokers" id="cpBrokers"></div>
-  <div class="cp-disclaimer">
-    <div class="cp-disclaimer-text">Listings courtesy of Carolina Smokies Association of Realtors and Canopy MLS as distributed by MLS GRID. Based on information submitted to the MLS GRID as of the date shown below. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.</div>
-    <div class="cp-disclaimer-updated" id="cpUpdated"></div>
-  </div>
-  <div class="cp-footer">Cory Coleman | Keller Williams Great Smokies | (828) 506-6413 | coryhelpsyoumove.com</div>
-</div>
-
-<!-- Admin dashboard at /admin.html -->
-
-<!-- Affordability Calculator Overlay -->
-<div class="afford-overlay" id="affordOverlay">
-  <div class="afford-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeAfford()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">What Can I <em>Afford?</em></div></div></div></div>
-  <div class="afford-body"><div class="afford-inputs" id="affordInputs"></div><div class="afford-results" id="affordResults"></div></div>
-</div>
-
-<!-- Cost of Living Overlay -->
-<div class="col-overlay" id="colOverlay">
-  <div class="col-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeCol()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Cost of <em>Living</em></div></div></div></div>
-  <div class="col-body" id="colBody"></div>
-</div>
-
-<!-- Q&A Library Overlay -->
-<div class="qa-overlay" id="qaOverlay">
-  <div class="qa-topbar"><div class="admin-topbar-left"><button class="sr-back" onclick="closeQA()"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><div><div class="sr-title">Local Expert <em>Q&A</em></div></div></div></div>
-  <div class="qa-body" id="qaBody"></div>
-</div>
-
-<!-- Notification Panel -->
-<div class="notif-panel" id="notifPanel" style="display:none">
-  <div class="notif-header"><span>Notifications</span><button onclick="markAllNotifsRead()" style="background:none;border:none;color:var(--gold);cursor:pointer;font-size:0.72rem">Mark all read</button></div>
-  <div class="notif-list" id="notifList"></div>
-</div>
-
-<!-- Mobile Sticky CTA Bar -->
-<div class="mobile-cta-bar" id="mobileCta">
-  <a href="tel:8285066413" class="mcta-btn mcta-call">
-    <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
-    Call Cory
-  </a>
-  <button class="mcta-btn mcta-search" onclick="toggleChat()">
-    <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-    Chat with Cory
-  </button>
-</div>
-
-<!-- ═══ First-Visit Auth Popup (scroll-triggered at 40% depth) ═══ -->
-<div class="auth-popup" id="authPopup" style="display:none">
-  <button class="auth-popup-close" onclick="dismissAuthPopup()">&times;</button>
-  <img class="auth-popup-img" src="images/area-waynesville.webp" alt="Western NC mountain view" loading="lazy">
-  <div class="auth-popup-badge">Welcome</div>
-  <h3 class="auth-popup-title">Unlock Premium Features &mdash; Free</h3>
-  <p class="auth-popup-sub">Save favorites, view mortgage estimates, and get personalized recommendations &mdash; completely free.</p>
-  <div class="auth-popup-btns">
-    <button class="acct-oauth-btn acct-oauth-google auth-popup-google" onclick="dismissAuthPopup();signInWithGoogle()">
-      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
-      Continue with Google
-    </button>
-    <button class="acct-oauth-btn acct-oauth-facebook auth-popup-fb" onclick="dismissAuthPopup();signInWithFacebook()">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-      Continue with Facebook
-    </button>
-  </div>
-  <div class="auth-popup-or">&mdash; or &mdash;</div>
-  <button class="auth-popup-email" onclick="dismissAuthPopup();openAcctModal()">Sign in with email</button>
-  <div class="social-proof social-proof-mini">
-    <div class="social-proof-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
-    <div class="social-proof-quote">&ldquo;We relied heavily on Cory and he delivered.&rdquo;</div>
-    <div class="social-proof-name">&mdash; Marie</div>
-  </div>
-  <p class="auth-popup-privacy">Free account. No spam.</p>
-</div>
-
-<!-- ═══ Exit-Intent Popup (desktop only) ═══ -->
-<div class="auth-popup exit-popup" id="exitPopup" style="display:none">
-  <button class="auth-popup-close" onclick="dismissExitPopup()">&times;</button>
-  <img class="auth-popup-img" src="images/area-waynesville.webp" alt="Western NC mountain view" loading="lazy">
-  <div class="auth-popup-badge">Before You Go</div>
-  <h3 class="auth-popup-title">Save Your Search</h3>
-  <p class="auth-popup-sub">Don't lose the properties you've been looking at. Create a free account to save favorites and get alerts when new homes match.</p>
-  <div class="social-proof social-proof-mini">
-    <div class="social-proof-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
-    <div class="social-proof-quote">&ldquo;We relied heavily on Cory and he delivered.&rdquo;</div>
-    <div class="social-proof-name">&mdash; Marie</div>
-  </div>
-  <div class="auth-popup-btns">
-    <button class="acct-oauth-btn acct-oauth-google auth-popup-google" onclick="dismissExitPopup();signInWithGoogle()">
-      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
-      Continue with Google
-    </button>
-    <button class="acct-oauth-btn acct-oauth-facebook auth-popup-fb" onclick="dismissExitPopup();signInWithFacebook()">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-      Continue with Facebook
-    </button>
-  </div>
-  <div class="auth-popup-or">&mdash; or &mdash;</div>
-  <button class="auth-popup-email" onclick="dismissExitPopup();openAcctModal()">Sign in with email</button>
-  <p class="auth-popup-privacy">Free account. No spam.</p>
-</div>
+<script defer src="overlays.js?v=113"></script>
+<script defer src="app.js?v=113"></script>
 
 </body>
 </html>

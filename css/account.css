@@ -1,0 +1,744 @@
+/* ==========================================================================
+   Account, chat, tours, notes and the small popups (builder B3).
+   Markup: overlays.js chatTemplate, accountTemplate, showingTemplate, the tool
+   sheets (affordability, cost of living, Q&A), notificationsTemplate,
+   mobileCtaTemplate, authPopupTemplate, exitPopupTemplate; app.js renders the
+   dashboard rows, chat bubbles, tour chips, notes and party transcript.
+   Motion: sheets and the notifications popover run on motion.js (WAAPI). The
+   chat panel, preview bubble, popups and the phone CTA bar use CSS transitions
+   on transform and opacity only, so a second tap retargets mid-flight.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Chat: trigger, preview bubble, panel
+   -------------------------------------------------------------------------- */
+
+/* Floating trigger: only where no other "Ask Cory" entry exists. Phones use
+   the tab bar (index) or the bottom CTA bar (everywhere else); 1100px and up
+   use the header pill. So it shows on tablets, 768 to 1099px. */
+.chat-trigger {
+  position: fixed; right: max(20px, env(safe-area-inset-right, 0px)); bottom: calc(20px + var(--safe-b)); z-index: var(--z-popup);
+  display: none; align-items: center; gap: 10px; height: 56px; padding: 0 20px 0 8px;
+  border-radius: var(--r-pill); background: var(--primary-bg); color: var(--primary-text);
+  box-shadow: var(--shadow-2); cursor: pointer;
+  transition: transform var(--d-press) var(--ease-out), opacity var(--d-fast) var(--ease-fade), visibility 0s;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+}
+@media (min-width: 768px) and (max-width: 1099px) { .chat-trigger { display: inline-flex; } }
+.chat-trigger[data-pressed] { transform: scale(0.97); }
+.chat-trigger-av {
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 50%;
+  background: var(--gold); color: var(--viewer-bg); font-size: 0.875rem; font-weight: 600; letter-spacing: 0.02em;
+}
+.chat-trigger-label { display: flex; flex-direction: column; line-height: 1.15; }
+.chat-trigger-name { font-size: 0.9375rem; font-weight: 500; white-space: nowrap; }
+.chat-trigger-status { font-size: var(--fs-caption); opacity: 0.7; white-space: nowrap; }
+.chat-trigger-dot { display: none; }
+.chat-trigger svg { display: none; }
+.chat-trigger.compact { width: 56px; padding: 0; justify-content: center; }
+.chat-trigger.compact .chat-trigger-label { display: none; }
+/* While the panel is open it sits where the trigger is: the trigger fades out. */
+.chat-trigger.open { opacity: 0; visibility: hidden; transition: opacity var(--d-exit) var(--ease-fade), visibility 0s linear var(--d-exit); }
+.chat-badge {
+  position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--gold); color: var(--viewer-bg); font-size: 0.6875rem; font-weight: 600; line-height: 20px; text-align: center;
+  box-shadow: 0 0 0 2px var(--bg); opacity: 0; transform: scale(0.85);
+  transition: opacity var(--d-fast) var(--ease-fade), transform var(--d-ui) var(--ease-out);
+}
+.chat-badge.show { opacity: 1; transform: none; }
+
+/* First-visit preview bubble (desktop only: app.js shows it above 1024px).
+   It grows from where "Ask Cory" lives: the header pill at 1100px and up,
+   the floating trigger below that. */
+.chat-preview {
+  position: fixed; right: 20px; bottom: calc(88px + var(--safe-b)); z-index: var(--z-popup);
+  display: flex; flex-direction: column; width: 340px; max-width: calc(100vw - 32px);
+  border-radius: var(--r-lg); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line); overflow: hidden;
+  opacity: 0; transform: scale(0.96); transform-origin: bottom right; visibility: hidden; pointer-events: none;
+  transition: opacity var(--d-exit) var(--ease-out), transform var(--d-exit) var(--ease-out), visibility 0s linear var(--d-exit);
+}
+@media (min-width: 1100px) {
+  .chat-preview { top: calc(var(--nav-h) + var(--safe-t) + 8px); bottom: auto; right: var(--gutter); transform-origin: top right; }
+}
+.chat-preview.show {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: opacity var(--d-fast) var(--ease-out), transform var(--d-ui) var(--ease-out), visibility 0s;
+}
+.chat-preview-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 4px 16px; }
+.chat-preview-hinfo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.chat-preview-body { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 12px; }
+.chat-preview-body .msg { max-width: 100%; }
+.chat-preview-input { padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.chat-preview-input .chat-input { height: 44px; min-height: 44px; }
+
+/* Shared pieces of the header */
+.chat-av {
+  display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: none; border-radius: 50%;
+  background: var(--gold-tint); color: var(--gold-text); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em;
+}
+.chat-hname { font-size: 0.9375rem; font-weight: 500; line-height: 1.3; color: var(--text); }
+.chat-hstatus { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); line-height: 1.3; color: var(--dim); }
+.chat-hstatus::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.chat-hbtns { display: flex; align-items: center; gap: 2px; }
+.chat-hbtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; border-radius: 50%;
+  color: var(--muted); cursor: pointer;
+  transition: transform var(--d-press) var(--ease-out), background-color var(--d-fast) var(--ease-fade), color var(--d-fast) var(--ease-fade);
+}
+.chat-hbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.chat-hbtn[data-pressed] { transform: scale(0.94); }
+
+/* The panel. Phone: a tall sheet from the bottom edge. 768px and up: a card
+   in the corner that scales from the trigger. Closed = hidden, parked. */
+.chat-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-chat);
+  display: flex; flex-direction: column; height: calc(100dvh - var(--safe-t) - 12px);
+  border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-2); overflow: hidden; overscroll-behavior: contain;
+  transform: translateY(100%); visibility: hidden;
+  transition: transform var(--d-ui) var(--ease-drawer), visibility 0s linear var(--d-ui);
+}
+.chat-panel.open {
+  transform: none; visibility: visible;
+  transition: transform var(--d-sheet) var(--ease-drawer), visibility 0s;
+}
+.chat-panel::before { /* grab handle look (the header closes it; no drag) */
+  content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--line-2);
+}
+@media (min-width: 768px) {
+  .chat-panel {
+    left: auto; right: 20px; bottom: calc(20px + var(--safe-b)); width: 400px;
+    height: min(640px, calc(100dvh - var(--nav-h) - var(--safe-t) - 48px));
+    border-radius: var(--r-lg); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line);
+    opacity: 0; transform: scale(0.96); transform-origin: bottom right;
+    transition: opacity var(--d-exit) var(--ease-out), transform var(--d-exit) var(--ease-out), visibility 0s linear var(--d-exit);
+  }
+  .chat-panel.open {
+    opacity: 1; transform: none;
+    transition: opacity var(--d-fast) var(--ease-out), transform var(--d-ui) var(--ease-out), visibility 0s;
+  }
+  .chat-panel::before { display: none; }
+}
+/* 1100px and up the entry point is the header pill: the panel drops from it. */
+@media (min-width: 1100px) {
+  .chat-panel { top: calc(var(--nav-h) + var(--safe-t) + 8px); bottom: auto; right: var(--gutter); transform-origin: top right; }
+}
+/* Escape closes without motion (keyboard actions do not animate). */
+.chat-panel.no-motion, .chat-panel.no-motion.open, .chat-scrim.no-motion { transition: none; }
+
+/* Phone scrim behind the tall sheet; tapping it closes the chat. */
+.chat-scrim {
+  position: fixed; inset: 0; z-index: calc(var(--z-chat) - 1); background: var(--scrim);
+  opacity: 0; visibility: hidden; touch-action: none;
+  transition: opacity var(--d-exit) var(--ease-fade), visibility 0s linear var(--d-exit);
+}
+.chat-panel.open + .chat-scrim { opacity: 1; visibility: visible; transition: opacity var(--d-fast) var(--ease-fade), visibility 0s; }
+@media (min-width: 768px) { .chat-scrim { display: none; } }
+
+.chat-header {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 18px 8px 10px 20px; border-bottom: 1px solid var(--line);
+}
+@media (min-width: 768px) { .chat-header { padding-top: 10px; } }
+.chat-hinfo { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.chat-messages {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 12px; padding: 20px 20px 12px;
+}
+
+/* Bubbles */
+.msg { display: flex; flex-direction: column; gap: 4px; max-width: 86%; }
+.msg.assistant { align-self: flex-start; }
+.msg.user { align-self: flex-end; }
+.msg-bubble {
+  padding: 11px 15px; border-radius: 20px; font-size: var(--fs-ui); line-height: 1.5; color: var(--text);
+  overflow-wrap: anywhere;
+}
+.msg.assistant .msg-bubble { background: var(--surface-2); border-bottom-left-radius: 6px; }
+.msg.user .msg-bubble { background: var(--primary-bg); color: var(--primary-text); border-bottom-right-radius: 6px; }
+.msg-bubble a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.msg-bubble strong { font-weight: 500; }
+/* A message arriving: a short rise and fade. Restored history does not move. */
+.msg.is-new, .quick-actions.is-new { animation: acct-rise var(--d-ui) var(--ease-out) both; }
+@keyframes acct-rise { from { opacity: 0; transform: translateY(6px); } }
+
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-messages .quick-actions { padding-left: 2px; }
+.quick-actions .chip { height: 44px; background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+.quick-actions .chip:disabled { opacity: 1; }
+/* "Saved" state of the save-search chip (beats the transparent rule above) */
+.quick-actions .chip[aria-pressed="true"] { background: var(--gold-tint); color: var(--gold-text); box-shadow: inset 0 0 0 1px var(--gold-ring); }
+
+/* Typing: three dots that breathe (opacity and a 3px lift). */
+.typing-indicator {
+  display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; height: 40px; padding: 0 16px;
+  border-radius: 20px; border-bottom-left-radius: 6px; background: var(--surface-2);
+  animation: kit-fade-in var(--d-fast) var(--ease-fade);
+}
+.typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: 0.4; animation: acct-typing 1.2s ease-in-out infinite; }
+.typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.typing-dot:nth-child(3) { animation-delay: 0.3s; }
+@keyframes acct-typing { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+
+/* Composer */
+.chat-input-area { flex: none; padding: 10px 12px calc(10px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--surface); }
+@media (min-width: 768px) { .chat-input-area { padding-bottom: 10px; } }
+.chat-input-wrap { display: flex; align-items: flex-end; gap: 8px; }
+/* app.js _chatGrow sets the height to fit the text (one line: 44px, text
+   centred) up to max-height, which it reads, so the two never disagree.
+   max-height is five whole lines (line-height 1.4em, padding and border 22px)
+   so no line is cut in half. No scrollbar until the text passes it
+   (.is-capped), then a thin one. */
+.chat-input {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: calc(7em + 22px); padding: 10px 16px;
+  border: 1px solid var(--line-2); border-radius: 22px; background: var(--bg); color: var(--text);
+  font-size: max(16px, 1rem); line-height: 1.4; resize: none; outline: none;
+  overflow-y: hidden; scrollbar-width: thin;
+  transition: border-color var(--d-fast) var(--ease-fade);
+}
+.chat-input.is-multi { border-radius: 18px; }
+.chat-input.is-capped { overflow-y: auto; }
+.chat-input:focus-visible { border-color: var(--gold-ring); outline: none; }
+.chat-send {
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; border-radius: 50%;
+  background: var(--primary-bg); color: var(--primary-text); cursor: pointer;
+  transition: transform var(--d-press) var(--ease-out), opacity var(--d-fast) var(--ease-fade), background-color var(--d-fast) var(--ease-fade);
+}
+.chat-send svg { width: 18px; height: 18px; fill: currentColor; }
+.chat-send:disabled { opacity: 0.4; }
+.chat-send[data-pressed] { transform: scale(0.94); }
+.chat-powered { margin-top: 8px; font-size: 0.6875rem; line-height: 1.4; color: var(--dim); text-align: center; }
+.chat-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.grecaptcha-badge { visibility: hidden !important; }
+
+/* --------------------------------------------------------------------------
+   2. Phone call / ask bar (towns, landing pages; index uses the tab bar)
+   -------------------------------------------------------------------------- */
+.mobile-cta-bar, .mobile-cta-spacer { display: none; }
+@media (max-width: 767px) {
+  .mobile-cta-spacer { display: block; height: calc(72px + var(--safe-b)); }
+  .mobile-cta-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-tabbar);
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + var(--safe-b)) max(16px, env(safe-area-inset-left, 0px));
+    background: var(--material); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: inset 0 1px 0 var(--line);
+    transform: none; visibility: visible;
+    transition: transform var(--d-ui) var(--ease-out), visibility 0s;
+  }
+  /* Hidden while a listing (it has its own bottom bar), search or the chat is open. */
+  .mobile-cta-bar.hidden {
+    transform: translateY(100%); visibility: hidden;
+    transition: transform var(--d-exit) var(--ease-out), visibility 0s linear var(--d-exit);
+  }
+  .has-tabbar .mobile-cta-bar, .has-tabbar .mobile-cta-spacer { display: none; }
+  /* Toasts sit above the bar while it shows. */
+  .mobile-cta-bar:not(.hidden) ~ .toast-region { bottom: calc(84px + var(--safe-b)); }
+  .has-tabbar .mobile-cta-bar ~ .toast-region { bottom: calc(16px + var(--tabbar-h) + var(--safe-b)); }
+}
+.mcta-btn { position: relative; width: 100%; }
+.mcta-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mcta-dot {
+  position: absolute; top: 10px; right: 14px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--gold); opacity: 0; transition: opacity var(--d-fast) var(--ease-fade);
+}
+.mobile-cta-bar.has-unread .mcta-dot { opacity: 1; }
+
+/* --------------------------------------------------------------------------
+   3. Account sheet (#acctModal: phone sheet, centred modal at 768px)
+   -------------------------------------------------------------------------- */
+/* Above the chat panel: "Save this search" in the chat opens it. One scrim is
+   shared by every B3 sheet so swapping account for a tool never flickers. */
+.acct-scrim { z-index: calc(var(--z-chat) + 1); }
+.acct-scrim.modal-scrim { z-index: calc(var(--z-chat) + 1); }
+.acct-sheet, .tool-sheet, .tour-sheet { z-index: calc(var(--z-chat) + 2); }
+.acct-sheet.is-modal, .tool-sheet.is-modal, .tour-sheet.is-modal { z-index: calc(var(--z-chat) + 2); }
+.acct-sheet.is-modal { width: min(460px, calc(100vw - 48px)); }
+.acct-sheet { max-height: calc(100dvh - var(--safe-t) - 24px); }
+
+.acct-modal-close { position: absolute; top: 8px; right: 8px; z-index: var(--z-raised); color: var(--muted); }
+.acct-modal-close svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.acct-sheet .sheet-body { padding: 8px 24px calc(28px + var(--safe-b)); }
+.acct-sheet.is-modal .sheet-body { padding: 32px 32px 32px; }
+
+/* Views swap by display (app.js); going from display:none to shown restarts
+   the animation, so every view swap is a short fade with no JS. */
+.acct-view { display: flex; flex-direction: column; gap: 14px; animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.acct-title { padding-right: 44px; font-size: 1.5rem; font-weight: 500; line-height: 1.2; letter-spacing: -0.01em; color: var(--text); }
+.acct-modal-sub { margin-top: -4px; font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+.acct-sheet .acct-modal-badge { margin-bottom: -6px; }
+.acct-sheet .acct-oauth-btns { grid-template-columns: 1fr; }
+.acct-sheet .acct-oauth-btn { height: 52px; font-size: var(--fs-ui); }
+.acct-sheet .acct-or { margin: 2px 0; }
+.acct-field { gap: 6px; }
+.acct-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.acct-optional { font-weight: 400; color: var(--dim); }
+.acct-pass-note { margin-top: -2px; }
+.acct-error {
+  padding: 12px 14px; border-radius: 12px; background: var(--tint); color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-label); line-height: 1.45;
+  animation: kit-fade-in var(--d-fast) var(--ease-fade);
+}
+.acct-submit { margin-top: 4px; }
+.acct-privacy, .acct-sheet .form-privacy {
+  display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-caption); line-height: 1.5; color: var(--dim);
+}
+.acct-sheet .form-privacy svg { width: 14px; height: 14px; margin-top: 2px; flex: none; fill: none; stroke: currentColor; }
+.acct-sheet .form-privacy a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.acct-alt { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; font-size: var(--fs-ui); color: var(--muted); }
+.acct-create-btn, .acct-login-link, .acct-link {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: var(--fs-ui); font-weight: 500; color: var(--text);
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--line-2); cursor: pointer;
+  transition: text-decoration-color var(--d-fast) var(--ease-fade);
+}
+.acct-complete-email {
+  align-self: flex-start; height: 32px; padding: 0 12px; border-radius: var(--r-pill); background: var(--surface-2);
+  font-size: var(--fs-label); line-height: 32px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.acct-success { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 0 4px; text-align: center; }
+.acct-success-icon { width: 56px; height: 56px; fill: none; stroke: var(--gold); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; animation: acct-settle var(--d-ui) var(--ease-settle) both; }
+@keyframes acct-settle { from { opacity: 0; transform: scale(0.9); } }
+.acct-success p { max-width: 320px; font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+.acct-skip-btn { align-self: center; }
+
+/* Signed-in dashboard */
+.acct-dash-head { display: flex; align-items: center; gap: 14px; padding-right: 44px; }
+.acct-avatar {
+  display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; flex: none; border-radius: 50%;
+  background: var(--gold-tint); color: var(--gold-text);
+}
+.acct-avatar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.acct-dash-id { min-width: 0; }
+.acct-dash-id .acct-title { padding-right: 0; font-size: 1.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-dash-email { font-size: var(--fs-label); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-sec { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.acct-sec-title { font-size: var(--fs-label); font-weight: 500; letter-spacing: 0.01em; color: var(--dim); }
+.acct-row { width: 100%; text-align: left; cursor: pointer; transition: background-color var(--d-fast) var(--ease-fade); }
+.acct-row > svg:first-child { color: var(--muted); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.acct-row .row-chev { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.acct-dash .accordion > summary, .acct-acc > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; cursor: pointer; list-style: none;
+  font-size: var(--fs-ui); font-weight: 500; color: var(--text);
+}
+.acct-acc { margin-top: 2px; }
+.acct-acc:first-of-type { border-top: 1px solid var(--line); margin-top: 12px; }
+.acct-acc .accordion-chev { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.acct-signout { margin-top: 8px; color: var(--muted); }
+.acct-admin { margin-top: 6px; }
+.acct-empty { padding: 4px 0 8px; font-size: var(--fs-label); line-height: 1.5; color: var(--dim); }
+.acct-list { display: flex; flex-direction: column; }
+.acct-list.is-entering, .acct-fill.is-entering { animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.acct-skel { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 10px; }
+.acct-skel .skeleton-line { width: 72%; }
+.acct-skel .skeleton-line + .skeleton-line { width: 48%; }
+#partyDashContent { display: flex; flex-direction: column; gap: 10px; }
+/* Lists fade in when their data lands (Motion.swap); skeleton until then */
+
+/* Saved search rows: name and alert state; alert switch and remove. */
+.ss-row { display: flex; align-items: center; gap: 4px; min-height: 60px; border-bottom: 1px solid var(--line); }
+.ss-open { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; text-align: left; cursor: pointer; }
+.ss-name { font-size: var(--fs-ui); font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-meta { font-size: var(--fs-caption); color: var(--dim); }
+.ss-row .switch { min-height: 44px; padding: 0 6px; }
+.ss-row .switch-ui { flex: none; }
+.ss-del { color: var(--dim); }
+.ss-del svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.ss-row.is-leaving { opacity: 0; transition: opacity var(--d-exit) var(--ease-fade); }
+
+/* Mini listing rows: recently viewed and suggestions */
+#acctDashView .suggestion-mini {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer;
+  text-align: left; color: inherit; font: inherit;
+  transition: background-color var(--d-fast) var(--ease-fade);
+}
+#acctDashView span.suggestion-mini-img { display: block; }
+#acctDashView .suggestion-mini-price, #acctDashView .suggestion-mini-addr { display: block; }
+#acctDashView .suggestion-mini:last-child { border-bottom: 0; }
+#acctDashView .suggestion-mini-img { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; background: var(--surface-2); }
+#acctDashView .suggestion-mini-info { min-width: 0; }
+#acctDashView .suggestion-mini-price { font-size: var(--fs-ui); font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+#acctDashView .suggestion-mini-addr { font-size: var(--fs-caption); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#acctDashView .suggestion-mini[data-pressed] { background: var(--well); }
+#acctDashView #acctSuggestionsPreview > p, #acctDashView #acctViewingHistory > p, #acctDashView #acctTimeline > p { font-size: var(--fs-label); color: var(--dim); }
+
+/* Activity timeline */
+.timeline { display: flex; flex-direction: column; }
+.timeline-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.timeline-item:last-child { border-bottom: 0; }
+.timeline-dot { display: none; }
+.timeline-text { grid-row: 1; font-size: var(--fs-label); line-height: 1.45; color: var(--text-2); }
+.timeline-date { grid-row: 1; grid-column: 2; font-size: var(--fs-caption); color: var(--dim); white-space: nowrap; }
+
+/* Search Party, inside the dashboard */
+.party-intro { font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+.party-form { display: flex; gap: 8px; align-items: stretch; }
+.party-form .input { flex: 1 1 auto; min-width: 0; }
+.party-form .btn { flex: none; height: 52px; }
+.party-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.party-name { font-size: var(--fs-ui); font-weight: 500; color: var(--text); }
+.party-count, .party-stats { font-size: var(--fs-caption); color: var(--dim); }
+.party-stats { display: flex; gap: 12px; }
+.party-members { display: flex; flex-direction: column; }
+.party-member { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-label); color: var(--text); }
+.party-member small { font-size: var(--fs-caption); color: var(--dim); }
+.party-avatar {
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  color: var(--viewer-bg); font-size: 0.6875rem; font-weight: 600; /* background: the member's PARTY_COLORS colour, inline */
+}
+.party-invite-label { font-size: var(--fs-label); font-weight: 500; color: var(--text-2); }
+.party-msg { font-size: var(--fs-label); line-height: 1.4; animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.party-msg.is-ok { color: var(--ok); }
+.party-msg.is-error { color: var(--danger); }
+
+/* --------------------------------------------------------------------------
+   4. Tool sheets: affordability, cost of living, Q&A
+   -------------------------------------------------------------------------- */
+.tool-sheet.is-modal { width: min(600px, calc(100vw - 48px)); }
+/* Tool and tour sheets have a set height, so their scrolling body can be a
+   layout boundary (contain: strict): a result card or a new pick lays out
+   inside the sheet, not across the whole page (measured: half the layout time
+   on the slowed phone profile). The account sheet stays content-sized. */
+.tool-sheet { height: calc(100dvh - 24px - var(--safe-t)); }
+.tour-sheet { height: min(720px, calc(100dvh - 24px - var(--safe-t))); }
+.tool-sheet.is-modal { height: min(720px, calc(100dvh - 64px)); }
+.tour-sheet.is-modal { height: min(680px, calc(100dvh - 64px)); }
+/* Room for name + phone without scrolling on a 900px-tall screen (the kit caps modals at 760) */
+.tour-sheet.is-modal.is-guest { height: min(812px, calc(100dvh - 64px)); max-height: min(812px, calc(100dvh - 64px)); }
+.tool-sheet .sheet-body, .tour-sheet .sheet-body { contain: strict; }
+.tool-sheet .sheet-head { padding-top: 12px; }
+.tool-sheet.is-modal .sheet-head { padding-top: 16px; }
+.tool-sheet .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.tool-sheet .sheet-body { padding-bottom: calc(28px + var(--safe-b)); }
+.tool-lede { margin: -4px 0 16px; font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+
+.afford-form { display: flex; flex-direction: column; gap: 14px; }
+.afford-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.afford-results { margin-top: 20px; }
+.afford-result-card { display: flex; flex-direction: column; gap: 4px; padding: 20px; border-radius: var(--r-lg); background: var(--surface-2); animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.afford-max-label { font-size: var(--fs-label); color: var(--muted); }
+.afford-max-price { font-size: clamp(2rem, 7vw, 2.75rem); font-weight: 300; line-height: 1.1; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.afford-breakdown { margin-top: 12px; }
+.afford-bk-row { display: flex; justify-content: space-between; gap: 12px; min-height: 40px; align-items: center; border-bottom: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.afford-bk-row span:last-child { color: var(--text); }
+.afford-bk-row.total { border-bottom: 0; font-size: var(--fs-ui); font-weight: 500; }
+.afford-bk-divider { display: none; }
+.afford-note { margin-top: 10px; font-size: var(--fs-caption); line-height: 1.5; color: var(--dim); }
+.afford-result-card h3 { font-size: var(--fs-ui); }
+.afford-result-card p { font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+
+.col-selects { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 560px) { .col-selects { grid-template-columns: 1fr 1fr; } }
+.col-results { margin-top: 20px; }
+.col-summary { padding: 16px 18px; border-radius: var(--r-lg); background: var(--surface-2); animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.col-summary-title { font-size: var(--fs-label); color: var(--muted); }
+.col-summary-diff { margin-top: 2px; font-size: 1.125rem; line-height: 1.35; color: var(--text); }
+.col-lower { color: var(--ok); }
+.col-higher { color: var(--danger); }
+.col-bars { display: flex; flex-direction: column; margin-top: 12px; }
+.col-bar-row { display: grid; grid-template-columns: 104px 1fr 44px; align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.col-bar-label { font-size: var(--fs-label); color: var(--text-2); }
+.col-bar-tracks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.col-bar-track { position: relative; height: 8px; border-radius: 4px; background: var(--well); }
+.col-bar-fill { height: 100%; border-radius: 4px; }
+.col-bar-fill.from { background: var(--dim); }
+.col-bar-fill.to { background: var(--gold); }
+.col-bar-val { display: none; }
+.col-bar-diff { font-size: var(--fs-label); text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.col-bar-diff.col-lower { color: var(--ok); }
+.col-bar-diff.col-higher { color: var(--danger); }
+.col-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; font-size: var(--fs-caption); color: var(--muted); }
+.col-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.col-legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+.col-legend-dot.from { background: var(--dim); }
+.col-legend-dot.to { background: var(--gold); }
+
+.qa-cat + .qa-cat { margin-top: 20px; }
+.qa-cat-title { margin-bottom: 4px; font-size: var(--fs-label); font-weight: 500; color: var(--dim); }
+.qa-cat .accordion > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 0; cursor: pointer; list-style: none; font-size: var(--fs-ui); line-height: 1.4; color: var(--text); }
+.qa-cat .accordion-chev { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --------------------------------------------------------------------------
+   5. Notifications popover (from the nav bell)
+   -------------------------------------------------------------------------- */
+.notif-panel { width: min(360px, calc(100vw - 24px)); max-height: min(460px, calc(100dvh - var(--nav-h) - 32px)); padding: 6px; display: flex; flex-direction: column; }
+.notif-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 10px; }
+.notif-title { font-size: var(--fs-ui); font-weight: 500; }
+.notif-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.notif-list.is-entering { animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.notif-item { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 56px; padding: 10px; border-radius: 12px; text-align: left; color: inherit; cursor: pointer; transition: background-color var(--d-fast) var(--ease-fade); }
+.notif-msg, .notif-time { display: block; }
+.notif-list .acct-skel { padding: 12px 10px; }
+.notif-item[data-pressed] { background: var(--tint); }
+.notif-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--surface-2); color: var(--muted); }
+.notif-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.notif-text { min-width: 0; flex: 1 1 auto; }
+.notif-msg { font-size: var(--fs-label); line-height: 1.45; color: var(--text-2); }
+.notif-time { margin-top: 2px; font-size: var(--fs-caption); color: var(--dim); }
+.notif-item.unread .notif-msg { color: var(--text); font-weight: 500; }
+.notif-item.unread .notif-icon { background: var(--gold-tint); color: var(--gold-text); }
+.notif-empty { padding: 28px 12px; text-align: center; font-size: var(--fs-label); color: var(--dim); }
+
+/* --------------------------------------------------------------------------
+   6. Sign-up popup (homepage) and exit popup (desktop, once a session)
+   -------------------------------------------------------------------------- */
+.auth-popup {
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: var(--z-popup);
+  display: flex; flex-direction: column; gap: 12px; padding: 22px 20px 18px;
+  border-radius: var(--r-xl); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line);
+  opacity: 0; transform: translateY(16px);
+  transition: opacity var(--d-exit) var(--ease-out), transform var(--d-exit) var(--ease-out);
+}
+.has-tabbar .auth-popup { bottom: calc(12px + var(--tabbar-h) + var(--safe-b)); }
+@media (min-width: 768px) {
+  .auth-popup, .has-tabbar .auth-popup { left: auto; right: 24px; bottom: calc(24px + var(--safe-b)); width: 380px; padding: 24px; }
+}
+.auth-popup.visible { opacity: 1; transform: none; transition: opacity var(--d-fast) var(--ease-out), transform var(--d-ui) var(--ease-out); }
+/* Shown from display:none in one frame (app.js _popupIn): start from here */
+@starting-style { .auth-popup.visible { opacity: 0; transform: translateY(16px); } }
+/* The view photo is a desktop extra; phones keep the card short. */
+.auth-popup { overflow: hidden; }
+.auth-popup-img { display: none; }
+@media (min-width: 768px) {
+  .auth-popup-img { display: block; width: calc(100% + 48px); max-width: none; height: 112px; margin: -24px -24px 4px; object-fit: cover; background: var(--surface-2); }
+  .auth-popup-close { background: var(--surface); box-shadow: var(--shadow-1); } /* solid: no blur on a moving card */
+}
+.auth-popup-close { position: absolute; top: 8px; right: 8px; z-index: var(--z-raised); color: var(--muted); }
+.auth-popup-close svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.auth-popup-title { padding-right: 36px; font-size: 1.25rem; font-weight: 500; line-height: 1.25; letter-spacing: -0.005em; }
+.auth-popup-sub { margin-top: -4px; font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+.auth-popup-btns { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.auth-popup-btns .acct-oauth-btn { height: 48px; }
+.auth-popup-email { align-self: center; }
+.auth-popup-privacy { text-align: center; font-size: var(--fs-caption); color: var(--dim); }
+.auth-popup .social-proof { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-caption); line-height: 1.45; color: var(--muted); }
+.auth-popup .social-proof-stars { color: var(--gold); letter-spacing: 0.08em; }
+.auth-popup .social-proof-name { color: var(--dim); }
+
+/* --------------------------------------------------------------------------
+   7. Tour request sheet ("Tour with Cory")
+   -------------------------------------------------------------------------- */
+.tour-sheet.is-modal { width: min(520px, calc(100vw - 48px)); }
+.tour-sheet .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.tour-home { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tour-home img { width: 56px; height: 56px; flex: none; border-radius: 12px; object-fit: cover; background: var(--surface-2); }
+.tour-home-price { font-size: 1.0625rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tour-home-addr { font-size: var(--fs-label); color: var(--muted); }
+.tour-sub { margin-top: 14px; font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+.tour-label { display: flex; justify-content: space-between; gap: 8px; margin: 20px 0 8px; font-size: var(--fs-label); font-weight: 500; color: var(--text-2); }
+.tour-label span { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tour-days {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 64px; gap: 8px; margin: 0 -24px; padding: 2px 24px 6px;
+  scroll-padding-inline: 24px; /* snapped chips line up with the text, not the sheet edge */
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.tour-days::-webkit-scrollbar { display: none; }
+.tour-day {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 68px; border-radius: 16px;
+  background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-2); scroll-snap-align: start; cursor: pointer;
+  transition: transform var(--d-press) var(--ease-out), background-color var(--d-fast) var(--ease-fade), color var(--d-fast) var(--ease-fade), box-shadow var(--d-fast) var(--ease-fade);
+}
+.tour-day-wd { font-size: var(--fs-caption); color: var(--dim); }
+.tour-day-n { font-size: 1.375rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.tour-day[aria-pressed="true"] { background: var(--gold-tint); color: var(--gold-text); box-shadow: inset 0 0 0 1.5px var(--gold); }
+.tour-day[aria-pressed="true"] .tour-day-wd { color: var(--gold-text); }
+.tour-day[data-pressed] { transform: scale(0.97); }
+.tour-day { position: relative; }
+/* A day that already holds a pick carries a small gold dot */
+.tour-day::after { content: ''; position: absolute; bottom: 7px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--gold); opacity: 0; transition: opacity var(--d-fast) var(--ease-fade); }
+.tour-day.has-pick::after { opacity: 1; }
+.tour-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tour-times .chip { justify-content: center; height: 44px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tour-times .chip[aria-pressed="true"] { background: var(--gold-tint); color: var(--gold-text); box-shadow: inset 0 0 0 1.5px var(--gold); }
+.tour-times .chip[aria-disabled="true"] { opacity: 0.45; }
+.tour-times .chip:disabled { opacity: 0.3; text-decoration: line-through; text-decoration-color: var(--line-2); }
+.tour-picks { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+.tour-picks-empty { display: flex; align-items: center; min-height: 44px; font-size: var(--fs-label); color: var(--dim); }
+.tour-pick {
+  display: inline-flex; align-items: center; height: 44px; padding-left: 14px; border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--text); font-size: var(--fs-label); font-variant-numeric: tabular-nums;
+}
+.tour-pick.is-new { animation: acct-pick-in var(--d-ui) var(--ease-out) both; }
+@keyframes acct-pick-in { from { opacity: 0; transform: scale(0.94); } }
+.tour-pick.is-leaving { opacity: 0; transform: scale(0.94); transition: opacity var(--d-exit) var(--ease-out), transform var(--d-exit) var(--ease-out); }
+.tour-pick-x { width: 44px; height: 44px; color: var(--muted); }
+.tour-pick-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tour-home-text { min-width: 0; }
+.tour-home-addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tour-error { margin-top: 12px; animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+/* Guest name + phone (signed-out visitors only): stacked on a phone, side by
+   side once there is room. 44px fields match the time chips above them. */
+.tour-guest { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.tour-guest-fields { display: grid; gap: 14px; align-items: start; }
+.tour-guest .input { height: 44px; }
+.tour-guest .field-error { animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.tour-guest-note { margin-top: 10px; }
+@media (min-width: 480px) { .tour-guest-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+.tour-foot { flex-direction: column; gap: 10px; }
+.tour-foot-note { display: flex; align-items: center; gap: 8px; font-size: var(--fs-caption); color: var(--dim); }
+.tour-sent { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0 4px; text-align: center; animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.tour-sent h3 { font-size: 1.5rem; font-weight: 400; letter-spacing: -0.01em; }
+.tour-sent p { max-width: 300px; font-size: var(--fs-ui); line-height: 1.5; color: var(--muted); }
+.tour-sent .kv, .tour-sent-list { align-self: stretch; margin-top: 16px; text-align: left; }
+.tour-sent-row { display: flex; justify-content: space-between; gap: 16px; min-height: 46px; align-items: center; border-bottom: 1px solid var(--line); font-size: var(--fs-label); }
+.tour-sent-row:first-child { border-top: 1px solid var(--line); }
+.tour-sent-row span:first-child { color: var(--muted); }
+.tour-sent-row span:last-child { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* --------------------------------------------------------------------------
+   8. Inside the listing: notes, party transcript, Ask Cory, price alerts
+   -------------------------------------------------------------------------- */
+.prop-notes-wrap { display: flex; flex-direction: column; gap: 10px; }
+.prop-notes-header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.prop-notes-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.prop-notes-title { font-size: var(--fs-ui); font-weight: 500; color: var(--text); }
+.party-member-badge { margin-left: auto; height: 24px; padding: 0 10px; border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-caption); line-height: 24px; color: var(--text-2); }
+.prop-notes-ta, .party-note-ta {
+  display: block; width: 100%; min-height: 112px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: var(--r-md);
+  background: var(--bg); color: var(--text); font-size: max(16px, 1rem); line-height: 1.5; resize: vertical;
+  transition: border-color var(--d-fast) var(--ease-fade);
+}
+.party-note-ta { min-height: 52px; resize: none; }
+.prop-notes-ta:focus-visible, .party-note-ta:focus-visible { outline: 2px solid var(--gold-ring); outline-offset: 2px; }
+.prop-notes-hint { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); line-height: 1.45; color: var(--dim); }
+.prop-notes-hint svg, .prop-notes-hint-icon { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+/* "Saved on this device." / "Saved to your account.": opacity only, one line,
+   so it never moves anything; in fades over --d-fast, out over --d-exit. */
+.prop-notes-saved {
+  margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-caption); line-height: 1.4; color: var(--dim);
+  opacity: 0; transition: opacity var(--d-exit) var(--ease-fade);
+}
+.prop-notes-saved.show { opacity: 1; transition-duration: var(--d-fast); }
+
+/* Personal notes in the listing (.lv-notes, placed by css/listing.css). One
+   quiet card in the aside's card style (.lv-card: surface, --r-lg, no border):
+   a title row like .lv-card-title, a borderless textarea that reads as the
+   card's own text, and a caption hint. The card takes the focus ring. Resting
+   height three lines (four from 1100px); while focused it grows with the text
+   up to twelve, then scrolls. */
+.lv-notes { gap: 6px; padding: 18px 20px 16px; border-radius: var(--r-lg); background: var(--surface); }
+.lv-notes:focus-within { outline: 2px solid var(--gold-ring); outline-offset: 2px; }
+.lv-notes .prop-notes-title { cursor: default; }
+.lv-notes .prop-notes-ta {
+  --note-lh: 1.6;
+  --note-rest: calc(3 * var(--note-lh) * 1em);
+  height: var(--note-rest); min-height: var(--note-rest); max-height: calc(12 * var(--note-lh) * 1em);
+  padding: 0; border: 0; border-radius: 0; background: transparent;
+  font-size: var(--fs-ui); line-height: var(--note-lh); color: var(--text);
+  resize: none; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.lv-notes .prop-notes-ta::placeholder { color: var(--dim); opacity: 1; }
+.lv-notes .prop-notes-ta:focus-visible { outline: 0; }
+.lv-notes .prop-notes-ta.is-grown { field-sizing: content; height: auto; }
+/* iOS zooms into any field under 16px when it takes focus. */
+@media (pointer: coarse) { .lv-notes .prop-notes-ta { font-size: max(16px, 1rem); } }
+@media (min-width: 1100px) { .lv-notes .prop-notes-ta { --note-rest: calc(4 * var(--note-lh) * 1em); } }
+.lv-notes .prop-notes-hint { padding-top: 10px; border-top: 1px solid var(--line); }
+
+.party-transcript { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+.party-empty-notes { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; font-size: var(--fs-label); color: var(--dim); }
+.party-empty-notes .skeleton-line { width: 64%; }
+.party-empty-notes .skeleton-line + .skeleton-line { width: 40%; }
+.party-note { display: flex; align-items: flex-start; gap: 10px; }
+.party-note.mine { flex-direction: row-reverse; }
+.party-note-avatar {
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  color: var(--viewer-bg); font-size: 0.6875rem; font-weight: 600;
+}
+.party-note-body { max-width: 80%; padding: 10px 14px; border-radius: 18px; background: var(--surface-2); }
+.party-note.mine .party-note-body { background: var(--gold-tint); }
+.party-note-meta { display: flex; align-items: baseline; gap: 8px; }
+.party-note-name { font-size: var(--fs-caption); font-weight: 500; color: var(--text-2); }
+.party-note-time { font-size: 0.6875rem; color: var(--dim); }
+.party-note-text { margin-top: 2px; font-size: var(--fs-label); line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.party-note.is-new { animation: acct-rise var(--d-ui) var(--ease-out) both; }
+.party-note-input-row { display: flex; align-items: flex-end; gap: 8px; }
+.party-note-send { flex: none; height: 52px; }
+
+.prop-ask-cory { display: flex; flex-direction: column; gap: 10px; }
+#propQuestionsList { display: flex; flex-direction: column; gap: 10px; }
+#propQuestionsList:empty { display: none; }
+.prop-qa-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.prop-qa-q, .prop-qa-a { font-size: var(--fs-label); line-height: 1.5; color: var(--text); }
+.prop-qa-a { color: var(--text-2); }
+.prop-qa-q strong, .prop-qa-a strong { font-weight: 500; color: var(--muted); }
+.prop-qa-pending { font-size: var(--fs-caption); color: var(--dim); }
+.prop-ask-error { font-size: var(--fs-label); color: var(--danger); animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.prop-ask-error[hidden] { display: none; }
+.prop-qa-item.is-new { animation: acct-rise var(--d-ui) var(--ease-out) both; }
+
+.prop-pricedrop-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.prop-pricedrop-btn.subscribed { color: var(--gold-text); }
+.prop-pricedrop-btn.is-busy { opacity: 0.6; }
+
+/* Admin "Share to social media" modal (app.js openSocialShareModal): light restyle */
+.social-share-scrim { position: fixed; inset: 0; z-index: var(--z-modal-scrim); background: var(--scrim); animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+.social-share-modal {
+  position: fixed; top: 50%; left: 50%; z-index: var(--z-modal); width: min(640px, calc(100vw - 32px)); max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain;
+  transform: translate(-50%, -50%); border-radius: var(--r-lg); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line); animation: kit-fade-in var(--d-fast) var(--ease-fade);
+}
+.social-share-head { position: sticky; top: 0; z-index: var(--z-raised); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 24px; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+.social-share-head .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.social-share-body { padding: 24px; }
+
+/* --------------------------------------------------------------------------
+   9. Hover (fine pointers only)
+   -------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  .chat-hbtn:hover { background: var(--tint); color: var(--text); }
+  .chat-send:hover:not(:disabled) { background: var(--primary-hover); }
+  .chat-trigger:hover { box-shadow: var(--shadow-2), 0 0 0 4px var(--gold-tint); }
+  .quick-actions .chip:hover { background: var(--surface-2); }
+  .acct-create-btn:hover, .acct-login-link:hover, .acct-link:hover { text-decoration-color: currentColor; }
+  .acct-row:hover, #acctDashView .suggestion-mini:hover { background: var(--well); }
+  .ss-open:hover .ss-name { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .ss-del:hover { color: var(--danger); }
+  .notif-item:hover { background: var(--tint); }
+  .tour-day:hover:not([aria-pressed="true"]) { background: var(--tint); color: var(--text); }
+  .tour-times .chip:hover:not([aria-pressed="true"]) { background: var(--tint); color: var(--text); }
+}
+
+/* --------------------------------------------------------------------------
+   10. Preferences
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .chat-panel, .chat-panel.open { transform: none; transition: opacity var(--d-fast) var(--ease-fade), visibility 0s linear var(--d-fast); }
+  .chat-panel { opacity: 0; }
+  .chat-panel.open { opacity: 1; transition: opacity var(--d-fast) var(--ease-fade), visibility 0s; }
+  .chat-preview, .chat-preview.show, .auth-popup, .auth-popup.visible { transform: none; }
+  .chat-preview, .auth-popup { transition: opacity var(--d-exit) var(--ease-fade), visibility 0s linear var(--d-exit); }
+  .chat-preview.show, .auth-popup.visible { transition: opacity var(--d-fast) var(--ease-fade), visibility 0s; }
+  @starting-style { .auth-popup.visible { opacity: 0; transform: none; } }
+  .mobile-cta-bar, .mobile-cta-bar.hidden { transform: none; }
+  .mobile-cta-bar { transition: opacity var(--d-fast) var(--ease-fade), visibility 0s; }
+  .mobile-cta-bar.hidden { opacity: 0; transition: opacity var(--d-exit) var(--ease-fade), visibility 0s linear var(--d-exit); }
+  .chat-badge, .chat-badge.show { transform: none; }
+  .msg.is-new, .quick-actions.is-new, .party-note.is-new, .tour-pick.is-new { animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+  .acct-success-icon { animation: kit-fade-in var(--d-fast) var(--ease-fade); }
+  .tour-pick.is-leaving { transform: none; }
+  .typing-dot { animation: acct-typing-fade 1.2s ease-in-out infinite; }
+  .chat-trigger[data-pressed], .chat-hbtn[data-pressed], .chat-send[data-pressed], .tour-day[data-pressed] { transform: none; }
+}
+@keyframes acct-typing-fade { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-cta-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); }
+}
+@media (prefers-contrast: more) {
+  .chat-panel, .chat-preview, .auth-popup { box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line-2); }
+  .msg.assistant .msg-bubble, .party-note-body, .prop-qa-item { box-shadow: inset 0 0 0 1px var(--line-2); }
+  .mobile-cta-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); box-shadow: inset 0 1px 0 var(--line-2); }
+  .tour-day, .tour-times .chip { box-shadow: inset 0 0 0 1px var(--line-2); }
+}
+@media (forced-colors: active) {
+  .chat-panel, .chat-preview, .auth-popup, .chat-trigger, .msg-bubble, .tour-day, .party-note-body, .prop-qa-item, .notif-item { border: 1px solid CanvasText; }
+  .tour-day[aria-pressed="true"], .tour-times .chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .chat-badge, .mcta-dot { background: Highlight; }
+}
+@media print {
+  .chat-trigger, .chat-preview, .chat-panel, .chat-scrim, .mobile-cta-bar, .mobile-cta-spacer, .auth-popup, .acct-sheet, .tool-sheet, .tour-sheet, .acct-scrim, .notif-panel, .social-share-scrim, .social-share-modal { display: none !important; }
+}

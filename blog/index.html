@@ -2,7 +2,18 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121410" id="themeColor">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('cc-theme') || localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'light') document.getElementById('themeColor').setAttribute('content', '#F8F6F1');
+    } catch (e) {}
+  })();
+</script>
 <!-- Google Analytics 4 -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-FRXENGTEZF"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-FRXENGTEZF');</script>
@@ -42,224 +53,285 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="../styles.css?v=113">
 <link rel="icon" href="../images/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
-<meta name="theme-color" content="#0C0B09" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#F8F6F1" media="(prefers-color-scheme: light)">
+<script defer src="../motion.js?v=113"></script>
+<script defer src="../shared.js?v=113"></script>
 </head>
 <body>
-<div class="grain"></div>
-
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-<nav class="nav" id="nav">
-  <a href="../index.html" class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw"></a>
+<nav class="nav" id="nav" aria-label="Main">
+  <a href="../index.html" class="nav-logo" aria-label="Cory Coleman Real Estate, home">
+    <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies - Western NC Real Estate Brokerage" class="nav-kw" width="48" height="24">
+    <span class="nav-divider" aria-hidden="true"></span>
+    <span class="nav-logo-text">
+      <span class="nav-logo-name">Cory Coleman</span>
+      <span class="nav-logo-sub">Real Estate</span>
+    </span>
+  </a>
+
   <div class="nav-center">
-    <a href="../index.html#about">About</a>
+    <a href="../index.html#listings">Search homes</a>
     <a href="../index.html#areas">Areas</a>
-    <a href="../index.html#listings">Properties</a>
-    <a href="../index.html#services">Services</a>
-    <a href="../index.html#testimonials">Reviews</a>
+    <a href="../what-is-my-home-worth-western-nc.html">Home value</a>
+    <a href="../blog/" aria-current="page">Blog</a>
     <a href="../events.html">Events</a>
-    <a href="../blog/">Blog</a>
-    <a href="../index.html#contact">Contact</a>
+    <a href="../about-cory-coleman.html">About</a>
   </div>
+
+  <a href="../index.html#listings" class="search-pill nav-search" aria-label="Search homes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search homes</span>
+  </a>
+
   <div class="nav-right">
-    <div class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle light/dark mode">
-      <span class="t-sun">☀</span>
-      <span class="t-moon">☽</span>
-    </div>
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode">
+      <span class="t-sun" aria-hidden="true">&#9728;</span>
+      <span class="t-moon" aria-hidden="true">&#9789;</span>
+      <span class="theme-tooltip" id="themeTooltip" role="tooltip">Switch light or dark mode</span>
+    </button>
     <a href="tel:8285066413" class="nav-phone">
-      <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
       (828) 506-6413
     </a>
-    <button class="nav-toggle" id="navToggle"><span></span><span></span><span></span></button>
+    <a href="../index.html#chat" class="nav-chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+      <span class="nav-chat-label">Chat bot</span>
+    </a>
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="mobileMenu"><span></span><span></span><span></span></button>
   </div>
 </nav>
-<div class="mobile-menu" id="mobileMenu">
-  <a href="../index.html#about" onclick="closeMobile()">About</a>
-  <a href="../index.html#areas" onclick="closeMobile()">Areas</a>
-  <a href="../index.html#listings" onclick="closeMobile()">Properties</a>
-  <a href="../index.html#services" onclick="closeMobile()">Services</a>
-  <a href="../index.html#testimonials" onclick="closeMobile()">Reviews</a>
-  <a href="../events.html" onclick="closeMobile()">Events</a>
-  <a href="../blog/" onclick="closeMobile()">Blog</a>
-  <a href="../index.html#contact" onclick="closeMobile()">Contact</a>
-  <div class="theme-toggle" onclick="toggleTheme()" style="margin-top:1rem"><span class="t-sun">☀</span><span class="t-moon">☽</span></div>
+
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menu">
+  <nav class="mobile-menu-links" aria-label="Menu links">
+    <a href="../index.html#listings" onclick="closeMobile()">Search homes</a>
+    <a href="../index.html#areas" onclick="closeMobile()">Areas</a>
+    <a href="../what-is-my-home-worth-western-nc.html" onclick="closeMobile()">Home value</a>
+    <a href="../blog/" aria-current="page" onclick="closeMobile()">Blog</a>
+    <a href="../events.html" onclick="closeMobile()">Events</a>
+    <a href="../about-cory-coleman.html" onclick="closeMobile()">About</a>
+  </nav>
+
+  <div class="mobile-menu-call">
+    <a class="btn btn-primary" href="tel:8285066413">Call Cory</a>
+    <a class="btn btn-secondary" href="../index.html#contact" onclick="closeMobile()">Talk to Cory</a>
+  </div>
+
+  <div class="mobile-menu-divider"></div>
+
+  <div class="mobile-menu-foot">
+    <p class="mobile-menu-firm">Cory Coleman, Keller Williams Great Smokies<br>(828) 506-6413</p>
+    <button type="button" class="theme-toggle" onclick="window.Motion ? Motion.theme(toggleTheme) : toggleTheme()" aria-label="Switch light or dark mode"><span class="t-sun" aria-hidden="true">&#9728;</span><span class="t-moon" aria-hidden="true">&#9789;</span></button>
+  </div>
 </div>
+<div class="menu-scrim" onclick="closeMobile()" aria-hidden="true"></div>
 </header>
 
-<main>
-<section class="blog" style="padding-top:10rem">
-  <div class="blog-inner" style="max-width:1400px;margin:0 auto;padding:0 3rem">
-    <div class="section-label">Western North Carolina</div>
-    <h1 class="section-title" style="margin-bottom:0.5rem">Real Estate <em>Blog</em></h1>
-    <p style="font-size:0.95rem;color:var(--text-body);max-width:560px;line-height:1.8;margin-bottom:3rem">Expert guides, market updates, and insider tips on buying, selling, and living across the WNC mountains.</p>
+<main id="main" class="page-top">
+  <section class="container pages-hero">
+    <p class="eyebrow">Western North Carolina</p>
+    <h1 class="t-h1">Real Estate <em>Blog</em></h1>
+    <p class="lede">Expert guides, market updates, and insider tips on buying, selling, and living across the WNC mountains.</p>
+  </section>
 
-    <div class="blog-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:1.5rem">
+  <section class="container" aria-label="Articles">
+    <div class="blog-grid">
 
-      <a href="cost-to-build-a-house-in-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/blog/unrestricted-land.webp" alt="Mountain homesite in Western North Carolina where a new house will be built" loading="lazy"><div class="blog-card-cat">Buyer Guide</div></div>
+      <a href="cost-to-build-a-house-in-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/blog/unrestricted-land.webp" alt="Open field at sunset with low rolling hills behind it" width="800" height="450" fetchpriority="high"><span class="blog-card-cat">Buyer Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Aug 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 12 min read</span></div>
+          <p class="blog-card-meta"><span>Aug 2026</span><span class="dot" aria-hidden="true"></span><span>12 min read</span></p>
           <h3>What It Costs to Build a House in Western North Carolina</h3>
           <p>Permit fees for all four counties, the septic and slope rules that quietly disqualify mountain lots, driveway paving triggers, and a realistic timeline.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="western-nc-real-estate-market-update-june-2026.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/area-waynesville.webp" alt="Western North Carolina mountain homes during the June 2026 real estate market" loading="lazy"><div class="blog-card-cat">Market Update</div></div>
+      <a href="western-nc-real-estate-market-update-june-2026.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/area-dillsboro.webp" alt="Shops along a street in downtown Dillsboro, NC" width="800" height="600" loading="lazy"><span class="blog-card-cat">Market Update</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 7 min read</span></div>
+          <p class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>7 min read</span></p>
           <h3>Western NC Real Estate Market Update: June 2026</h3>
           <p>Rising inventory, prices holding, rates near 6.5%, and what the latest Canopy MLS numbers say about Haywood and Jackson counties.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="property-tax-rates-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/blog/market-update.webp" alt="Western NC county property tax rates by county chart" loading="lazy"><div class="blog-card-cat">Buyer &amp; Seller Guide</div></div>
+      <a href="property-tax-rates-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/area-franklin.webp" alt="Brick clock tower beside a red maple in downtown Franklin, NC" width="800" height="524" loading="lazy"><span class="blog-card-cat">Buyer &amp; Seller Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jul 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 9 min read</span></div>
+          <p class="blog-card-meta"><span>Jul 2026</span><span class="dot" aria-hidden="true"></span><span>9 min read</span></p>
           <h3>Property Tax Rates in Western NC, County by County</h3>
           <p>The 2026 rates for Jackson, Haywood, Macon, and Swain counties, the town rates that stack on top, and the revaluation years that quietly reset your bill.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="moving-to-western-north-carolina.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Western North Carolina mountains, a popular relocation destination" loading="lazy"><div class="blog-card-cat">Relocation Guide</div></div>
+      <a href="moving-to-western-north-carolina.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Aerial view of a mountain valley in Western North Carolina" width="1600" height="1066" loading="lazy"><span class="blog-card-cat">Relocation Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 11 min read</span></div>
+          <p class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>11 min read</span></p>
           <h3>Moving to Western North Carolina: A Local's Honest Guide</h3>
           <p>Cost of living, the housing market, climate, healthcare, and how the towns differ. What relocating to the WNC mountains is really like.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="sell-your-home-western-nc-quiz.html" class="blog-card">
-        <div class="blog-card-img"><img src="/images/blog/sell-land.webp" alt="Western NC mountain home with real estate for sale" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="sell-your-home-western-nc-quiz.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/blog/sell-land.webp" alt="Row of brick houses with front lawns" width="800" height="533" loading="lazy"><span class="blog-card-cat">Seller Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 5 min quiz</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>5 min quiz</span></p>
           <h3>Is Now the Right Time to Sell Your Home in Western NC? Free Quiz</h3>
           <p>Answer 5 quick questions to evaluate your selling position in today's WNC market. Get personalized insights on timing, pricing, and strategy.</p>
-          <span class="blog-card-link">Take the Quiz <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Take the Quiz <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="selling-to-a-cash-buyer-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Western North Carolina home owner weighing a we buy houses cash offer" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="selling-to-a-cash-buyer-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/blog/market-update.webp" alt="Small model house beside a set of house keys" width="800" height="601" loading="lazy"><span class="blog-card-cat">Seller Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 8 min read</span></div>
+          <p class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>8 min read</span></p>
           <h3>Should You Sell to a Cash Buyer? How 'We Buy Houses' Really Works</h3>
           <p>Many cash-for-your-house offers come from wholesalers. Here's the assignment game, the real net-proceeds math, and when a cash sale actually makes sense.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="best-time-to-sell-house-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/area-waynesville.webp" alt="Western NC mountain home for sale with autumn mountain views" loading="lazy"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="best-time-to-sell-house-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/area-sylva.webp" alt="Main Street in downtown Sylva, NC, with spring blossoms and the domed historic courthouse" width="800" height="534" loading="lazy"><span class="blog-card-cat">Seller Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Jun 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 9 min read</span></div>
+          <p class="blog-card-meta"><span>Jun 2026</span><span class="dot" aria-hidden="true"></span><span>9 min read</span></p>
           <h3>Best Time to Sell a House in the Western NC Mountains</h3>
           <p>The seasons, leaf-season timing, pricing a mountain home, and what actually sells. A local broker's honest take on when to list.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="short-term-rental-rules-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Mountain cabins and vacation rental properties in Western North Carolina" loading="lazy"><div class="blog-card-cat">Investor Guide</div></div>
+      <a href="short-term-rental-rules-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/area-maggie-valley.webp" alt="Aerial view of Maggie Valley, NC, at sunset" width="800" height="533" loading="lazy"><span class="blog-card-cat">Investor Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 14 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>14 min read</span></p>
           <h3>Short-Term Rental Rules in Western NC: A County-by-County Guide</h3>
           <p>Occupancy taxes, permit requirements, and zoning restrictions across Haywood, Jackson, Swain, and Macon counties.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="is-waynesville-nc-good-place-to-retire.html" class="blog-card">
-        <div class="blog-card-img"><img src="../images/area-waynesville.webp" alt="Downtown Waynesville NC Main Street with mountain views" loading="lazy"><div class="blog-card-cat">Local Insights</div></div>
+      <a href="is-waynesville-nc-good-place-to-retire.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Aerial view of a mountain valley in Western North Carolina" width="1600" height="1066" loading="lazy"><span class="blog-card-cat">Local Insights</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 18 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>18 min read</span></p>
           <h3>Is Waynesville NC a Good Place to Retire? A Local's Honest Take</h3>
           <p>Elevation, healthcare, cost of living, and everything else you need to know about settling down in the heart of the Smokies.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="unrestricted-land-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="/images/blog/unrestricted-land.webp" alt="Open mountain meadow with Blue Ridge views in Western NC"><div class="blog-card-cat">Land Guide</div></div>
+      <a href="unrestricted-land-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/blog/unrestricted-land.webp" alt="Open field at sunset with low rolling hills behind it" width="800" height="450" loading="lazy"><span class="blog-card-cat">Land Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 12 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>12 min read</span></p>
           <h3>The Complete Guide to Buying Unrestricted Land in Western NC</h3>
           <p>What "unrestricted" really means, what to watch for, and how to evaluate land parcels across Western North Carolina's mountain counties.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="mountain-towns-guide.html" class="blog-card">
-        <div class="blog-card-img"><img src="/images/blog/mountain-towns.webp" alt="Scenic mountain town street in Western North Carolina"><div class="blog-card-cat">Community Guide</div></div>
+      <a href="mountain-towns-guide.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/area-cashiers-highlands.webp" alt="Mountain lodge in the Cashiers and Highlands area with a granite peak behind it" width="800" height="419" loading="lazy"><span class="blog-card-cat">Community Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 15 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>15 min read</span></p>
           <h3>8 Mountain Towns in Western NC: A Neighborhood-by-Neighborhood Guide</h3>
-          <p>From Waynesville's walkable downtown to Bryson City's river access — what makes each WNC community unique and what to expect when you visit.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <p>From Waynesville's walkable downtown to Bryson City's river access, here's what makes each WNC community unique and what to expect when you visit.</p>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="market-update-2026.html" class="blog-card">
-        <div class="blog-card-img"><img src="/images/blog/market-update.webp" alt="Mountain home with real estate market analysis"><div class="blog-card-cat">Market Update</div></div>
+      <a href="market-update-2026.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/blog/market-update.webp" alt="Small model house beside a set of house keys" width="800" height="601" loading="lazy"><span class="blog-card-cat">Market Update</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 10 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>10 min read</span></p>
           <h3>Western NC Real Estate Market Update: What to Know in 2026</h3>
           <p>Inventory is rising, days on market are shifting, and new opportunities are emerging. Here's what the latest data tells us about buying and selling in WNC.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
-      <a href="how-to-sell-land-western-nc.html" class="blog-card">
-        <div class="blog-card-img"><img src="/images/blog/sell-land.webp" alt="Mountain land parcel with survey markers"><div class="blog-card-cat">Seller Guide</div></div>
+      <a href="how-to-sell-land-western-nc.html" class="card blog-card">
+        <div class="blog-card-img"><img src="../images/hero-bg.webp" alt="Aerial view of a mountain valley in Western North Carolina" width="1600" height="1066" loading="lazy"><span class="blog-card-cat">Seller Guide</span></div>
         <div class="blog-card-body">
-          <div class="blog-card-meta"><span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Feb 2026</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> 11 min read</span></div>
+          <p class="blog-card-meta"><span>Feb 2026</span><span class="dot" aria-hidden="true"></span><span>11 min read</span></p>
           <h3>How to Sell Land in Western North Carolina: A Step-by-Step Guide</h3>
-          <p>Selling mountain land is different from selling a home. From surveys to timber value to access roads — everything you need to know to get top dollar.</p>
-          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+          <p>Selling mountain land is different from selling a home. From surveys to timber value to access roads, here is everything you need to know to get top dollar.</p>
+          <span class="blog-card-link">Read Article <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
         </div>
       </a>
 
     </div>
-  </div>
-</section>
 
-<div style="max-width:1400px;margin:3rem auto 0;padding:0 3rem">
-  <div style="text-align:center;padding:3rem 2rem;border:1px solid var(--border);background:var(--bg-warm)">
-    <h3 style="font-family:'Cormorant Garamond',Georgia,serif;font-size:1.8rem;font-weight:300;color:var(--cream);margin-bottom:0.5rem">Have a Question About <em style="color:var(--gold-light);font-style:italic">WNC Real Estate</em>?</h3>
-    <p style="font-size:0.9rem;color:var(--text-body);margin-bottom:1.5rem">Cory is always happy to chat — whether you're ready to move or just exploring.</p>
-    <a href="tel:8285066413" class="btn-primary"><span>Call (828) 506-6413</span></a>
-  </div>
-</div>
+    <div class="blog-cta reveal">
+      <h3>Have a Question About <em>WNC Real Estate</em>?</h3>
+      <p>Cory is always happy to chat, whether you're ready to move or just exploring.</p>
+      <a href="tel:8285066413" class="btn btn-primary">Call (828) 506-6413</a>
+    </div>
+  </section>
 </main>
 
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-brand">
-      <div class="nav-logo"><div class="nav-logo-text"><div class="nav-logo-name"><span>C</span>ory <span>C</span>oleman</div><div class="nav-logo-sub">Real Estate</div></div> <div class="nav-divider"></div> <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw"></div>
-      <p>Your trusted guide to real estate across Western North Carolina. From mountain homes to peaceful acreage — honest guidance and real results.</p>
+      <div class="nav-logo">
+        <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies Mountain Real Estate" class="nav-kw" width="48" height="24" loading="lazy">
+        <span class="nav-divider" aria-hidden="true"></span>
+        <span class="nav-logo-text"><span class="nav-logo-name">Cory Coleman</span><span class="nav-logo-sub">Real Estate</span></span>
+      </div>
+      <p>Real estate across Western North Carolina, from mountain homes to acreage. Straight answers and local knowledge.</p>
       <div class="footer-social">
-        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" aria-label="Facebook"><svg viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
-        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" aria-label="Instagram"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
-        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02" fill="none"/></svg></a><a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Cory Coleman on Google"><svg viewBox="0 0 24 24"><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg></a><a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review" title="Leave a Google review"><svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
+        <a href="https://www.facebook.com/profile.php?id=61561909577942" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg></a>
+        <a href="https://www.instagram.com/coryhelpsyoumove/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+        <a href="https://www.youtube.com/@CoryHelpsYouMove" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 00-1.94 2A29 29 0 001 11.75a29 29 0 00.46 5.33A2.78 2.78 0 003.4 19.1c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 001.94-2 29 29 0 00.46-5.25 29 29 0 00-.46-5.33z"/><path d="M9.75 15.02l5.75-3.27-5.75-3.27v6.54z"/></svg></a>
+        <a href="https://www.google.com/maps/place/?q=place_id:ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Google Business Profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></a>
+        <a href="https://search.google.com/local/writereview?placeid=ChIJiyLzaaxi6A0RaBEQSTh2okM" target="_blank" rel="noopener" aria-label="Leave a Google review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></a>
       </div>
     </div>
-    <div class="footer-col"><h4>Quick Links</h4><a href="../index.html#about">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../index.html#testimonials">Reviews</a><a href="../index.html#contact">Contact</a></div>
+    <div class="footer-col"><h4>Quick Links</h4><a href="../about-cory-coleman.html">About</a><a href="../index.html#areas">Communities</a><a href="../index.html#listings">Properties</a><a href="../index.html#testimonials">Reviews</a><a href="../index.html#contact">Contact</a><a href="../what-is-my-home-worth-western-nc.html">Home value</a></div>
     <div class="footer-col"><h4>Communities</h4><a href="../towns/waynesville.html">Waynesville</a><a href="../towns/sylva.html">Sylva</a><a href="../towns/maggie-valley.html">Maggie Valley</a><a href="../towns/bryson-city.html">Bryson City</a><a href="../towns/cashiers-highlands.html">Cashiers / Highlands</a></div>
-    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a></div>
+    <div class="footer-col"><h4>More Areas</h4><a href="../towns/franklin.html">Franklin</a><a href="../towns/dillsboro.html">Dillsboro</a><a href="../towns/cullowhee.html">Cullowhee</a><a href="../blog/">Blog</a><a href="../events.html">Events</a></div>
   </div>
-  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo"> Keller Williams Great Smokies. All rights reserved.</p></div>
+
+  <div class="footer-nap">
+    <span>Cory Coleman, Keller Williams Great Smokies, 96 W Sylva Shopping Area, Sylva, NC 28779, <a href="tel:8285066413">(828) 506-6413</a></span>
+    <span class="footer-legal"><a href="../privacy/">Privacy Policy</a><a href="../data-deletion/">Data deletion</a><a href="mailto:coryhelpsyoumove@gmail.com">coryhelpsyoumove@gmail.com</a></span>
+  </div>
+
+  <div class="idx-disclaimer">
+    <p class="idx-source">Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
+    <p>Some IDX listings have been excluded from this website.</p>
+    <p>Based on information submitted to the MLS GRID as of <span id="idxGridTimestamp">the last data refresh</span>. All data is obtained from various sources and may not have been verified by broker or MLS GRID. Supplied Open House Information is subject to change without notice. All information should be independently reviewed and verified for accuracy. Properties may or may not be listed by the office/agent presenting the information.</p>
+    <p>IDX information is provided exclusively for consumers' personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing. Data is deemed reliable but is not guaranteed accurate by the MLS.</p>
+    <p>Properties displayed may be listed or sold by various participants in the MLS. &copy; 2026 Carolina Smokies Association of Realtors. &copy; 2026 Canopy MLS. All rights reserved.</p>
+  </div>
+  <div class="idx-dmca">
+    <p class="idx-dmca-title">DMCA Notice</p>
+    <p>The Digital Millennium Copyright Act of 1998, 17 U.S.C. &sect; 512 (the &ldquo;DMCA&rdquo;) provides recourse for copyright owners who believe that material appearing on the Internet infringes their rights under U.S. copyright law. If you believe in good faith that any content or material made available in connection with our website or services infringes your copyright, you (or your agent) may send us a notice requesting that the content or material be removed, or access to it blocked. Notices must be sent in writing by email to: coryhelpsyoumove@gmail.com.</p>
+    <p>The DMCA requires that your notice of alleged copyright infringement include the following information: (1) description of the copyrighted work that is the subject of claimed infringement; (2) description of the alleged infringing content and information sufficient to permit us to locate the content; (3) contact information for you, including your address, telephone number and email address; (4) a statement by you that you have a good faith belief that the content in the manner complained of is not authorized by the copyright owner, or its agent, or by the operation of any law; (5) a statement by you, signed under penalty of perjury, that the information in the notification is accurate and that you have the authority to enforce the copyrights that are claimed to be infringed; and (6) a physical or electronic signature of the copyright owner or a person authorized to act on the copyright owner's behalf. Failure to include all of the above information may result in the delay of the processing of your complaint.</p>
+  </div>
+  <div class="idx-scraping-notice">
+    <p>Any use or search of data on this website, other than by a consumer looking to purchase real estate, is prohibited.</p>
+  </div>
+  <div class="fair-housing">
+    <div class="fair-housing-inner">
+      <svg class="fair-housing-logo" viewBox="0 0 24 24" width="28" height="28" aria-label="Equal Housing Opportunity"><path d="M12 3L2 12h3v9h14v-9h3L12 3zm0 2.84L19 12h-2v7H7v-7H5l7-6.16z" fill="currentColor"/><rect x="9" y="14" width="6" height="1.5" fill="currentColor"/><rect x="9" y="17" width="6" height="1.5" fill="currentColor"/></svg>
+      <div class="fair-housing-text">
+        <strong>Equal Housing Opportunity.</strong> Cory Coleman and Keller Williams Great Smokies fully support the principles of the Fair Housing Act. We do not discriminate on the basis of race, color, religion, national origin, sex, disability, or familial status.
+      </div>
+    </div>
+  </div>
+  <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
 </footer>
 
-<script defer src="../shared.js"></script>
 </body>
 </html>

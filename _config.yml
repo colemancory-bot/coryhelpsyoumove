@@ -5,6 +5,7 @@
 # They stay tracked; they just 404 on the published site.
 exclude:
   - docs/
+  - css/
   - supabase/
   - marketing/
   - stitch-designs/
