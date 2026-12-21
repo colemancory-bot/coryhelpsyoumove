@@ -1313,7 +1313,7 @@ async function loadListings() {
         // separate mls_media table. Nothing in the listings tab actually
         // consumed it; the bad SELECT was just throwing 400 and breaking
         // the entire CMA tab.
-        var resp = await _sb.from('mls_listings').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
+        var resp = await _sb.from('mls_listings_admin').select('listing_key,listing_id,full_address,city,county_or_parish,property_type,property_sub_type,standard_status,list_price,close_price,close_date,living_area,living_area_range,lot_size_acres,bedrooms_total,bathrooms_total_integer,year_built,garage_spaces,stories,days_on_market,list_agent_full_name,list_agent_email,list_office_name,feed_type,mlg_can_view,latitude,longitude,public_remarks,private_remarks,showing_instructions,directions,modification_timestamp').range(from, from + pageSize - 1);
         if (resp.error) throw resp.error;
         if (!resp.data || !resp.data.length) break;
         data = data.concat(resp.data);
@@ -1684,7 +1684,7 @@ async function loadListingRawData(listingKey, detailsEl) {
   if (!pre || pre.dataset.loaded) return;
   pre.dataset.loaded = '1';
   try {
-    var resp = await _sb.from('mls_listings').select('raw_data').eq('listing_key', listingKey).single();
+    var resp = await _sb.from('mls_listings_admin').select('raw_data').eq('listing_key', listingKey).single();
     if (resp.error) throw resp.error;
     pre.textContent = JSON.stringify(resp.data.raw_data, null, 2);
   } catch(e) {
@@ -1758,13 +1758,29 @@ var CMA_RATES = {
   per_bathroom: 10000,
   per_garage_space: 8000,
   per_year_age: 500,
-  view_per_point: 25000,
-  water_per_point: 20000,
-  land_per_point: 8000,
-  road_noise_per_point: 7000,
-  privacy_per_point: 6000,
-  elevation_per_100ft: 2000,
-  condition_per_point: 20000,
+  // Mountain premiums are a PERCENT OF THE COMP'S EFFECTIVE SALE PRICE per rating
+  // point (F4), mirroring the engine (WNC_DEFAULTS / WNC_LAND_DEFAULTS). A flat
+  // $25K/view-pt swamped a cheap cabin or a small land parcel; scaling to the comp's
+  // price keeps a view point ~5.5% of a $450K home and ~10% of a small parcel.
+  // Residential %/pt reproduce the old flat dollars at the ~$450K median
+  // (25000/450000=5.5%, 20000/450000=4.4%, 8000/450000=1.8%, etc.).
+  view_pct_per_point: 0.055,
+  water_pct_per_point: 0.044,
+  land_pct_per_point: 0.018,
+  road_noise_pct_per_point: 0.015,
+  privacy_pct_per_point: 0.013,
+  condition_pct_per_point: 0.044,
+  elevation_per_100ft: 2000, // stays FLAT $/100ft (not price-proportional the same way)
+  // Land subjects use steeper %/pt (the feature often IS most of a raw parcel's value),
+  // from docs/land-cma-research.md premium ranges. Selected by cmaIsLandSubject().
+  land_pct: {
+    view_pct_per_point: 0.10,
+    water_pct_per_point: 0.08,
+    land_pct_per_point: 0.09,
+    road_noise_pct_per_point: 0.06,
+    privacy_pct_per_point: 0.04,
+    condition_pct_per_point: 0.044
+  },
   lot_tiers: [
     { upTo: 2, perAcre: 25000 },
     { upTo: 5, perAcre: 15000 },
@@ -1802,6 +1818,72 @@ function cmaCalcLotValue(acres) {
   return Math.round(total);
 }
 
+// Effective bathroom count that discounts half baths to 0.5 (mirrors the engine's
+// effectiveBaths). BathroomsTotalInteger counts every bathroom room (full and half)
+// as a whole, so we split out the halves and value them at 0.5 each without
+// double-counting: effective = (total - half) full baths + 0.5*half.
+function cmaEffectiveBaths(totalInteger, half) {
+  var t = Number(totalInteger) || 0;
+  var h = Number(half) || 0;
+  var full = Math.max(0, t - h);
+  return full + 0.5 * h;
+}
+
+// ── Mountain adjustment scaling (F4) ──
+// Mountain premiums (view/water/land/road/privacy/condition) are a PERCENT of the
+// comp's effective sale price, not a flat sum, so they stay proportional on cheap
+// properties and land. Elevation stays flat $/100ft. These mirror the engine exactly.
+function cmaIsLandSubject() {
+  var s = _cmaState.subject && _cmaState.subject.listing;
+  return !!s && String(s.property_type || '').toLowerCase() === 'land';
+}
+// %/point for a mountain adjustment key, picking land vs residential rates.
+function cmaMountainPct(adjKey, isLand) {
+  var res = {
+    adj_view: CMA_RATES.view_pct_per_point,
+    adj_water_features: CMA_RATES.water_pct_per_point,
+    adj_land_character: CMA_RATES.land_pct_per_point,
+    adj_road_noise: CMA_RATES.road_noise_pct_per_point,
+    adj_privacy: CMA_RATES.privacy_pct_per_point,
+    adj_condition: CMA_RATES.condition_pct_per_point
+  };
+  var land = {
+    adj_view: CMA_RATES.land_pct.view_pct_per_point,
+    adj_water_features: CMA_RATES.land_pct.water_pct_per_point,
+    adj_land_character: CMA_RATES.land_pct.land_pct_per_point,
+    adj_road_noise: CMA_RATES.land_pct.road_noise_pct_per_point,
+    adj_privacy: CMA_RATES.land_pct.privacy_pct_per_point,
+    adj_condition: CMA_RATES.land_pct.condition_pct_per_point
+  };
+  return (isLand ? land : res)[adjKey];
+}
+// The comp basis = the engine-computed effective sale price on that adjustment row.
+function cmaCompBasis(ci) {
+  var a = _cmaState.adjustments && _cmaState.adjustments[ci];
+  return (a && a.sale_price) || 0;
+}
+// Compute a mountain adjustment in dollars: (subRating - compRating) * pct * basis.
+// Returns 0 when the basis is missing (parity with the engine's MISSING DATA skip).
+function cmaMountainAdj(ci, adjKey, subRating, compRating) {
+  var basis = cmaCompBasis(ci);
+  if (!(basis > 0)) return 0;
+  var pct = cmaMountainPct(adjKey, cmaIsLandSubject());
+  if (pct == null) return 0;
+  return Math.round((subRating - compRating) * pct * basis);
+}
+// Dollars per slider notch (= per rating point) for a mountain key on a given comp.
+// Scales the slider range by comp price so one notch is ~pct of that comp's value
+// instead of a fixed sum that would be disproportionate for cheap/land parcels (F4).
+// Elevation keeps its flat $/100ft multiplier.
+function cmaMountainMultiplier(adjKey, ci) {
+  if (adjKey === 'adj_elevation') return CMA_RATES.elevation_per_100ft;
+  var pct = cmaMountainPct(adjKey, cmaIsLandSubject());
+  if (pct == null) return 10000; // fallback for unknown keys (parity with old default)
+  var basis = cmaCompBasis(ci);
+  if (!(basis > 0)) return 0;
+  return Math.round(pct * basis);
+}
+
 function cmaGetCompVal(ci, field) {
   if (_cmaState.compOverrides && _cmaState.compOverrides[ci] && _cmaState.compOverrides[ci][field] != null) {
     return _cmaState.compOverrides[ci][field];
@@ -1821,7 +1903,7 @@ function cmaRecalcAdjFromValue(ci, adjKey) {
   switch (adjKey) {
     case 'adj_living_area': return Math.round(((s.living_area || 0) - (cmaGetCompVal(ci, 'living_area') || 0)) * r.price_per_sqft);
     case 'adj_bedrooms': return Math.round(((s.bedrooms_total || 0) - (cmaGetCompVal(ci, 'bedrooms_total') || 0)) * r.per_bedroom);
-    case 'adj_bathrooms': return Math.round(((s.bathrooms_total_integer || 0) - (cmaGetCompVal(ci, 'bathrooms_total_integer') || 0)) * r.per_bathroom);
+    case 'adj_bathrooms': return Math.round((cmaEffectiveBaths(s.bathrooms_total_integer, s.bathrooms_half) - cmaEffectiveBaths(cmaGetCompVal(ci, 'bathrooms_total_integer'), cmaGetCompVal(ci, 'bathrooms_half'))) * r.per_bathroom);
     case 'adj_garage': return Math.round(((s.garage_spaces || 0) - (cmaGetCompVal(ci, 'garage_spaces') || 0)) * r.per_garage_space);
     case 'adj_year_built': {
       var sy = s.year_built || 0, cy = cmaGetCompVal(ci, 'year_built') || 0;
@@ -1852,23 +1934,23 @@ function cmaRecalcAdjFromValue(ci, adjKey) {
     }
     case 'adj_view': {
       var sv = sf.view_quality || 0, cv = cmaGetCompVal(ci, 'view_quality') || 0;
-      return (sv > 0 && cv > 0) ? Math.round((sv - cv) * r.view_per_point) : 0;
+      return (sv > 0 && cv > 0) ? cmaMountainAdj(ci, 'adj_view', sv, cv) : 0;
     }
     case 'adj_water_features': {
       var sv = sf.water_quality || 0, cv = cmaGetCompVal(ci, 'water_quality') || 0;
-      return (sv > 0 && cv > 0) ? Math.round((sv - cv) * r.water_per_point) : 0;
+      return (sv > 0 && cv > 0) ? cmaMountainAdj(ci, 'adj_water_features', sv, cv) : 0;
     }
     case 'adj_land_character': {
       var sv = sf.land_usability || 0, cv = cmaGetCompVal(ci, 'land_usability') || 0;
-      return (sv > 0 && cv > 0) ? Math.round((sv - cv) * r.land_per_point) : 0;
+      return (sv > 0 && cv > 0) ? cmaMountainAdj(ci, 'adj_land_character', sv, cv) : 0;
     }
     case 'adj_road_noise': {
       var sv = sf.road_noise || 0, cv = cmaGetCompVal(ci, 'road_noise') || 0;
-      return (sv > 0 && cv > 0) ? Math.round((sv - cv) * r.road_noise_per_point) : 0;
+      return (sv > 0 && cv > 0) ? cmaMountainAdj(ci, 'adj_road_noise', sv, cv) : 0;
     }
     case 'adj_privacy': {
       var sv = sf.privacy_rating || 0, cv = cmaGetCompVal(ci, 'privacy_rating') || 0;
-      return (sv > 0 && cv > 0) ? Math.round((sv - cv) * r.privacy_per_point) : 0;
+      return (sv > 0 && cv > 0) ? cmaMountainAdj(ci, 'adj_privacy', sv, cv) : 0;
     }
     case 'adj_elevation': {
       var sv = sf.elevation_ft || 0, cv = cmaGetCompVal(ci, 'elevation_ft') || 0;
@@ -2003,12 +2085,11 @@ function cmaInitConditionAdj() {
   var sf = _cmaState.subject.features || {};
   var subCond = sf.condition_rating || 0;
   if (!subCond) return;
-  var r = CMA_RATES;
   var changed = false;
   _cmaState.adjustments.forEach(function(a, i) {
     var compCond = (_cmaState.compConditions && _cmaState.compConditions[i] != null) ? _cmaState.compConditions[i] : 0;
     if (!compCond) return;
-    var adj = (subCond - compCond) * r.condition_per_point;
+    var adj = cmaMountainAdj(i, 'adj_condition', subCond, compCond);
     if (a.adjustments.adj_condition !== adj) {
       a.adjustments.adj_condition = adj;
       changed = true;
@@ -2019,15 +2100,33 @@ function cmaInitConditionAdj() {
   }
 }
 
+// The CMA edge functions only accept a signed-in admin's access token (see
+// supabase/functions/_shared/admin-auth.ts). With no session the anon key is
+// sent and the function answers 401.
+async function cmaAuthHeaders() {
+  var sess = null;
+  try { sess = (await _sb.auth.getSession()).data.session; } catch(e) { console.warn('[CMA] could not read session:', e); }
+  var token = (sess && sess.access_token) ? sess.access_token : SUPABASE_KEY;
+  return { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + token };
+}
+
+function cmaWarnIfDenied(fnName, action, resp, json) {
+  if (resp.status !== 401 && resp.status !== 403) return;
+  console.warn('[CMA] ' + fnName + ' refused "' + action + '" (HTTP ' + resp.status + '). Sign in with an admin account and try again.', json && json.error);
+  if (json && typeof json === 'object' && !json.error) json.error = json.message || 'Admin sign-in required';
+}
+
 async function cmaFetch(action, data) {
   var body = Object.assign({ action: action }, data || {});
   try {
     var resp = await fetch(CMA_FUNC_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-engine', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] fetch error:', e); return { error: e.message }; }
 }
 
@@ -2036,10 +2135,12 @@ async function cmaExtractFetch(action, data) {
   try {
     var resp = await fetch(CMA_EXTRACT_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(body)
     });
-    return await resp.json();
+    var json = await resp.json();
+    cmaWarnIfDenied('cma-extract-features', action, resp, json);
+    return json;
   } catch(e) { console.error('[CMA] extract error:', e); return { error: e.message }; }
 }
 
@@ -2796,7 +2897,7 @@ function cmaDetectConstructionType(listing) {
 async function cmaSelectSubject(listingKey) {
   toast('Loading subject property...', 'info');
   // Fetch full listing
-  var { data: listing } = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+  var { data: listing } = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
   if (!listing) { toast('Listing not found', 'error'); return; }
   // Fetch or extract feature tags
   var { data: tags } = await _sb.from('cma_feature_tags').select('*').eq('listing_key', listingKey).is('agent_id', null).maybeSingle();
@@ -4072,12 +4173,10 @@ function cmaAdjInput(compIdx, key, value) {
 }
 
 function cmaSlider(compIdx, adjKey, adjVal, featKey, subjectFeats, compFeats) {
-  // Derive slider position from current dollar value, not raw feature diff
-  var multipliers = {
-    adj_view: 25000, adj_water_features: 20000, adj_land_character: 8000,
-    adj_road_noise: 7000, adj_privacy: 6000, adj_condition: 20000, adj_elevation: 2000
-  };
-  var mult = multipliers[adjKey] || 10000;
+  // Derive slider position from current dollar value, not raw feature diff.
+  // One notch = one rating point = pct-of-comp-price dollars (F4), so the slider
+  // range scales with the comp's value (elevation stays flat $/100ft).
+  var mult = cmaMountainMultiplier(adjKey, compIdx);
   var sliderVal = mult > 0 ? Math.round(adjVal / mult) : 0;
   sliderVal = Math.max(-2, Math.min(2, sliderVal));
   var labels = ['MW', 'W', 'S', 'B', 'MB'];
@@ -4103,11 +4202,8 @@ function cmaUpdateAdj(compIdx, key, value) {
 }
 
 function cmaSliderChange(compIdx, adjKey, sliderVal) {
-  var multipliers = {
-    adj_view: 25000, adj_water_features: 20000, adj_land_character: 8000,
-    adj_road_noise: 7000, adj_privacy: 6000, adj_condition: 20000, adj_elevation: 2000
-  };
-  var mult = multipliers[adjKey] || 10000;
+  // Notch -> dollars via the price-scaled per-point multiplier (F4).
+  var mult = cmaMountainMultiplier(adjKey, compIdx);
   var newVal = parseInt(sliderVal) * mult;
   var adj = _cmaState.adjustments[compIdx];
   if (!adj) return;
@@ -4173,9 +4269,8 @@ function cmaBindAdjustmentEvents() {
         // If there's a slider, sync it too
         var slider = cell.querySelector('.cma-slider[data-key="' + adjKey + '"]');
         if (slider) {
-          var multipliers = { adj_view: 25000, adj_water_features: 20000, adj_land_character: 8000, adj_road_noise: 7000, adj_privacy: 6000, adj_condition: 20000, adj_elevation: 2000 };
-          var mult = multipliers[adjKey] || 10000;
-          var sv = Math.max(-2, Math.min(2, Math.round(newAdj / mult)));
+          var mult = cmaMountainMultiplier(adjKey, compIdx);
+          var sv = mult > 0 ? Math.max(-2, Math.min(2, Math.round(newAdj / mult))) : 0;
           slider.value = sv;
           var ticks = cell.querySelectorAll('.cma-slider-tick');
           ticks.forEach(function(t, i) { t.classList.toggle('active', i - 2 === sv); });
@@ -4220,7 +4315,7 @@ function cmaBindAdjustmentEvents() {
       if (!_cmaState.compConditions) _cmaState.compConditions = {};
       _cmaState.compConditions[compIdx] = compCond;
       var subCond = (_cmaState.subject.features || {}).condition_rating || 0;
-      var newAdj = (subCond > 0 && compCond > 0) ? (subCond - compCond) * CMA_RATES.condition_per_point : 0;
+      var newAdj = (subCond > 0 && compCond > 0) ? cmaMountainAdj(compIdx, 'adj_condition', subCond, compCond) : 0;
       cmaUpdateAdj(compIdx, 'adj_condition', newAdj);
       // Sync the number input
       var cell = el.closest('.cma-grid-adj-cell');
@@ -4246,9 +4341,8 @@ function cmaBindAdjustmentEvents() {
       if (wrap) {
         var slider = wrap.querySelector('.cma-slider');
         if (slider) {
-          var multipliers = { adj_view: 25000, adj_water_features: 20000, adj_land_character: 8000, adj_road_noise: 7000, adj_privacy: 6000, adj_condition: 20000, adj_elevation: 2000 };
-          var mult = multipliers[adjKey] || 10000;
-          var sv = Math.max(-2, Math.min(2, Math.round(val / mult)));
+          var mult = cmaMountainMultiplier(adjKey, compIdx);
+          var sv = mult > 0 ? Math.max(-2, Math.min(2, Math.round(val / mult))) : 0;
           slider.value = sv;
           var ticks = wrap.querySelectorAll('.cma-slider-tick');
           ticks.forEach(function(t, i) { t.classList.toggle('active', i - 2 === sv); });
@@ -4297,28 +4391,41 @@ function cmaRecalcTotals(compIdx) {
   adj.warnings = [];
   if (adj.gross_adjustment_pct > 25) adj.warnings.push('Gross adjustments (' + adj.gross_adjustment_pct + '%) exceed 25%.');
   if (adj.net_adjustment_pct > 15) adj.warnings.push('Net adjustments (' + adj.net_adjustment_pct + '%) exceed 15%.');
-  // Recalc valuation using inverse-gross-adjustment weighting
-  // Comps with fewer adjustments are more reliable indicators of value
-  var validAdjs = _cmaState.adjustments.filter(function(a) { return a.adjusted_price > 0; });
-  if (validAdjs.length) {
-    var allPrices = validAdjs.map(function(a) { return a.adjusted_price; }).sort(function(a,b) { return a-b; });
-    // Weighted mean: weight = 1 / (1 + gross_adj_pct/100)
+  // Recalc valuation (mirrors the engine's weighted mean). Included set: positive
+  // adjusted price and gross adjustments <= 35% (comps over 35% are excluded from
+  // the average but stay visible in the grid). Weight curve is squared, and sold
+  // comps outweigh non-closed listings 2:1.
+  var included = [];
+  _cmaState.adjustments.forEach(function(a, i) {
+    if (!(a.adjusted_price > 0) || (a.gross_adjustment_pct || 0) > 35) return;
+    var comp = _cmaState.selectedComps[i];
+    var status = String((comp && comp.listing && comp.listing.standard_status) || 'Closed').toLowerCase();
+    included.push({ price: a.adjusted_price, grossPct: a.gross_adjustment_pct || 0, isClosed: status === 'closed' });
+  });
+  if (included.length) {
+    var allPrices = included.map(function(x) { return x.price; }).sort(function(a,b) { return a-b; });
+    // Range: trim extremes if 4+, computed from the same included set.
+    var rangeSet = allPrices.length >= 4 ? allPrices.slice(1, -1) : allPrices;
+    var rangeLow = rangeSet[0], rangeHigh = rangeSet[rangeSet.length - 1];
+    // Weighted mean over comps inside the trimmed range. weight = (1/(1+gross/100))^2,
+    // x2 for sold comps vs non-closed listings.
     var totalWeight = 0, weightedSum = 0;
-    validAdjs.forEach(function(a) {
-      var w = 1 / (1 + (a.gross_adjustment_pct || 0) / 100);
+    included.forEach(function(x) {
+      if (x.price < rangeLow || x.price > rangeHigh) return;
+      var base = 1 / (1 + x.grossPct / 100);
+      var w = base * base;
+      w *= x.isClosed ? 2 : 1;
       totalWeight += w;
-      weightedSum += a.adjusted_price * w;
+      weightedSum += x.price * w;
     });
     var weightedPrice = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : allPrices[Math.floor(allPrices.length / 2)];
-    // Range: use lowest and highest adjusted prices (trimmed if 4+)
-    var rangeSet = allPrices.length >= 4 ? allPrices.slice(1, -1) : allPrices;
     // Preserve a manually edited range so going back to Step 3 doesn't clobber
     // the agent's override. The center (suggested_price) always recomputes.
     var prev = _cmaState.valuation || {};
     var keepRange = prev.range_user_edited === true;
     _cmaState.valuation = {
-      suggested_low: keepRange ? prev.suggested_low : rangeSet[0],
-      suggested_high: keepRange ? prev.suggested_high : rangeSet[rangeSet.length - 1],
+      suggested_low: keepRange ? prev.suggested_low : rangeLow,
+      suggested_high: keepRange ? prev.suggested_high : rangeHigh,
       suggested_price: weightedPrice,
       range_user_edited: keepRange
     };
@@ -4638,7 +4745,7 @@ function cmaShowAddMlsCompModal() {
 async function cmaAddCompFromMls(listingKey) {
   toast('Loading comp…', 'info');
   try {
-    var listingResp = await _sb.from('mls_listings').select('*').eq('listing_key', listingKey).maybeSingle();
+    var listingResp = await _sb.from('mls_listings_admin').select('*').eq('listing_key', listingKey).maybeSingle();
     if (listingResp.error || !listingResp.data) {
       toast('Listing not found: ' + ((listingResp.error && listingResp.error.message) || ''), 'error');
       return;
@@ -5238,9 +5345,17 @@ async function cmaGeneratePDF() {
   try {
     var resp = await fetch(CMA_PDF_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+      headers: await cmaAuthHeaders(),
       body: JSON.stringify(payload)
     });
+    if (!resp.ok) {
+      var errMsg = 'HTTP ' + resp.status;
+      var errJson = null;
+      try { errJson = await resp.json(); if (errJson && errJson.error) errMsg = errJson.error; } catch(_) {}
+      cmaWarnIfDenied('cma-pdf', payload.action, resp, errJson);
+      toast('PDF generation failed: ' + esc(String(errMsg)), 'error');
+      return;
+    }
     var html = await resp.text();
     // Open HTML in new tab for print-to-PDF
     var win = window.open('', '_blank');

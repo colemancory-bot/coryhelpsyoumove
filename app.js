@@ -797,6 +797,7 @@ var MLS_GRID = {
     var pType = typeMap[row.property_type] || row.property_sub_type || row.property_type || 'Single Family';
     var lotAc = row.lot_size_acres ? parseFloat(row.lot_size_acres).toFixed(2)+' ac' :
                 row.lot_size_square_feet ? (parseFloat(row.lot_size_square_feet)/43560).toFixed(2)+' ac' : '';
+    var csar = MLS_GRID._mlsLabel(row.originating_system_name) === 'CSAR';
     // Three states: 'hoa' (restricted), 'unrestricted' (MLS explicitly says
     // none) or 'unknown' (no data). Never default to unrestricted.
     var restrict = _restrictState(row.restrictions, row.association_fee);
@@ -830,8 +831,11 @@ var MLS_GRID = {
       lat: row.latitude && parseFloat(row.latitude) > 34.8 && parseFloat(row.latitude) < 36.0 ? parseFloat(row.latitude) : null,
       lng: row.longitude && parseFloat(row.longitude) > -84.5 && parseFloat(row.longitude) < -82.5 ? parseFloat(row.longitude) : null,
       yearBuilt: row.year_built,
-      listDate: row.list_date || null,
-      daysOnMarket: row.list_date ? Math.max(0, Math.floor((Date.now() - new Date(row.list_date+'T00:00:00').getTime()) / 86400000)) : (row.days_on_market || 0),
+      // CSAR's list_date came from ListingContractDate, which CSAR's IDX feed
+      // leaves out, so a CSAR listing never shows or counts from it. It uses
+      // the MLS's own days on market (an IDX field) instead.
+      listDate: csar ? null : (row.list_date || null),
+      daysOnMarket: csar ? MLS_GRID._csarDaysOnMarket(row) : row.list_date ? Math.max(0, Math.floor((Date.now() - new Date(row.list_date+'T00:00:00').getTime()) / 86400000)) : (row.days_on_market || 0),
       description: row.public_remarks || '',
       listAgent: row.list_agent_full_name || '',
       listOffice: row.list_office_name || '',
@@ -841,6 +845,15 @@ var MLS_GRID = {
       addressGroupKey: row.address_group_key || '',
       _src: 'mlsgrid'
     };
+  },
+  // CSAR's DaysOnMarket is the count as of the record's last MLS update and
+  // does not change between updates (median 117 days stale on 2026-12-21),
+  // so add the whole days since that update.
+  _csarDaysOnMarket: function(row) {
+    var dom = parseInt(row.days_on_market, 10) || 0;
+    var updated = row.modification_timestamp ? new Date(row.modification_timestamp).getTime() : NaN;
+    if(isFinite(updated)) dom += Math.max(0, Math.floor((Date.now() - updated) / 86400000));
+    return dom;
   },
   // Readable MLS source label from originating_system_name
   _mlsLabel: function(sys) {
@@ -4814,9 +4827,10 @@ function _lvAdminRaw(listing, seq) {
     });
   }
 
-  // Fetch full MLS data for admin — reads raw_data from Navica API
+  // Fetch full MLS data for admin (private BBO columns + raw_data). Reads the
+  // admin-only view; the base table only grants public columns to clients.
   if(_isAdmin && listing.listingKey && _sb) {
-    _sb.from('mls_listings')
+    _sb.from('mls_listings_admin')
       .select('*')
       .eq('listing_key', listing.listingKey)
       .maybeSingle()
@@ -10156,8 +10170,8 @@ function findSuggestionsFromPatterns(patterns, excludeAddress) {
     else if(l.price >= patterns.priceMin * 0.8 && l.price <= patterns.priceMax * 1.2) score += 1;
     if(l.restrictions === patterns.topRestriction) score += 1;
     // Recency weighting — newer listings score higher
-    if(l.listDate) {
-      var age = (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+    var age = _listingAgeDays(l, now);
+    if(age !== null) {
       if(age < 7) score += 2;
       else if(age < 30) score += 1;
     }
@@ -10165,6 +10179,15 @@ function findSuggestionsFromPatterns(patterns, excludeAddress) {
   });
   scored.sort(function(a,b){return b.score-a.score});
   return scored.slice(0,6).map(function(s){return s.listing});
+}
+
+// Days since a listing came on the market, or null when unknown. CSAR
+// listings carry no listDate (see MLS_GRID.mapListing), so theirs comes from
+// the MLS's days on market.
+function _listingAgeDays(l, now) {
+  if(l.listDate) return (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+  if(MLS_GRID._mlsLabel(l.originatingSystem) === 'CSAR' && typeof l.daysOnMarket === 'number') return l.daysOnMarket;
+  return null;
 }
 
 // Fallback: find suggestions based on current property (for non-logged-in users)
@@ -10184,8 +10207,8 @@ function findSuggestionsFromCurrent(currentListing, pool) {
     if(currentListing.price > 0 && l.price >= currentListing.price*0.7 && l.price <= currentListing.price*1.5) score += 3;
     else if(currentListing.price > 0 && l.price >= currentListing.price*0.5 && l.price <= currentListing.price*1.8) score += 1;
     // Recency
-    if(l.listDate) {
-      var age = (now - new Date(l.listDate).getTime()) / (1000*60*60*24);
+    var age = _listingAgeDays(l, now);
+    if(age !== null) {
       if(age < 7) score += 2;
       else if(age < 30) score += 1;
     }
@@ -10874,8 +10897,10 @@ async function loadPropertyHistory(listing) {
     } catch(err) { _warn('[PropHistory] Tax error:', err); }
   }
 
-  // Fallback: use single tax year/amount from listing
-  if(!hasTaxData && listing.taxYear && listing.taxAmount) {
+  // Fallback: use single tax year/amount from listing. Canopy marks TaxYear
+  // "VOW Display Only" in its IDX field list (MLS Grid mapping, checked
+  // 2026-12-21), so a Canopy listing never shows it.
+  if(!hasTaxData && listing.taxYear && listing.taxAmount && MLS_GRID._mlsLabel(listing.originatingSystem) !== 'Canopy MLS') {
     hasTaxData = true;
     taxBody.innerHTML = '<tr><td>' + _hEsc(listing.taxYear) + '</td>' +
       '<td class="prop-history-price num">$' + Math.round(listing.taxAmount).toLocaleString() + '</td>' +
@@ -11401,7 +11426,7 @@ function _checkPropDeepLink(){
           loadDiv.innerHTML = '<div style="width:40px;height:40px;border:3px solid var(--gold);border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite"></div><div style="color:var(--cream);font-family:Outfit,sans-serif;font-size:0.9rem">Loading property details...</div><style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
           document.body.appendChild(loadDiv);
         }
-        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,latitude,longitude,association_fee,association_fee_frequency,year_built,list_date').eq('mlg_can_view', true).limit(1);
+        var q = _sb.from('mls_listings').select('listing_id,listing_key,list_price,full_address,city,property_type,property_sub_type,bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,lot_size_square_feet,standard_status,public_remarks,list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,days_on_market,modification_timestamp,latitude,longitude,association_fee,association_fee_frequency,year_built,list_date').eq('mlg_can_view', true).limit(1);
         // An MLS id is any run of letters and digits with no separators; an
         // address slug always contains dashes. The old test was
         // /^[A-Z]{2,4}\d+$/i, which matched Canopy's CAR3170114 but NOT the
@@ -13181,8 +13206,9 @@ function _compareTableOpen() {
   return typeof _compareSelected !== 'undefined' && !!_compareSelected && _compareSelected.length >= 2;
 }
 
-// Agent copy fields come from raw_data (admin-only under RLS), fetched when an
-// admin opens a listing so the print button can print at once.
+// Agent copy fields come from raw_data, read through the admin-only view
+// mls_listings_admin (the base table grants clients public columns only),
+// fetched when an admin opens a listing so the print button can print at once.
 function _prefetchAgentPrint(l) {
   var key = l && l.listingKey;
   if(!key || !_isAdmin || !_sb) return Promise.resolve(null);
@@ -13191,7 +13217,7 @@ function _prefetchAgentPrint(l) {
   var sel = _AGENT_FIELDS.map(function(f) {
     return [].concat(f[2]).map(function(raw, i) { return f[0] + (Array.isArray(f[2]) ? i : '') + ':raw_data->>' + raw; }).join(',');
   }).join(',');
-  var p = _sb.from('mls_listings').select(sel).eq('listing_key', key).maybeSingle().then(function(r) {
+  var p = _sb.from('mls_listings_admin').select(sel).eq('listing_key', key).maybeSingle().then(function(r) {
     if(!r || r.error) { delete _agentPrintCache[key]; return null; }
     _agentPrintCache[key] = {data: r.data || {}};
     return _agentPrintCache[key];

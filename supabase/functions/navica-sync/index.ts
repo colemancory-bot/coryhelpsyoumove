@@ -2,9 +2,11 @@
 // Replicates Property, Member, Office, OpenHouse from Navica RESO Web API
 // Data source: Carolina Smokies Association of Realtors (CSAR)
 //
-// Deploy: supabase functions deploy navica-sync
+// Deploy: supabase functions deploy navica-sync --no-verify-jwt
 // Invoke: POST /functions/v1/navica-sync { "action": "sync" | "initial-import", "resource": "Property" }
-// Schedule: Set up a cron via pg_cron or external scheduler every 15 minutes
+// Auth:   header x-cron-secret (Vault cron_secret) or Authorization: Bearer <service role key>,
+//         else 401. See ../_shared/cron-auth.ts.
+// Schedule: pg_cron (navica-sync-* jobs)
 //
 // Env vars required:
 //   NAVICA_SERVER_TOKEN  — Server Token from Navica API Access page
@@ -16,6 +18,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
 import { deriveRestrictions } from "../_shared/restrictions.ts";
+import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
+import { navicaListDate, navicaLivingArea } from "../_shared/navica-idx.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const NAVICA_DATASET_ID = Deno.env.get("NAVICA_DATASET_ID") || "nav27";
@@ -28,6 +32,13 @@ const R2_PUBLIC_URL = Deno.env.get("R2_PUBLIC_URL") || "";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+
+// Only pg_cron (x-cron-secret) or the service-role key may run this function.
+// See ../_shared/cron-auth.ts for why.
+const requireCronAuth = createCronAuthGuard({
+  serviceRoleKey: SUPABASE_SERVICE_KEY,
+  loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
+});
 
 // Originating system name for CSAR records stored in mls_listings
 // Navica returns "Carolina Smokies AOR" — we normalize to "CSAR" for our DB
@@ -84,27 +95,6 @@ async function navicaFetch(url: string): Promise<any> {
     throw new Error(`Navica API ${resp.status}: ${text}`);
   }
   return resp.json();
-}
-
-// Parse CSAR LivingAreaRange or NAV27_SqFt_Rng to a number.
-// Formats: "2001-2200" (midpoint), "< 800" (use 700), "4000+" (use 4200), "1500" (exact)
-function parseLivingAreaRange(range: string | null | undefined): number | null {
-  if (!range || typeof range !== "string") return null;
-  const trimmed = range.trim();
-  // "< 800" format — use value minus 100 as estimate
-  const ltMatch = trimmed.match(/^<\s*(\d+)/);
-  if (ltMatch) return Math.max(Math.round(parseFloat(ltMatch[1]) - 100), 200);
-  // "4000+" format — use value plus 200 as estimate
-  const gtMatch = trimmed.match(/^(\d+)\s*\+/);
-  if (gtMatch) return Math.round(parseFloat(gtMatch[1]) + 200);
-  // "2001-2200" range — midpoint
-  const parts = trimmed.split("-").map((s) => parseFloat(s.trim()));
-  if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-    return Math.round((parts[0] + parts[1]) / 2);
-  }
-  // Single number
-  if (parts.length === 1 && !isNaN(parts[0])) return parts[0];
-  return null;
 }
 
 // Download image and upload to Cloudflare R2 via Worker proxy
@@ -270,7 +260,9 @@ async function syncProperties(
         bedrooms_total: record.BedroomsTotal || 0,
         bathrooms_total_integer: record.BathroomsTotalInteger || 0,
         bathrooms_half: record.BathroomsHalf || 0,
-        living_area: record.LivingArea || parseLivingAreaRange(record.LivingAreaRange) || parseLivingAreaRange(record.NAV27_SqFt_Rng) || record.NAV27_Htd_SqFt || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
+        // IDX fields only (CSAR's IDX feed has no NAV27_Htd_SqFt or
+        // AboveGradeFinishedArea): see _shared/navica-idx.ts
+        living_area: navicaLivingArea(record),
         living_area_range: record.LivingAreaRange || record.NAV27_SqFt_Rng || "",
         living_area_units: record.LivingAreaUnits || "Square Feet",
         lot_size_acres: record.LotSizeAcres || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea : null) || (record.LotSizeSquareFeet ? record.LotSizeSquareFeet / 43560 : null),
@@ -305,8 +297,9 @@ async function syncProperties(
         buyer_office_key: record.BuyerOfficeKey || "",
         buyer_office_name: record.BuyerOfficeName || "",
 
-        // Dates
-        list_date: record.ListingContractDate || null,
+        // Dates. list_date is public, and ListingContractDate is not in
+        // CSAR's IDX feed, so list_date is the MLS entry date instead.
+        list_date: navicaListDate(record),
         close_date: record.CloseDate || null,
         expiration_date: record.ExpirationDate || null,
         days_on_market: record.DaysOnMarket || 0,
@@ -824,6 +817,9 @@ Deno.serve(async (req) => {
     });
   }
 
+  const denied = await requireCronAuth(req);
+  if (denied) return denied;
+
   if (!NAVICA_SERVER_TOKEN) {
     return new Response(
       JSON.stringify({
@@ -960,7 +956,7 @@ Deno.serve(async (req) => {
             bedrooms_total: record.BedroomsTotal || 0,
             bathrooms_total_integer: record.BathroomsTotalInteger || 0,
             bathrooms_half: record.BathroomsHalf || 0,
-            living_area: record.LivingArea || parseLivingAreaRange(record.LivingAreaRange) || parseLivingAreaRange(record.NAV27_SqFt_Rng) || record.NAV27_Htd_SqFt || record.AboveGradeFinishedArea || record.BuildingAreaTotal || null,
+            living_area: navicaLivingArea(record), // IDX fields only
             living_area_range: record.LivingAreaRange || record.NAV27_SqFt_Rng || "",
             living_area_units: record.LivingAreaUnits || "Square Feet",
             lot_size_acres: record.LotSizeAcres || (record.LotSizeUnits === "Acres" && record.LotSizeArea ? record.LotSizeArea : null) || (record.LotSizeSquareFeet ? record.LotSizeSquareFeet / 43560 : null),
@@ -985,7 +981,7 @@ Deno.serve(async (req) => {
             buyer_agent_full_name: record.BuyerAgentFullName || "",
             buyer_office_key: record.BuyerOfficeKey || "",
             buyer_office_name: record.BuyerOfficeName || "",
-            list_date: record.ListingContractDate || null,
+            list_date: navicaListDate(record), // not ListingContractDate (non-IDX)
             close_date: record.CloseDate || null,
             expiration_date: record.ExpirationDate || null,
             days_on_market: record.DaysOnMarket || 0,
