@@ -325,10 +325,13 @@ test("freshness poll carries init()'s four gates so it reads idx_mls_listings_bu
   assert.match(idx.where, /property_type <> 'Residential Lease'/i);
 });
 
-test("init(): a failed bulk photo load does not fail the listings load", () => {
+test("init(): resolves on listings + siblings alone; photos load after it", () => {
   const body = methodSource("init");
-  const at = body.indexOf("_fetchAll('mls_media'");
-  assert.ok(at > -1, "init() mls_media fetch not found");
-  const close = matchBrace(body, body.indexOf("(", at), "(", ")");
-  assert.match(body.slice(close + 1, close + 20), /^\.catch\(function\(/, "mls_media fetch must end in .catch");
+  // No photo query gates init(): mls_media is read only by _loadPrimaryPhotos.
+  assert.doesNotMatch(body, /['"]mls_media['"]/, "init() must not query mls_media");
+  const alls = body.match(/Promise\.all\(\[([^\]]*)\]\)/g) || [];
+  assert.equal(alls.length, 1, "expected one Promise.all([...]) in init()");
+  const listed = splitArgs(alls[0].replace(/^Promise\.all\(\[/, "").replace(/\]\)$/, ""));
+  assert.deepEqual(listed, ["listingsPromise", "siblingsPromise"]);
+  assert.match(body, /MLS_GRID\.photosPromise = MLS_GRID\._loadPrimaryPhotos\(/);
 });

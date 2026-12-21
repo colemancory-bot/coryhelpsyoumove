@@ -1095,12 +1095,175 @@ var MLS_GRID = {
       })
       .catch(function(err){ _warn('[MLS Grid] hydrateTownPhotos(' + townSlug + ') failed:', err.message || err); });
   },
+  // Primary-photo state for pages that load photos after init() (town and
+  // landing pages). Kept across init() re-runs (the freshness poll calls
+  // init() again) so a refresh never re-asks for photos it already has.
+  //   _photoMap:     listingKey -> primary photo URL fetched this session
+  //   _photoTried:   keys whose batch succeeded (photo found or not)
+  //   _photoPending: keys in a batch that is in flight
+  //   photosPromise: the latest _loadPrimaryPhotos() run (resolves to the
+  //                  number of listing objects that gained a photo)
+  _photoMap: {},
+  _photoTried: {},
+  _photoPending: {},
+  photosPromise: null,
+  // Fetch primary photos (order 0, else order 1) for the given listing keys
+  // from mls_media, in batches of keys: at most 250 keys and ~4,000 chars of
+  // keys per request, so the URL stays ~4-5 KB and the reply (<= 2 rows per
+  // key) stays under PostgREST's 1,000-row cap. Each batch is an index-only
+  // scan of idx_mls_media_primary_cover. Four batches run at once; a batch
+  // that hits the statement timeout is retried once after 400 ms. A failed
+  // batch is logged and skipped (its keys stay untried, so a later init()
+  // asks again). Never rejects; resolves to _applyPhotos()'s count.
+  // Uses only _sb, _warn, _log, setTimeout, MLS_GRID, Promise and Date
+  // (test/photo-load.test.mjs evals this source with those injected).
+  _loadPrimaryPhotos: function(keys) {
+    var t0 = Date.now();
+    var MAX_KEYS = 250, MAX_CHARS = 4000, WORKERS = 4, RETRY_MS = 400;
+    var seen = {};
+    var todo = [];
+    (keys || []).forEach(function(k) {
+      if(!k || seen[k] || MLS_GRID._photoTried[k] || MLS_GRID._photoPending[k]) return;
+      seen[k] = true;
+      todo.push(k);
+    });
+    todo.sort();
+    var batches = [];
+    var cur = [], curChars = 0;
+    todo.forEach(function(k) {
+      var len = String(k).length + 1;
+      if(cur.length && (cur.length >= MAX_KEYS || curChars + len > MAX_CHARS)) {
+        batches.push(cur);
+        cur = [];
+        curChars = 0;
+      }
+      cur.push(k);
+      curChars += len;
+      MLS_GRID._photoPending[k] = true;
+    });
+    if(cur.length) batches.push(cur);
+
+    var failed = 0, found = 0, next = 0;
+    function isTimeout(err) {
+      return !!err && (err.code === '57014' || /statement timeout/i.test(err.message || ''));
+    }
+    function usableUrl(m) {
+      if(m.local_url) return m.local_url;
+      // MLS Grid links expire, so only other CDNs (CSAR etc.) count.
+      if(m.media_url && m.media_url.indexOf('mlsgrid.com') === -1) return m.media_url;
+      return '';
+    }
+    function settle(batch, ok) {
+      batch.forEach(function(k) {
+        delete MLS_GRID._photoPending[k];
+        if(ok) MLS_GRID._photoTried[k] = true;
+      });
+    }
+    function fail(batch, msg) {
+      failed++;
+      _warn('[MLS Grid] photo batch failed, continuing without it:', msg);
+      settle(batch, false);
+    }
+    function runBatch(batch, retried) {
+      return Promise.resolve().then(function() {
+        return _sb.from('mls_media')
+          .select('listing_key, local_url, media_url, "order"')
+          .in('listing_key', batch)
+          .in('"order"', [0, 1]);
+      }).then(function(res) {
+        res = res || {};
+        if(res.error) {
+          if(!retried && isTimeout(res.error)) {
+            return new Promise(function(resolve) { setTimeout(resolve, RETRY_MS); }).then(function() {
+              return runBatch(batch, true);
+            });
+          }
+          fail(batch, res.error.message || res.error);
+          return;
+        }
+        // Per key: a usable order-0 row (Canopy's cover), else order 1
+        // (CSAR's). Rows arrive in any order.
+        var best = {};
+        (res.data || []).forEach(function(m) {
+          var url = usableUrl(m);
+          if(!url) return;
+          var have = best[m.listing_key];
+          if(!have || (m.order === 0 && have.order !== 0)) best[m.listing_key] = { url: url, order: m.order };
+        });
+        Object.keys(best).forEach(function(k) {
+          MLS_GRID._photoMap[k] = best[k].url;
+          found++;
+        });
+        settle(batch, true);
+      }).catch(function(err) {
+        fail(batch, (err && err.message) || err);
+      });
+    }
+    function worker() {
+      if(next >= batches.length) return Promise.resolve();
+      var batch = batches[next++];
+      return runBatch(batch, false).then(worker);
+    }
+    var pool = [];
+    for(var w = 0; w < WORKERS && w < batches.length; w++) pool.push(worker());
+    return Promise.all(pool).then(function() {
+      var applied = MLS_GRID._applyPhotos();
+      _log('[MLS Grid] Primary photos: ' + todo.length + ' keys asked, ' + batches.length + ' batches, ' +
+        failed + ' failed, ' + found + ' photos found, ' + applied + ' cards filled in ' + (Date.now() - t0) + 'ms');
+      return applied;
+    }).catch(function(err) {
+      _warn('[MLS Grid] primary photo load failed:', (err && err.message) || err);
+      return 0;
+    });
+  },
+  // Copy photos from MLS_GRID._photoMap onto every listing object that lacks
+  // one: ALL_LISTINGS, each TOWN_LISTINGS[slug].listings and LISTINGS hold
+  // separate copies of the same listings. Re-renders the featured grid, and
+  // the search overlay's cards when it shows a collection (those are
+  // ALL_LISTINGS objects; normal search results carry their own photos from
+  // the search_listings RPC). Returns the number of objects changed.
+  _applyPhotos: function() {
+    var map = MLS_GRID._photoMap;
+    var changed = 0;
+    // Collection cards still missing a photo, to tell whether a re-render helps.
+    var srWaiting = null;
+    if(typeof _srCollectionMode !== 'undefined' && _srCollectionMode &&
+       typeof _srCurrentResults !== 'undefined' && _srCurrentResults && _srCurrentResults.length &&
+       typeof document !== 'undefined') {
+      var ov = document.getElementById('searchOverlay');
+      if(ov && ov.classList && ov.classList.contains('active')) {
+        srWaiting = _srCurrentResults.filter(function(l) { return l && !l.photo; });
+      }
+    }
+    function fill(l) {
+      if(!l || !l.listingKey || l.photo) return;
+      var url = map[l.listingKey];
+      if(!url) return;
+      l.photo = url;
+      if(!l.photos || !l.photos.length) l.photos = [url];
+      changed++;
+    }
+    if(typeof ALL_LISTINGS !== 'undefined' && ALL_LISTINGS) ALL_LISTINGS.forEach(fill);
+    if(typeof TOWN_LISTINGS !== 'undefined' && TOWN_LISTINGS) {
+      Object.keys(TOWN_LISTINGS).forEach(function(slug) {
+        var td = TOWN_LISTINGS[slug];
+        if(td && td.listings) td.listings.forEach(fill);
+      });
+    }
+    if(typeof LISTINGS !== 'undefined' && LISTINGS) LISTINGS.forEach(fill);
+    if(!changed) return 0;
+    if(typeof renderFeatured === 'function') renderFeatured();
+    if(srWaiting && srWaiting.some(function(l) { return !!l.photo; }) && typeof srRenderCards === 'function') {
+      srRenderCards(_srCurrentResults);
+    }
+    return changed;
+  },
   // Paginated fetch helper — Supabase caps at 1000 rows per request.
   // keyset (needs orderCol, which must be unique): each page asks for rows
   // after the last one seen (orderCol > last, ascending, limit 1000), so an
   // index in orderCol order reads one page's worth of entries instead of
   // every row before the OFFSET. Without it, offset paging via .range()
-  // (mls_media keeps that: several rows share one listing_key).
+  // (no caller uses that now; photos load by key in _loadPrimaryPhotos).
   _fetchAll: function(table, selectCols, filters, orderCol, keyset) {
     var PAGE = 1000;
     var allRows = [];
@@ -1179,13 +1342,13 @@ var MLS_GRID = {
       });
     }
 
-    // Cold-load budget: the bulk mls_media fetch used to run ~43 paginated
-    // requests over ~36 seconds, just to populate l.photo for listings most
-    // visitors never see. On the homepage we skip it — home_featured() and
-    // search_listings() RPCs carry their own photos, and the SPA-style town
-    // overlay calls MLS_GRID.hydrateTownPhotos(slug) on open to fill its 3
-    // featured cards. Dedicated town pages (/towns/sylva.html etc.) keep the
-    // full media fetch because their filtered grid can display 100s of cards.
+    // Photos do not hold up init(): it resolves on listings + siblings alone.
+    // The homepage loads no bulk photos (home_featured() and search_listings()
+    // RPCs carry their own, and the SPA-style town overlay calls
+    // MLS_GRID.hydrateTownPhotos(slug) on open). Pages without #featuredGrid
+    // (town and landing pages) start _loadPrimaryPhotos() once the listings
+    // land: primary photos for just the loaded listings still missing one,
+    // fetched by key in batches, then filled in by _applyPhotos().
     //
     // Dedup is server-side — we only load rows where is_winner=true. A
     // parallel sibling query picks up loser rows so the mlsSources
@@ -1202,7 +1365,7 @@ var MLS_GRID = {
     // index) loads per listing when its page opens (_lvHoaFetch);
     // lot_size_square_feet is left out because both syncs fold it into
     // lot_size_acres.
-    var _needsBulkMedia = (typeof _isTownPage !== 'undefined') && _isTownPage;
+    var _needsPhotoLoad = (typeof _isTownPage !== 'undefined') && _isTownPage;
     var listingsPromise = MLS_GRID._fetchAll('mls_listings',
       'listing_id,listing_key,address_group_key,list_price,full_address,city,property_type,property_sub_type,' +
       'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,' +
@@ -1213,17 +1376,6 @@ var MLS_GRID = {
       { method: 'in', args: ['standard_status', ['Active','Active Under Contract','Pending']] },
       { method: 'neq', args: ['property_type', 'Residential Lease'] }
     ], 'listing_key', true);
-    // mls_media stays on offset paging: several rows share one listing_key.
-    var mediaPromise = _needsBulkMedia
-      ? MLS_GRID._fetchAll('mls_media', 'listing_key, local_url, media_url, "order"', [
-          { method: 'in', args: ['"order"', [0, 1]] }
-        ], 'listing_key').catch(function(err) {
-          // Photos are not worth failing the whole load: cards keep any photo
-          // they already have and the rest fill in later (hydrateTownPhotos).
-          _warn('[MLS Grid] bulk media load failed, continuing without it:', err.message || err);
-          return [];
-        })
-      : Promise.resolve([]);
     // Loser rows — tiny projection for mlsSources attribution only.
     var siblingsPromise = MLS_GRID._fetchAll('mls_listings',
       'listing_key,address_group_key,listing_id,originating_system_name,attribution_contact', [
@@ -1231,25 +1383,25 @@ var MLS_GRID = {
       { method: 'eq', args: ['is_winner', false] }
     ], 'listing_key', true);
 
-    return Promise.all([listingsPromise, mediaPromise, siblingsPromise]).then(function(results) {
+    return Promise.all([listingsPromise, siblingsPromise]).then(function(results) {
         var listingRows = results[0];
-        var mediaRows = results[1];
-        var siblingRows = results[2];
+        var siblingRows = results[1];
 
         if(!listingRows || !listingRows.length) {
           _warn('[MLS Grid] No listings found');
           var _fg2 = document.getElementById('featuredGrid');
           if(_fg2) _homeFeaturedState('empty');
+          MLS_GRID.photosPromise = Promise.resolve(0);
           return;
         }
         _log('[MLS Grid] Received ' + listingRows.length + ' listings');
         var mapped = listingRows.map(MLS_GRID.mapListing);
 
-        // Build photo lookup from any media rows present + any photos already
-        // attached to ALL_LISTINGS (cache restore, home_featured paint, or
-        // earlier hydrateTownPhotos call). This way we don't nullify photos
-        // that arrived via a faster path just because init()'s bulk media
-        // fetch is gone.
+        // Build the photo lookup from photos already on hand, so a reload never
+        // blanks a card: ALL_LISTINGS (earlier init() or hydrateTownPhotos),
+        // LISTINGS (home_featured paint), each town's listings (search_listings
+        // RPC via loadTownListings), then MLS_GRID._photoMap (photos
+        // _loadPrimaryPhotos fetched earlier this session) overrides them all.
         var mediaMap = {};
         ALL_LISTINGS.forEach(function(l){
           if(l.photo && l.listingKey) mediaMap[l.listingKey] = l.photo;
@@ -1257,16 +1409,17 @@ var MLS_GRID = {
         LISTINGS.forEach(function(l){
           if(l.photo && l.listingKey && !mediaMap[l.listingKey]) mediaMap[l.listingKey] = l.photo;
         });
-        // Canopy uses 0-indexed order, CSAR uses 1-indexed — prefer lowest order
-        mediaRows.forEach(function(m) {
-          if(!mediaMap[m.listing_key] || m.order === 0) {
-            // Prefer R2 local_url; fall back to non-MLS Grid media_url (CSAR CDN etc)
-            var url = m.local_url || '';
-            if (!url && m.media_url && m.media_url.indexOf('mlsgrid.com') === -1) url = m.media_url;
-            if (url) mediaMap[m.listing_key] = url;
-          }
+        Object.keys(TOWN_LISTINGS).forEach(function(slug){
+          var _tl = TOWN_LISTINGS[slug] && TOWN_LISTINGS[slug].listings;
+          if(!_tl) return;
+          _tl.forEach(function(l){
+            if(l && l.photo && l.listingKey && !mediaMap[l.listingKey]) mediaMap[l.listingKey] = l.photo;
+          });
         });
-        _log('[MLS Grid] Photo map size: ' + Object.keys(mediaMap).length + ' (mediaRows: ' + mediaRows.length + ')');
+        Object.keys(MLS_GRID._photoMap).forEach(function(k){
+          if(MLS_GRID._photoMap[k]) mediaMap[k] = MLS_GRID._photoMap[k];
+        });
+        _log('[MLS Grid] Photo map size: ' + Object.keys(mediaMap).length + ' (photos on hand before the primary photo load)');
 
         // Assign primary photo to listings
         var withPhoto = 0, noPhoto = 0;
@@ -1386,8 +1539,19 @@ var MLS_GRID = {
 
         // Start the freshness poller (idempotent — noop if already running).
         MLS_GRID._startFreshnessPoll();
+
+        // Primary photos load after the gate, in the background, for only the
+        // loaded listings still missing one. The homepage skips it (see above).
+        if(_needsPhotoLoad) {
+          var _photoKeys = [];
+          mapped.forEach(function(l){ if(l.listingKey && !l.photo) _photoKeys.push(l.listingKey); });
+          MLS_GRID.photosPromise = MLS_GRID._loadPrimaryPhotos(_photoKeys);
+        } else {
+          MLS_GRID.photosPromise = Promise.resolve(0);
+        }
       }).catch(function(err){
         console.error('[MLS Grid] Failed to load:', err.message || err);
+        MLS_GRID.photosPromise = Promise.resolve(0);
         var _fg = document.getElementById('featuredGrid');
         if(_fg) _homeFeaturedState('error');
         // Resolve the ready gate even on failure, otherwise the search button
