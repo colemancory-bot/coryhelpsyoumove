@@ -4683,84 +4683,104 @@ function _lvTerms(l){
   });
   t.setAttribute('aria-busy', _lv.hoaWait ? 'true' : 'false');
 }
+// Details (css/listing.css "Details"): rows in labeled groups. The home (land:
+// The land) | The listing over Costs and rules, then Features | Site and
+// access (land: site first). Each group is a heading over a <dl> of kit .kv
+// rows; a group with no rows is left out, and a column with no group too, so
+// no empty heading or column is drawn. Rows that wait on a fetch hold
+// skeletons (data-gate) until it lands.
 function _lvDetails(l){
   var el = _lvEl('propFeatures');
   if(!el) return;
-  var f = hoaFacts(l), land = l.type === 'Land', ac = parseFloat(l.lot), d = _lvDays(l), rows = [];
-  var row = function(label, val, gate){
-    var miss = val == null || val === '';
-    var v = (gate && _lv.hoaWait) ? '<span class="skeleton" aria-hidden="true"></span>' : _lvEsc(miss ? 'Not stated' : val);
-    rows.push('<div class="kv"' + (gate ? ' data-gate="' + gate + '"' : '') + '><span>' + label + '</span><span class="prop-feat-val' + (miss ? ' is-missing' : '') + '">' + v + '</span></div>');
+  var f = hoaFacts(l), land = l.type === 'Land', ac = parseFloat(l.lot), d = _lvDays(l);
+  var home = [], listing = [], costs = [], site = [], feats = [];
+  var sk = '<span class="skeleton" aria-hidden="true"></span>';
+  // One row; v is markup (escaped by the callers).
+  var kv = function(out, label, v, rowCls, valCls, gate){
+    out.push('<div class="kv' + rowCls + '"' + (gate ? ' data-gate="' + gate + '"' : '') + '><dt>' + label + '</dt><dd class="prop-feat-val' + valCls + '">' + v + '</dd></div>');
+  };
+  // Always shown: "Not stated" (quiet) when the listing has no value. A gated
+  // row holds a skeleton until the HOA fields land. note: a quiet second line
+  // under the value, as written ("Ask Cory", "Verify with deed").
+  var row = function(out, label, val, gate, note){
+    var miss = val == null || val === '', wait = gate && _lv.hoaWait;
+    var v = wait ? sk : _lvEsc(miss ? 'Not stated' : val) + (note ? '<span class="lv-kv-note">' + _lvEsc(note) + '</span>' : '');
+    kv(out, label, v, '', !wait && (miss || val === 'Not stated') ? ' is-missing' : '', gate);
   };
   // MLS facts from the listing's own row (_lvMoreApply, same select as the
   // HOA fields): a row only when the MLS has a value, never "Not stated".
   // While the row loads, County and four feature rows hold skeletons.
   var mw = _lv.moreWait && !l.mlsMore, mx = _mlsFacts(l);
-  var sk = '<span class="skeleton" aria-hidden="true"></span>';
-  var opt = function(label, val, holds, out){
+  var opt = function(out, label, val, holds){
     if(mw ? !holds : !val) return;
-    (out || rows).push('<div class="kv"' + (mw ? ' data-gate="more"' : '') + '><span>' + label + '</span><span class="prop-feat-val">' + (mw ? sk : _lvEsc(val)) + '</span></div>');
+    kv(out, label, mw ? sk : _lvEsc(val), '', '', mw ? 'more' : '');
   };
   // The extra MLS facts (l.mlsExtra, _lvExtraFetch) the same way: a row only
-  // when the MLS gave a value, and a subheading only over rows. While that
-  // call is out, the three rows most listings have (Short-term rentals, Road
-  // surface, Road upkeep) hold skeletons; they go if the answer is empty.
+  // when the MLS gave a value. While that call is out, the three rows most
+  // listings have (Short-term rentals, Road surface, Road upkeep) hold
+  // skeletons; they go if the answer is empty.
   // html: a value already escaped (Restrictions on record and its note).
   var xw = _lv.extraWait && !l.mlsExtra, xo = {};
-  var ex = function(label, val, holds, out, flag, html){
+  var ex = function(out, label, val, holds, flag, html){
     if(xw ? !holds : !val) return;
-    (out || rows).push('<div class="kv' + (flag ? ' is-flag' : '') + '"' + (xw ? ' data-gate="extra"' : '') + '><span>' + label + '</span><span class="prop-feat-val">' + (xw ? sk : html ? val : _lvEsc(val)) + '</span></div>');
+    kv(out, label, xw ? sk : html ? val : _lvEsc(val), flag ? ' is-flag' : '', '', xw ? 'extra' : '');
   };
-  var xrows = function(group, out){ _mlsExtraRows(l, group).forEach(function(r){ xo[r[0]] = r[2]; if(out) ex(r[1], r[2], false, out, r[3]); }); };
+  var xrows = function(group, out, skip){ _mlsExtraRows(l, group).forEach(function(r){ xo[r[0]] = r[2]; if(out && r[0] !== skip) ex(out, r[1], r[2], false, r[3]); }); };
   xrows('facts');
   var xx = l.mlsExtra;
+  // The home (The land).
   if(!land){
-    row('Living area', _hasSqftData(l) ? _formatSqft(l) + ' sq ft' + (!(l.sqft > 0) && l.sqftRange ? ' (range)' : '') : '');
-    row('Bedrooms', l.beds ? String(l.beds) : '');
-    row('Bathrooms', l.baths ? String(l.baths) : '');
-    opt('Half baths', mx.halfBaths);
-    row('Year built', l.yearBuilt ? String(l.yearBuilt) : '');
-    if(!(xx && xx.levels)) opt('Stories', mx.stories); // the MLS's Levels (Features) says it in words
-    opt('Garage', mx.garage);
+    row(home, 'Living area', _hasSqftData(l) ? _formatSqft(l) + ' sq ft' + (!(l.sqft > 0) && l.sqftRange ? ' (range)' : '') : '');
+    row(home, 'Bedrooms', l.beds ? String(l.beds) : '');
+    row(home, 'Bathrooms', l.baths ? String(l.baths) : '');
+    opt(home, 'Half baths', mx.halfBaths);
+    row(home, 'Year built', l.yearBuilt ? String(l.yearBuilt) : '');
+    // The MLS's Levels says it in words; the number holds the place until then.
+    if(xx && xx.levels) ex(home, 'Stories', xx.levels);
+    else opt(home, 'Stories', mx.stories);
+    opt(home, 'Garage', mx.garage);
   }
-  row('Lot size', ac > 0 ? _lvAcres(ac) + (ac === 1 ? ' acre' : ' acres') : '');
-  if(land) row('Price per acre', ac > 0 && l.price ? _lvMoney(l.price / ac) : '');
-  row('Property type', l.type || '');
-  ex('Built as', xo.builtAs);
-  ex('Subdivision', xo.subdivision);
-  opt('County', mx.county, true);
-  // Same label as the print sheet.
-  row('Days on market', d == null ? '' : d === 0 ? 'Listed today' : String(d));
-  opt('Total days on market', mx.cdom);
-  opt('Original price', mx.origPrice);
-  row('Restrictions', f.restrictions.value + (f.restrictions.sub ? ' (' + f.restrictions.sub.toLowerCase() + ')' : ''), 'restrictions');
-  ex('Short-term rentals', xx ? xx.str : '', true);
+  row(home, 'Lot size', ac > 0 ? _lvAcres(ac) + (ac === 1 ? ' acre' : ' acres') : '');
+  if(land) row(home, 'Price per acre', ac > 0 && l.price ? _lvMoney(l.price / ac) : '');
+  row(home, 'Property type', l.type || '');
+  ex(home, 'Built as', xo.builtAs);
+  ex(home, 'Subdivision', xo.subdivision);
+  opt(home, 'County', mx.county, true);
+  opt(home, 'Zoning', mx.zoning);
+  // The listing. "Days on market": same label as the print sheet.
+  row(listing, 'Days on market', d == null ? '' : d === 0 ? 'Listed today' : String(d));
+  opt(listing, 'Total days on market', mx.cdom);
+  opt(listing, 'Original price', mx.origPrice);
+  ex(listing, 'Financing', xo.financing);
+  xrows('flags', listing);
+  // Costs and rules. The HOA fee's monthly or yearly equivalent is its second
+  // line; its "Ask Cory" is left to the Restrictions row.
+  row(costs, 'HOA fee', f.hoaFee.value, 'hoaFee', f.hoaFee.sub !== 'Ask Cory' ? f.hoaFee.sub : '');
+  opt(costs, 'HOA name', mx.hoaName);
+  opt(costs, 'Annual taxes', mx.taxes);
+  row(costs, 'Restrictions', f.restrictions.value, 'restrictions', f.restrictions.sub);
   // Restrictions on record: the plain-word list, the listing agent's own
   // note as a quiet second line, then the minimum home size.
   if(xx && (xx.restr.length || xx.restrNote)){
     var rl = _lvEsc(xx.restr.join(', ')), rn = _lvEsc(xx.restrNote);
-    ex('Restrictions on record', rl ? rl + (rn ? '<span class="lv-kv-note">' + rn + '</span>' : '') : rn, false, null, false, true);
+    ex(costs, 'Restrictions on record', rl ? rl + (rn ? '<span class="lv-kv-note">' + rn + '</span>' : '') : rn, false, false, true);
   }
-  ex('Minimum home size', xx ? xx.minSqft : '');
-  row('HOA fee', f.hoaFee.value + (f.hoaFee.sub && f.hoaFee.sub !== 'Ask Cory' ? ' (' + f.hoaFee.sub + ')' : ''), 'hoaFee');
-  opt('HOA name', mx.hoaName);
-  xrows('flags', rows);
-  opt('Annual taxes', mx.taxes);
-  ex('Financing', xo.financing);
-  opt('Zoning', mx.zoning);
+  ex(costs, 'Minimum home size', xx ? xx.minSqft : '');
+  ex(costs, 'Short-term rentals', xx ? xx.str : '', true);
   // Site and access (roads, elevation, terrain, internet, utilities, land use).
-  var site = [];
-  if(xw){ ex('Road surface', '', true, site); ex('Road upkeep', '', true, site); }
+  if(xw){ ex(site, 'Road surface', '', true); ex(site, 'Road upkeep', '', true); }
   else xrows('site', site);
-  // Features: the home's own rows (stories, primary bedroom, basement...)
-  // first, then the MLS feature columns.
-  var feats = [];
-  if(!xw) xrows('home', feats);
-  if(mw){ if(!land) ['Heating', 'Cooling', 'Water', 'Sewer'].forEach(function(lab){ opt(lab, '', true, feats); }); }
-  else _mlsFeatures(l).forEach(function(r){ opt(r[1], r[2], false, feats); });
-  var sub = function(title, list){ return list.length ? '<p class="lv-sub lv-kv-sub">' + title + '</p>' + list.join('') : ''; };
+  // Features: the home's own rows (primary bedroom, basement...) first, then
+  // the MLS feature columns. Stories sits with The home.
+  if(!xw) xrows('home', feats, 'levels');
+  if(mw){ if(!land) ['Heating', 'Cooling', 'Water', 'Sewer'].forEach(function(lab){ opt(feats, lab, '', true); }); }
+  else _mlsFeatures(l).forEach(function(r){ opt(feats, r[1], r[2], false); });
+  var grp = function(title, list){ return list.length ? '<div class="lv-dgroup"><p class="lv-sub lv-dhead" role="heading" aria-level="4">' + title + '</p><dl class="lv-drows">' + list.join('') + '</dl></div>' : ''; };
+  var col = function(a, b){ var h = a + (b || ''); return h ? '<div class="lv-dcol">' + h + '</div>' : ''; };
+  var fg = grp('Features', feats), sg = grp('Site and access', site);
   // Land reads site first; a home reads its features first.
-  el.innerHTML = rows.join('') + (land ? sub('Site and access', site) + sub('Features', feats) : sub('Features', feats) + sub('Site and access', site));
+  el.innerHTML = col(grp(land ? 'The land' : 'The home', home)) + col(grp('The listing', listing), grp('Costs and rules', costs)) +
+    (land ? col(sg) + col(fg) : col(fg) + col(sg));
 }
 // One plain sentence. Land says unrestricted only when the MLS says so.
 function _lvLede(l, town){
@@ -4811,6 +4831,27 @@ function _lvCalc(l){
 function _lvGuest(){
   var ask = _lvEl('lvAskGuest');
   if(ask) ask.hidden = _acctLoggedIn;
+}
+// Desktop aside (css/listing.css, 1100px+): sticky at 76px when it fits the
+// window. Taller than the window, it scrolls with the page until its last
+// card is in view, then sticks there. The CSS works the offset out from
+// --lv-aside-h and the window height, so a window resize needs nothing here;
+// this only keeps the height current as cards come and go (admin buttons,
+// Ask, Search Party notes). The ResizeObserver reports after layout, so
+// nothing is measured on the way. A closed listing reports 0: the last
+// height stays. Set up once, on the first open.
+function _lvAsideFit(){
+  var a = document.querySelector('#propOverlay .lv-aside');
+  if(!a || a._fit || !window.ResizeObserver) return;
+  var last = 0;
+  a._fit = new ResizeObserver(function(es){
+    var e = es[es.length - 1], b = e.borderBoxSize && e.borderBoxSize[0];
+    var h = Math.ceil(b ? b.blockSize : a.offsetHeight);
+    if(!h || h === last) return;
+    last = h;
+    a.style.setProperty('--lv-aside-h', h + 'px');
+  });
+  a._fit.observe(a);
 }
 
 function _lvAdminRaw(listing, seq) {
@@ -11191,28 +11232,33 @@ openProp = function(listing, townName, sourceCardEl) {
   else { var _tnTitle = _rawCity.replace(/\b\w/g,function(c){return c.toUpperCase()}); if(MLS_GRID.cityMap[_tnTitle]) townSlug = MLS_GRID.cityMap[_tnTitle]; }
   renderNeighborhoodDive(townSlug);
   renderDistances(townSlug);
+  // The desktop aside sticks so its last card stays reachable (_lvAsideFit).
+  _lvAsideFit();
   // Admin print buttons (Agent copy / Client copy). They sit in #adminPrintSlot
-  // when the listing view provides one, else beside its print button. The
-  // agent fields load now so the agent copy prints without waiting.
+  // when the listing view provides one, else beside its print button. Same
+  // size as the share buttons above them (btn-sm); css/listing.css lays the
+  // slot out (.lv-share-admin). The agent fields load now so the agent copy
+  // prints without waiting.
   var printBtn = document.getElementById('propInfoPrintBtn');
   var _printAnchor = printBtn || document.getElementById('propPrintBtn');
   var _adminPrintWrap = document.getElementById('adminPrintSlot') || (_printAnchor ? _printAnchor.parentElement : null);
   if(_isAdmin && _adminPrintWrap && !document.getElementById('adminPrintBtns')) {
     var _printIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>';
-    _adminPrintWrap.insertAdjacentHTML('beforeend', '<div id="adminPrintBtns" class="admin-print-btns cluster"><button type="button" class="btn btn-secondary" onclick="printAgentCopy()">' + _printIco + '<span>Agent copy</span></button><button type="button" class="btn btn-secondary" onclick="printClientCopy()">' + _printIco + '<span>Client copy</span></button></div>');
+    _adminPrintWrap.insertAdjacentHTML('beforeend', '<div id="adminPrintBtns" class="admin-print-btns"><button type="button" class="btn btn-secondary btn-sm" onclick="printAgentCopy()">' + _printIco + '<span>Agent copy</span></button><button type="button" class="btn btn-secondary btn-sm" onclick="printClientCopy()">' + _printIco + '<span>Client copy</span></button></div>');
   }
   var adminPrintBtns = document.getElementById('adminPrintBtns');
   if(adminPrintBtns) adminPrintBtns.hidden = !_isAdmin;
   if(_isAdmin) _prefetchAgentPrint(listing);
-  // Admin Share to Social button
-  if(_isAdmin && listing.listAgent && listing.listAgent.toLowerCase().indexOf('cory') !== -1) {
+  // Admin Share to Social button (Cory's own listings), its own row.
+  var _ownListing = !!(_isAdmin && listing.listAgent && listing.listAgent.toLowerCase().indexOf('cory') !== -1);
+  if(_ownListing) {
     var wrap2 = document.getElementById('adminPrintSlot') || (printBtn ? printBtn.parentElement : null);
     if(wrap2 && !document.getElementById('adminShareBtn')) {
-      wrap2.insertAdjacentHTML('beforeend', '<button type="button" id="adminShareBtn" class="btn btn-secondary btn-sm" onclick="openSocialShareModal()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share to Social</span></button>');
+      wrap2.insertAdjacentHTML('beforeend', '<button type="button" id="adminShareBtn" class="btn btn-secondary btn-sm" onclick="openSocialShareModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>Share to Social</span></button>');
     }
   }
   var adminShareBtn = document.getElementById('adminShareBtn');
-  if(adminShareBtn) adminShareBtn.style.display = (_isAdmin && listing.listAgent && listing.listAgent.toLowerCase().indexOf('cory') !== -1) ? '' : 'none';
+  if(adminShareBtn) adminShareBtn.hidden = !_ownListing;
   // Load property history (price + tax)
   setTimeout(function(){ loadPropertyHistory(listing); }, 65);
   // Build Cory's Suggestions

@@ -198,8 +198,10 @@
         </section>
         <div class="lv-notes-body" id="lvNotesBody"></div>
 
-        <section class="lv-sec" id="lvDetails" aria-labelledby="lvDetailsT">
+        <section class="lv-sec lv-details" id="lvDetails" aria-labelledby="lvDetailsT">
           ${sec('lvDetails', 'Details')}
+          <!-- app.js _lvDetails fills it: .lv-dcol columns of .lv-dgroup
+               groups, each a heading over a <dl> of kit .kv rows. -->
           <div class="lv-kv" id="propFeatures"></div>
           <p class="lv-note">From the listing agent's MLS entry. Verify anything that matters to you.</p>
         </section>
@@ -348,15 +350,18 @@
              personal notes box (#propNotesWrap) lives in the header. -->
         <div class="lv-card prop-notes-wrap" id="partyNotesWrap" hidden></div>
 
-        <div class="lv-card">
+        <!-- Share: Copy link | Email | Text, Print on its own row, then (admins,
+             app.js) Agent copy | Client copy and Share to Social in
+             #adminPrintSlot. One 8px rhythm (css/listing.css .lv-share). -->
+        <div class="lv-card lv-share-card">
           <p class="lv-card-title">Share this home</p>
           <div class="lv-share prop-share">
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn" onclick="propShare('copy')">${ICO.copy}<span>Copy link</span></button>
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn" onclick="propShare('email')">${ICO.mail}<span>Email</span></button>
             <button type="button" class="btn btn-secondary btn-sm prop-share-btn prop-sms-share" onclick="propShare('sms')">${ICO.text}<span>Text</span></button>
-            <button type="button" class="btn btn-secondary btn-sm prop-share-btn gated-print-btn" id="propPrintBtn" onclick="propShare('print')">${ICO.print}<span>Print</span></button>
+            <button type="button" class="btn btn-secondary btn-sm prop-share-btn gated-print-btn lv-share-wide" id="propPrintBtn" onclick="propShare('print')">${ICO.print}<span>Print</span></button>
           </div>
-          <div id="adminPrintSlot"></div>
+          <div class="lv-share-admin" id="adminPrintSlot"></div>
         </div>
       </aside>
     </div>
