@@ -53,9 +53,12 @@ const requireCronAuth = createCronAuthGuard({
   loadSecret: () => loadCronSecretFromVault(createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)),
 });
 
-// Originating system name for CSAR records stored in mls_listings
-// Navica returns "Carolina Smokies AOR" — we normalize to "CSAR" for our DB
+// Fallback originating_system_name for a record that has none. Records carry
+// OriginatingSystemName = "Carolina Smokies AOR", and that is what
+// mls_listings stores; no row says "CSAR" (measured 2026-12-21).
 const ORIGINATING_SYSTEM = "CSAR";
+// The stored originating_system_name of CSAR listings, for queries.
+const CSAR_SOURCE_NAME = "Carolina Smokies AOR";
 
 // Sync state rows use this prefix to coexist with MLS Grid rows
 const SYNC_PREFIX = "Navica_";
@@ -184,7 +187,7 @@ function jsonResponse(payload: unknown, status = 200): Response {
 // (no synchronous external calls in the per-record loop). This copies the
 // missing photos of public CSAR winners to R2 (priority: newest listings
 // first; fill: shuffled):
-//   1. queue: public.csar_media_backfill_queue(p_limit, p_priority)
+//   1. queue: public.mls_media_backfill_queue(CSAR_SOURCE_NAME, p_limit, p_priority)
 //   2. per listing: read its mls_media rows, pick the candidates
 //      (priority = only the first maxPhotos rows by order; fill = all)
 //   3. per photo: download media_url, upload to R2, then set local_url only
@@ -208,7 +211,8 @@ async function backfillMedia(supabase: any, body: unknown): Promise<Response> {
   }
   const overBudget = () => Date.now() - t0 > opts.budgetMs;
 
-  const { data: queue, error: queueErr } = await supabase.rpc("csar_media_backfill_queue", {
+  const { data: queue, error: queueErr } = await supabase.rpc("mls_media_backfill_queue", {
+    p_source: CSAR_SOURCE_NAME,
     p_limit: opts.limit,
     p_priority: opts.maxPhotos,
   });

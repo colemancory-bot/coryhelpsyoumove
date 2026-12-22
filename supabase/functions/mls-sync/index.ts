@@ -1652,44 +1652,53 @@ Deno.serve(async (req) => {
     // backfill, the function makes zero MLS Grid calls and exits.
     if (action === "backfill-media") {
       const limit = maxRecords;
-      // maxPhotos caps how many photos per listing get downloaded in this
-      // invocation. The front-end card display only uses photo 0 (with
+      // maxPhotos = the cover window: only photos in the first maxPhotos
+      // positions of the listing's photos sorted by Order are downloaded in
+      // this invocation. The front-end card display only uses photo 0 (with
       // photo 1 as a backup). The property detail page loads photos 2-N
       // lazily on-demand. So a 2-photo "priority pass" gets cards looking
       // right ~6x faster than downloading the full ~30 photos per listing.
-      // Remaining photos for the same listing land in the next pass since
-      // their mls_media rows still have local_url=''.
+      // Photos outside the window keep local_url='' ("deferred") for the
+      // fill pass. (It used to be the first maxPhotos MISSING photos, so a
+      // listing with a done cover and an unfinished gallery stayed at the top
+      // of the queue and soaked up the priority runs.)
       const maxPhotos = typeof body.maxPhotos === "number" && body.maxPhotos > 0
         ? body.maxPhotos
         : null;  // null = all photos
 
-      // 1. DB query: which Active winner listings have at least one
-      //    mls_media row with empty local_url? Newest mls_media first so a
-      //    brand-new listing posted at 11pm doesn't sit behind a 6-week
-      //    backlog of older incomplete listings.
-      const { data: missingMedia, error: missingErr } = await supabase
-        .from("mls_media")
-        .select("listing_key, modification_timestamp, mls_listings!inner(listing_id, is_winner, originating_system_name, standard_status)")
-        .eq("local_url", "")
-        .eq("mls_listings.is_winner", true)
-        .eq("mls_listings.originating_system_name", ORIGINATING_SYSTEM_NAME)
-        .in("mls_listings.standard_status", ["Active", "Active Under Contract", "Pending"])
-        .order("modification_timestamp", { ascending: false })
-        .limit(limit * 40);  // overshoot — each listing has many rows; dedup per-listing below
-      if (missingErr) {
-        console.warn(`[Backfill] missing-media query error: ${missingErr.message}`);
+      if (!ORIGINATING_SYSTEM_NAME) {
+        return new Response(JSON.stringify({
+          ok: false, action: "backfill-media",
+          error: "MLS_GRID_ORIGINATING_SYSTEM is empty; refusing to pick a backfill queue",
+        }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        });
       }
 
-      // Dedup to one entry per listing_key (a listing with 13 missing
-      // photos shouldn't burn 13 spots in our limit).
-      const seen = new Set<string>();
+      // 1. Queue RPC (20261222000020): public Canopy winners missing a photo
+      //    copy. Priority mode returns only listings missing a cover photo
+      //    (one of their first maxPhotos rows by order), newest first; fill
+      //    mode returns listings missing any photo, shuffled.
+      const { data: queueRows, error: queueErr } = await supabase.rpc("mls_media_backfill_queue", {
+        p_source: ORIGINATING_SYSTEM_NAME,
+        p_limit: limit,
+        p_priority: maxPhotos,
+      });
+      if (queueErr) {
+        console.warn(`[Backfill] queue RPC error: ${queueErr.message}`);
+        return new Response(JSON.stringify({
+          ok: false, action: "backfill-media", error: `queue: ${queueErr.message}`,
+        }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        });
+      }
+
       const work: Array<{ listing_key: string; listing_id: string }> = [];
-      for (const row of (missingMedia || []) as any[]) {
-        if (work.length >= limit) break;
-        if (seen.has(row.listing_key)) continue;
-        seen.add(row.listing_key);
-        const lid = row.mls_listings?.listing_id || "";
-        work.push({ listing_key: row.listing_key, listing_id: lid });
+      for (const row of (queueRows || []) as any[]) {
+        if (!row?.listing_key || !row?.listing_id) continue;
+        work.push({ listing_key: row.listing_key, listing_id: row.listing_id });
       }
 
       if (work.length === 0) {
@@ -1705,7 +1714,7 @@ Deno.serve(async (req) => {
 
       let r2Uploaded = 0;
       let r2Failed = 0;
-      let r2Deferred = 0;  // photos intentionally not fetched this pass (maxPhotos budget)
+      let r2Deferred = 0;  // photos intentionally not fetched this pass (outside the cover window)
       let mlsGridCalls = 0;
 
       // 2. For each listing in the work list, targeted MLS Grid call.
@@ -1780,10 +1789,22 @@ Deno.serve(async (req) => {
           ((a.Order ?? 0) as number) - ((b.Order ?? 0) as number)
         );
 
+        // Priority mode: the cover window is the first maxPhotos of the rows
+        // about to be inserted, ordered by ("order", media_key) exactly as
+        // the queue RPC orders them, so the RPC and this loop agree on which
+        // photos are covers (ties and missing Order included).
+        const coverKeys: Set<string> | null = maxPhotos === null ? null : new Set(
+          mediaSorted
+            .map((m, j) => ({ key: String(m.MediaKey || `${lk}-${j}`), order: Number(m.Order ?? j) }))
+            .sort((a, b) => (a.order - b.order) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+            .slice(0, maxPhotos)
+            .map((x) => x.key),
+        );
+
         // Rebuild rows; reuse R2 URL when MediaKey already has one,
         // download only the genuinely missing keys. When maxPhotos is set,
-        // we only fetch up to that many *missing* keys this invocation —
-        // remaining ones stay with local_url='' and get picked up next cycle.
+        // only missing keys inside the cover window are fetched; the rest
+        // stay with local_url='' for the fill pass.
         await supabase.from("mls_media").delete().eq("listing_key", lk);
         const mediaRows: any[] = [];
         let fetchedSoFar = 0;
@@ -1799,9 +1820,9 @@ Deno.serve(async (req) => {
           if (ex && ex.local_url) {
             localUrl = ex.local_url;
             outcome = "reused";
-          } else if (maxPhotos !== null && fetchedSoFar >= maxPhotos) {
-            // Priority mode: budget spent for this listing. Row goes back
-            // with local_url='' so the next pass (or fill pass) handles it.
+          } else if (coverKeys !== null && !coverKeys.has(String(key))) {
+            // Priority mode: outside the cover window. Row goes back with
+            // local_url='' so the fill pass handles it.
             localUrl = "";
             outcome = "deferred";
           } else {
@@ -1836,23 +1857,12 @@ Deno.serve(async (req) => {
         console.log(`[Backfill] ${lid}: ${fetchedSoFar} new -> R2, ${reusedCount} reused, ${deferredCount} deferred`);
       }
 
-      // Surface remaining-work count. PostgREST defaults to a 1000-row
-      // cap on .select(); using { count: 'exact', head: true } returns the
-      // true total without fetching the rows. Counts mls_media rows (not
-      // listings) — useful as a relative-progress metric across runs.
-      const { count: remainingMediaRows } = await supabase
-        .from("mls_media")
-        .select("listing_key, mls_listings!inner(is_winner, originating_system_name, standard_status)", { count: "exact", head: true })
-        .eq("local_url", "")
-        .eq("mls_listings.is_winner", true)
-        .eq("mls_listings.originating_system_name", ORIGINATING_SYSTEM_NAME)
-        .in("mls_listings.standard_status", ["Active", "Active Under Contract", "Pending"]);
-
+      // No remaining-work count: it was an exact COUNT over an mls_media x
+      // mls_listings join on every run, too heavy for the IO-bound database.
       return new Response(JSON.stringify({
         ok: true, action: "backfill-media",
         processed: work.length, r2Uploaded, r2Failed, r2Deferred,
         mlsGridCalls,
-        remainingMediaRows: remainingMediaRows ?? null,
         mode: maxPhotos !== null ? `priority(maxPhotos=${maxPhotos})` : "fill",
       }), {
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },

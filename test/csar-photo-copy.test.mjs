@@ -1,8 +1,9 @@
-// CSAR photo copy: navica-sync's "backfill-media" action and the carry-over
-// of R2 copies across syncs. Node strips the TypeScript types, so the helper
-// file is imported directly. The function itself (Deno, R2, Supabase) is
-// checked statically below; the queue function and cron jobs are checked in
-// the migration text.
+// R2 photo backfill: navica-sync's "backfill-media" action (CSAR) and the
+// carry-over of R2 copies across syncs, mls-sync's backfill-media (Canopy)
+// cover window, and the shared queue RPC and crons. Node strips the
+// TypeScript types, so the helper file is imported directly. The functions
+// (Deno, R2, Supabase) are checked statically; the queue function and cron
+// jobs are checked in the migration text.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ const row = (order, local = "", over = {}) => ({
 
 // ── Options ──
 test("options: defaults, clamps, and priority vs fill", () => {
-  assert.deepEqual(parseBackfillOptions({}), { limit: 40, maxPhotos: null, budgetMs: 100000, concurrency: 6, mode: "fill" });
+  assert.deepEqual(parseBackfillOptions({}), { limit: 40, maxPhotos: null, budgetMs: 60000, concurrency: 4, mode: "fill" });
   assert.deepEqual(parseBackfillOptions(null), parseBackfillOptions({}));
   const p = parseBackfillOptions({ action: "backfill-media", limit: 150, maxPhotos: 2 });
   assert.equal(p.limit, 150);
@@ -272,7 +273,6 @@ test("navica-sync has one R2 upload helper, used only by backfillMedia", () => {
   assert.equal(callers, 2, "the definition and one call");
   const fn = between(SRC, "async function backfillMedia(", "// ── Property Sync");
   assert.match(fn, /copyPhotoToR2\(/);
-  assert.match(fn, /supabase\.rpc\("csar_media_backfill_queue"/);
   // Guarded write: a row the sync replaced meanwhile never gets the copy.
   assert.match(fn, /\.eq\("listing_key", job\.listingKey\)\s*\.eq\("media_key", mediaKey\)\s*\.eq\("media_url", mediaUrl\)/);
   assert.match(fn, /q\.eq\("local_url", ""\)/);
@@ -282,20 +282,93 @@ test("navica-sync has one R2 upload helper, used only by backfillMedia", () => {
   }
 });
 
-// ── Migration ──
-test("migration header: approval gate and deploy order", () => {
-  assert.match(MIGRATION, /DO NOT PUSH UNTIL CORY APPROVES APPLYING TO PRODUCTION/);
-  assert.match(MIGRATION, /Deploy navica-sync first/);
-  assert.match(MIGRATION, /Then push this migration/);
+test("navica-sync queues CSAR by its stored originating_system_name", () => {
+  // CSAR rows store Navica's OriginatingSystemName; no row says 'CSAR'.
+  assert.match(SRC, /const CSAR_SOURCE_NAME = "Carolina Smokies AOR";/);
+  const code = SRC.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  assert.equal((code.match(/"Carolina Smokies AOR"/g) || []).length, 1, "one named constant");
+  // The record fallback is unchanged.
+  assert.match(SRC, /const ORIGINATING_SYSTEM = "CSAR";/);
+  const fn = between(SRC, "async function backfillMedia(", "// ── Property Sync");
+  assert.match(fn, /supabase\.rpc\("mls_media_backfill_queue", \{\s*p_source: CSAR_SOURCE_NAME,\s*p_limit: opts\.limit,\s*p_priority: opts\.maxPhotos,\s*\}\)/);
+  assert.ok(!SRC.includes("csar_media_backfill_queue"));
 });
 
-test("queue function: CSAR public winners only, service role only", () => {
-  const fn = between(MIGRATION, "CREATE OR REPLACE FUNCTION public.csar_media_backfill_queue(", "$fn$;");
-  assert.match(fn, /p_limit int,\s*p_priority int DEFAULT NULL/);
+// ── mls-sync (Canopy) backfill-media (static) ──
+const MLS_SYNC = read("supabase/functions/mls-sync/index.ts");
+const CANOPY_BACKFILL = between(MLS_SYNC, 'if (action === "backfill-media") {', "// ── Backfill Closed");
+
+test("mls-sync backfill-media takes its listings from the queue RPC for its own MLS", () => {
+  assert.match(
+    CANOPY_BACKFILL,
+    /supabase\.rpc\("mls_media_backfill_queue", \{\s*p_source: ORIGINATING_SYSTEM_NAME,\s*p_limit: limit,\s*p_priority: maxPhotos,\s*\}\)/,
+  );
+  // Refuses to run without a source rather than queue every MLS.
+  const guard = CANOPY_BACKFILL.indexOf("if (!ORIGINATING_SYSTEM_NAME)");
+  assert.ok(guard > -1 && guard < CANOPY_BACKFILL.indexOf("mls_media_backfill_queue"), "empty-source guard before the RPC");
+  assert.match(CANOPY_BACKFILL.slice(guard, guard + 400), /ok: false[\s\S]*MLS_GRID_ORIGINATING_SYSTEM is empty[\s\S]*status: 500/);
+  // The old PostgREST join query and the per-run exact COUNT are gone.
+  assert.ok(!CANOPY_BACKFILL.includes("mls_listings!inner"), "no mls_media!inner join query");
+  assert.ok(!CANOPY_BACKFILL.includes(".limit(limit * 40)"));
+  assert.ok(!/count:\s*"exact"/.test(CANOPY_BACKFILL), "no COUNT query");
+  assert.ok(!CANOPY_BACKFILL.includes("remainingMediaRows"));
+});
+
+test("mls-sync priority mode downloads only inside the cover window", () => {
+  // Window = first maxPhotos rows by (order, media_key), as the RPC orders them.
+  assert.match(CANOPY_BACKFILL, /const coverKeys: Set<string> \| null = maxPhotos === null \? null : new Set\(/);
+  assert.match(CANOPY_BACKFILL, /\.sort\(\(a, b\) => \(a\.order - b\.order\) \|\| \(a\.key < b\.key \? -1 : a\.key > b\.key \? 1 : 0\)\)\s*\.slice\(0, maxPhotos\)/);
+  // Outside the window: deferred, never downloaded.
+  assert.match(CANOPY_BACKFILL, /\} else if \(coverKeys !== null && !coverKeys\.has\(String\(key\)\)\) \{[\s\S]{0,200}outcome = "deferred";/);
+  // The old rule (first maxPhotos MISSING photos) is gone.
+  assert.ok(!/fetchedSoFar >= maxPhotos/.test(CANOPY_BACKFILL));
+  // Everything else stays: one OData call per listing, throttle, reuse by MediaKey, delete + re-insert.
+  for (const kept of [
+    "await mlsGridFetch(turl)", "await sleep(REQUEST_DELAY_MS)", "await sleep(MEDIA_DOWNLOAD_DELAY_MS)",
+    "existingByKey[key]", '.delete().eq("listing_key", lk)', '.from("mls_media").insert(mediaRows)',
+    "uploadMediaToR2(mUrl, lid, j, bfSlug)",
+  ]) assert.ok(CANOPY_BACKFILL.includes(kept), `kept: ${kept}`);
+  // Still behind the MLS Grid single-flight lock.
+  assert.match(MLS_SYNC, /"media-refresh", "backfill-media", "backfill-closed", "health",/);
+});
+
+test("the mls-sync cover window agrees with the RPC's ordering", () => {
+  // Same expression as in mls-sync, run on a listing with a tie and a missing Order.
+  const lk = "LK1";
+  const media = [
+    { MediaKey: "b", Order: 1 }, { MediaKey: "a", Order: 1 }, { MediaKey: "c", Order: 0 }, { MediaKey: "d" },
+  ];
+  const mediaSorted = [...media].sort((a, b) => ((a.Order ?? 0)) - ((b.Order ?? 0)));
+  const cover = mediaSorted
+    .map((m, j) => ({ key: String(m.MediaKey || `${lk}-${j}`), order: Number(m.Order ?? j) }))
+    .sort((a, b) => (a.order - b.order) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .slice(0, 2)
+    .map((x) => x.key);
+  // The rows as stored ("order" = Order ?? position), ordered like the RPC.
+  const stored = mediaSorted.map((m, j) => ({ media_key: m.MediaKey, order: m.Order ?? j }));
+  assert.deepEqual(cover, sortByOrder(stored).slice(0, 2).map((r) => r.media_key));
+  assert.deepEqual(cover, ["c", "a"]);
+});
+
+// ── Migration ──
+test("migration header: approval gate, both MLSs, deploy order", () => {
+  assert.match(MIGRATION, /DO NOT PUSH UNTIL CORY APPROVES APPLYING TO PRODUCTION/);
+  assert.match(MIGRATION, /R2 photo backfill for both MLSs/);
+  const order = MIGRATION.slice(MIGRATION.indexOf("-- ORDER:"));
+  const a = order.indexOf("1. Deploy navica-sync");
+  const b = order.indexOf("2. Push this migration");
+  const c = order.indexOf("3. Deploy mls-sync (supabase functions deploy mls-sync --no-verify-jwt)");
+  assert.ok(a > -1 && a < b && b < c, "navica-sync, then the migration, then mls-sync");
+  assert.match(order, /Between 2 and 3 the old mls-sync keeps working/);
+});
+
+test("queue function: one MLS's public winners, service role only", () => {
+  const fn = between(MIGRATION, "CREATE OR REPLACE FUNCTION public.mls_media_backfill_queue(", "$fn$;");
+  assert.match(fn, /p_source text,\s*p_limit int,\s*p_priority int DEFAULT NULL/);
   assert.match(fn, /RETURNS TABLE \(listing_key text, listing_id text\)/);
   assert.match(fn, /LANGUAGE sql\s+VOLATILE\s+SECURITY INVOKER\s+SET search_path = public/);
   for (const gate of [
-    "l.originating_system_name = 'CSAR'",
+    "l.originating_system_name = p_source",
     "l.is_winner = TRUE",
     "l.mlg_can_view = TRUE",
     "l.standard_status IN ('Active', 'Active Under Contract', 'Pending')",
@@ -304,15 +377,19 @@ test("queue function: CSAR public winners only, service role only", () => {
     "COALESCE(l.internet_entire_listing_display_yn, TRUE) = TRUE",
     "'IDX' = ANY(COALESCE(l.mlg_can_use, ARRAY['IDX']::text[]))",
   ]) assert.ok(fn.includes(gate), `gate: ${gate}`);
+  assert.ok(!/'CSAR'|'carolina'|Carolina Smokies/.test(fn), "no MLS name inside the function");
   // Missing-photo test written like idx_mls_media_no_local_url's predicate.
   assert.match(fn, /AND \(m\.local_url = '' OR m\.local_url IS NULL\)/);
-  assert.match(fn, /ORDER BY c\."order"/, "cover window by order");
+  assert.match(fn, /ORDER BY c\."order", c\.media_key COLLATE "C"/, "cover window by order, then media_key");
   assert.match(fn, /LIMIT GREATEST\(p_priority, 1\)/);
   assert.match(fn, /ORDER BY CASE WHEN p_priority >= 1 THEN 0 ELSE random\(\) END,\s+l\.modification_timestamp DESC/, "priority newest first, fill shuffled");
   assert.ok(!/SECURITY DEFINER/.test(fn));
-  assert.match(MIGRATION, /REVOKE ALL ON FUNCTION public\.csar_media_backfill_queue\(int, int\) FROM PUBLIC, anon, authenticated;/);
-  assert.match(MIGRATION, /GRANT EXECUTE ON FUNCTION public\.csar_media_backfill_queue\(int, int\) TO service_role;/);
-  assert.ok(!/GRANT[^;]*csar_media_backfill_queue[^;]*TO[^;]*\b(anon|authenticated|PUBLIC)\b/i.test(MIGRATION));
+  assert.match(MIGRATION, /REVOKE ALL ON FUNCTION public\.mls_media_backfill_queue\(text, int, int\) FROM PUBLIC, anon, authenticated;/);
+  assert.match(MIGRATION, /GRANT EXECUTE ON FUNCTION public\.mls_media_backfill_queue\(text, int, int\) TO service_role;/);
+  assert.ok(!/GRANT[^;]*_media_backfill_queue[^;]*TO[^;]*\b(anon|authenticated|PUBLIC)\b/i.test(MIGRATION));
+  // The draft name is dropped, never created.
+  assert.match(MIGRATION, /DROP FUNCTION IF EXISTS public\.csar_media_backfill_queue\(int, int\);/);
+  assert.ok(!/CREATE[^;]*csar_media_backfill_queue/.test(MIGRATION));
 });
 
 test("cron jobs: navica-sync with x-cron-secret, the agreed schedules and bodies", () => {
@@ -321,11 +398,11 @@ test("cron jobs: navica-sync with x-cron-secret, the agreed schedules and bodies
     jobs[m[1]] = { schedule: m[2], command: m[3] };
   }
   assert.deepEqual(Object.keys(jobs).sort(), ["navica-backfill-media-fill", "navica-backfill-media-priority"]);
-  assert.equal(jobs["navica-backfill-media-priority"].schedule, "4,14,24,34,44,54 * * * *");
-  assert.equal(jobs["navica-backfill-media-fill"].schedule, "9,19,29,39,49,59 * * * *");
+  assert.equal(jobs["navica-backfill-media-priority"].schedule, "4,24,44 * * * *");
+  assert.equal(jobs["navica-backfill-media-fill"].schedule, "14,34,54 * * * *");
   const bodies = {
-    "navica-backfill-media-priority": { action: "backfill-media", limit: 150, maxPhotos: 2 },
-    "navica-backfill-media-fill": { action: "backfill-media", limit: 15 },
+    "navica-backfill-media-priority": { action: "backfill-media", limit: 100, maxPhotos: 2, concurrency: 4, budgetMs: 60000 },
+    "navica-backfill-media-fill": { action: "backfill-media", limit: 10, concurrency: 4, budgetMs: 60000 },
   };
   for (const [name, { command }] of Object.entries(jobs)) {
     assert.match(command, /url := 'https:\/\/kzaabnnwjupjqvydiqlz\.supabase\.co\/functions\/v1\/navica-sync'/, name);
@@ -335,14 +412,54 @@ test("cron jobs: navica-sync with x-cron-secret, the agreed schedules and bodies
     assert.match(command, /headers := jsonb_build_object\(/, name);
     const body = JSON.parse(/body := '([^']+)'::jsonb/.exec(command)[1]);
     assert.deepEqual(body, bodies[name], name);
+    // The function reads the body as sent (nothing clamped away).
+    const opts = parseBackfillOptions(body);
+    assert.equal(opts.limit, body.limit);
+    assert.equal(opts.concurrency, body.concurrency);
+    assert.equal(opts.budgetMs, body.budgetMs);
+    // Paced for the 1 GB instance: small, short runs.
+    assert.ok(body.concurrency <= 4 && body.budgetMs <= 60000, `${name} pacing`);
     // Unschedule-if-exists first, so the migration can be pushed again.
     assert.match(MIGRATION, new RegExp(`PERFORM cron\\.unschedule\\('${name}'\\);\\s*EXCEPTION WHEN OTHERS THEN`));
     assert.ok(MIGRATION.indexOf(`cron.unschedule('${name}')`) < MIGRATION.indexOf(`'${name}',\n  '`));
   }
 });
 
+test("the Canopy fill job moves to minute 16, schedule only, no-op if missing", () => {
+  const block = between(MIGRATION, "-- 3. Canopy fill job", "$do$;");
+  assert.match(block, /SELECT jobid INTO v_jobid FROM cron\.job WHERE jobname = 'mls-grid-backfill-media-fill';/);
+  assert.match(block, /IF v_jobid IS NULL THEN\s+RAISE NOTICE/);
+  assert.match(block, /PERFORM cron\.alter_job\(job_id := v_jobid, schedule := '16 \* \* \* \*'\);/);
+  assert.ok(!/command\s*:=/.test(block), "the command (with x-cron-secret) is kept");
+  // :16 is clear of the :12 priority run's lock and of every other job here.
+  const busy = new Set([0, 15, 30, 45, 5, 7, 22, 37, 52, 35, 40, 12, 27, 42, 57, 8]);
+  assert.ok(!busy.has(16));
+});
+
+test("pacing: at most ~200 / ~320 single-row updates per run, three runs of each per hour", () => {
+  const jobs = {};
+  for (const m of MIGRATION.matchAll(/cron\.schedule\(\s*'([^']+)',\s*'([0-9,]+) \* \* \* \*',[\s\S]*?body := '([^']+)'::jsonb/g)) {
+    jobs[m[1]] = { runsPerHour: m[2].split(",").length, body: JSON.parse(m[3]) };
+  }
+  const pri = jobs["navica-backfill-media-priority"];
+  const fill = jobs["navica-backfill-media-fill"];
+  assert.equal(pri.runsPerHour, 3);
+  assert.equal(fill.runsPerHour, 3);
+  assert.equal(pri.body.limit * pri.body.maxPhotos, 200, "priority: listings x cover photos");
+  assert.ok(fill.body.limit * 32 <= 320, "fill: listings x ~32 photos");
+  // CSAR covers: 2,635 listings at 100 per run, 3 runs an hour, about 9 hours.
+  assert.ok(Math.abs(2635 / (pri.body.limit * pri.runsPerHour) - 9) < 0.5);
+  // No batch UPDATE in the copy job: one row per write, keyed by media_key.
+  const fn = between(SRC, "async function backfillMedia(", "// \u2500\u2500 Property Sync");
+  assert.equal((fn.match(/\.update\(/g) || []).length, 1);
+  assert.match(fn, /\.update\(\{ local_url: localUrl \}\)\s*\.eq\("listing_key", job\.listingKey\)\s*\.eq\("media_key", mediaKey\)/);
+  assert.match(MIGRATION, /PACING: production runs on a Micro instance \(1 GB\)/);
+  assert.match(MIGRATION, /Raise limits only after\s+--\s+checking memory and swap in Supabase Observability/);
+});
+
 test("cron minutes avoid the existing sync, backfill and cleanup jobs", () => {
-  const busy = new Set([0, 15, 30, 45, 5, 7, 22, 37, 52, 35, 40, 12, 27, 42, 57, 13, 8]);
+  // 16 = the Canopy fill job after this migration.
+  const busy = new Set([0, 15, 30, 45, 5, 7, 22, 37, 52, 35, 40, 12, 27, 42, 57, 16, 8]);
   for (const m of MIGRATION.matchAll(/cron\.schedule\(\s*'[^']+',\s*'([0-9,]+) \* \* \* \*'/g)) {
     for (const minute of m[1].split(",").map(Number)) assert.ok(!busy.has(minute), `minute ${minute} collides`);
   }

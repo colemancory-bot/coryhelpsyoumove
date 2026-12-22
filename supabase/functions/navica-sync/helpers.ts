@@ -17,10 +17,14 @@
 
 export const DEFAULT_LIMIT = 40;
 export const MAX_LIMIT = 500;
-export const DEFAULT_BUDGET_MS = 100_000;
+// Small, short runs by default: production is a 1 GB (Micro) instance since
+// the 2026-12-21 out-of-memory, and heavy writes tipped it over. Each copied
+// photo is one single-row UPDATE; raise these only after checking memory and
+// swap in Supabase Observability.
+export const DEFAULT_BUDGET_MS = 60_000;
 // Edge functions are killed at 150 s; leave room for in-flight photos.
 export const MAX_BUDGET_MS = 130_000;
-export const DEFAULT_CONCURRENCY = 6;
+export const DEFAULT_CONCURRENCY = 4;
 export const MAX_CONCURRENCY = 12;
 export const PHOTO_KEY_MAX = 80;
 // Photos are buffered (concurrency x this, worst case, in memory at once).
