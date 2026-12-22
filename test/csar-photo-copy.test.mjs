@@ -464,3 +464,99 @@ test("cron minutes avoid the existing sync, backfill and cleanup jobs", () => {
     for (const minute of m[1].split(",").map(Number)) assert.ok(!busy.has(minute), `minute ${minute} collides`);
   }
 });
+
+// ── 20261222000040: faster queue (cover-missing index, plpgsql) ──
+const QUEUE40 = read("supabase/migrations/20261222000040_backfill_queue_cover_index.sql");
+const squash = (s) => s.replace(/\s+/g, " ").trim();
+const stripComments = (s) => s.replace(/--.*$/gm, "");
+const CODE40 = stripComments(QUEUE40);
+const BODY40 = between(CODE40, "AS $fn$", "$fn$;");
+const PRIORITY40 = between(BODY40, "IF p_priority IS NOT NULL AND p_priority >= 1 THEN", "RETURN;");
+const FILL1_40 = between(BODY40, "RETURN;", "IF FOUND THEN");
+const FILL2_40 = BODY40.slice(BODY40.indexOf("IF FOUND THEN"));
+const COVER_MISSING = `"order" IN (0, 1) AND (local_url = '' OR local_url IS NULL)`;
+
+test("000040: the index predicate is the priority EXISTS predicate, word for word", () => {
+  const built = CODE40.match(/CREATE INDEX idx_mls_media_cover_missing\s+ON public\.mls_media \(listing_key\)\s+WHERE ([^;]+);/);
+  assert.ok(built, "index statement in the migration");
+  assert.equal(squash(built[1]), COVER_MISSING);
+  // The hand-run statement in the DEPLOY header builds the same index.
+  const deploy = squash(QUEUE40.split("\n").filter((l) => l.startsWith("--")).map((l) => l.slice(2)).join("\n"));
+  const hand = deploy.match(/CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_mls_media_cover_missing ON public\.mls_media \(listing_key\) WHERE ([^;]+);/);
+  assert.ok(hand, "DEPLOY header has the CONCURRENTLY statement");
+  assert.equal(hand[1], COVER_MISSING);
+  // The priority probe: same predicate on alias c, so the planner can prove it.
+  const exists = PRIORITY40.match(/AND EXISTS \(\s*SELECT 1\s+FROM mls_media c\s+WHERE c\.listing_key = l\.listing_key\s+AND ([\s\S]+?)\s*\)\s*ORDER BY/);
+  assert.ok(exists, "priority EXISTS");
+  assert.equal(squash(exists[1]).replace(/\bc\./g, ""), COVER_MISSING);
+});
+
+test("000040: plpgsql, VOLATILE, SECURITY INVOKER, same signature and return type", () => {
+  const head = between(CODE40, "CREATE OR REPLACE FUNCTION public.mls_media_backfill_queue(", "AS $fn$");
+  assert.match(head, /p_source text,\s*p_limit int,\s*p_priority int DEFAULT NULL/);
+  assert.match(head, /RETURNS TABLE \(listing_key text, listing_id text\)/);
+  assert.match(head, /LANGUAGE plpgsql\s+VOLATILE\s+SECURITY INVOKER\s+SET search_path = public/);
+  assert.ok(!/SECURITY DEFINER/.test(CODE40));
+  // OUT columns are named like table columns: prefer the columns, qualify everything.
+  assert.match(BODY40, /#variable_conflict use_column/);
+  assert.ok(!/'CSAR'|'carolina'|Carolina Smokies/.test(BODY40), "no MLS name inside the function");
+});
+
+test("000040: execute for service_role only", () => {
+  assert.match(CODE40, /REVOKE ALL ON FUNCTION public\.mls_media_backfill_queue\(text, int, int\) FROM PUBLIC, anon, authenticated;/);
+  assert.match(CODE40, /GRANT EXECUTE ON FUNCTION public\.mls_media_backfill_queue\(text, int, int\) TO service_role;/);
+  assert.equal((CODE40.match(/GRANT /g) || []).length, 1);
+});
+
+test("000040: every query keeps 20261222000020's gates and limit clamp", () => {
+  const fn20 = between(MIGRATION, "CREATE OR REPLACE FUNCTION public.mls_media_backfill_queue(", "$fn$;");
+  const gates20 = squash(between(fn20, "WHERE l.originating_system_name = p_source", "AND EXISTS"));
+  assert.ok(gates20.split(" AND ").length === 8, gates20);
+  const queries = BODY40.split("RETURN QUERY").slice(1);
+  assert.equal(queries.length, 3, "priority, fill sample, fill fallback");
+  for (const q of queries) assert.ok(squash(q).includes(gates20), squash(q));
+  assert.match(fn20, /LIMIT LEAST\(GREATEST\(COALESCE\(p_limit, 40\), 1\), 500\)/);
+  assert.match(BODY40, /v_limit int := LEAST\(GREATEST\(COALESCE\(p_limit, 40\), 1\), 500\);/);
+  // Mode split is the same as 000020's CASE: p_priority >= 1 is priority, NULL or < 1 is fill.
+  assert.match(fn20, /CASE WHEN p_priority >= 1 THEN 0 ELSE random\(\) END/);
+});
+
+test("000040: priority newest first; fill samples 10x the limit, falls back only on an empty sample", () => {
+  assert.match(PRIORITY40, /ORDER BY l\.modification_timestamp DESC\s+LIMIT v_limit;/);
+  assert.match(FILL1_40, /ORDER BY random\(\)\s+LIMIT v_limit \* 10\s*\) s/, "sample LIMIT inside the subquery");
+  assert.match(FILL1_40, /WHERE m\.listing_key = s\.listing_key\s+AND \(m\.local_url = '' OR m\.local_url IS NULL\)\s*\)\s*LIMIT v_limit;/);
+  assert.match(BODY40, /IF FOUND THEN\s+RETURN;\s+END IF;/);
+  // Fallback: every winner, any missing photo (idx_mls_media_no_local_url's predicate), shuffled.
+  assert.match(FILL2_40, /AND \(m\.local_url = '' OR m\.local_url IS NULL\)\s*\)\s*ORDER BY random\(\)\s+LIMIT v_limit;/);
+  assert.ok(!/LIMIT v_limit \* 10/.test(FILL2_40));
+});
+
+test("000040: the index is built only when missing; an INVALID one stops the migration", () => {
+  assert.ok(!/CREATE INDEX IF NOT EXISTS/.test(CODE40), "a no-op CREATE INDEX IF NOT EXISTS still SHARE-locks mls_media");
+  assert.ok(!/^\s*(CREATE|DROP) INDEX CONCURRENTLY/m.test(CODE40), "CONCURRENTLY cannot run in the migration's transaction");
+  assert.match(CODE40, /IF v_valid IS NULL THEN\s+CREATE INDEX idx_mls_media_cover_missing/);
+  assert.match(CODE40, /ELSIF NOT v_valid THEN\s+RAISE EXCEPTION 'idx_mls_media_cover_missing is INVALID/);
+  assert.match(CODE40, /WHERE n\.nspname = 'public'\s+AND c\.relname = 'idx_mls_media_cover_missing';/);
+  const header = QUEUE40.slice(0, QUEUE40.indexOf("-- 1. Index"));
+  assert.match(header, /SET statement_timeout = 0;/);
+  assert.match(header, /indisvalid must be true/);
+  assert.match(header, /DROP INDEX CONCURRENTLY public\.idx_mls_media_cover_missing;/);
+  assert.ok(header.indexOf("CREATE INDEX CONCURRENTLY") < header.indexOf("supabase db push"), "index by hand, then db push");
+});
+
+test("000040: both priority crons send maxPhotos >= 2, so the card row is inside the download window", () => {
+  const canopy = read("supabase/migrations/20260521000001_backfill_media_priority_pass.sql");
+  for (const [src, name] of [[canopy, "mls-grid-backfill-media-priority"], [MIGRATION, "navica-backfill-media-priority"]]) {
+    const m = src.match(new RegExp(`cron\\.schedule\\(\\s*'${name}',\\s*'[^']+',[\\s\\S]*?body := '([^']+)'::jsonb`));
+    assert.ok(m, name);
+    const body = JSON.parse(m[1]);
+    assert.ok(body.maxPhotos >= 2, `${name}: ${JSON.stringify(body)}`);
+  }
+  // Canopy photos start at order 0, CSAR at 1: with a window of 2 the first
+  // photos by order are the order 0/1 rows the queue tests.
+  const canopyRows = [row(2), row(0, "https://r2/0.jpg"), row(1), row(3)];
+  assert.deepEqual(selectBackfillCandidates(canopyRows, 2).candidates.map((r) => r.order), [1]);
+  const csarRows = [row(3), row(1), row(2, "https://r2/2.jpg")];
+  assert.deepEqual(selectBackfillCandidates(csarRows, 2).candidates.map((r) => r.order), [1]);
+  assert.match(QUEUE40, /keep the priority crons at 2 or more/);
+});
