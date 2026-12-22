@@ -225,6 +225,11 @@ function methodSource(name) {
 }
 const LOAD_SRC = methodSource("loadPhotos");
 const FILL_SRC = methodSource("requestPhotoFill");
+// Other MLS_GRID methods loadPhotos calls (PR #133 adds _mediaUrl), taken
+// from app.js too so the stub follows the real code.
+const HELPERS = [...new Set([...LOAD_SRC.matchAll(/MLS_GRID\.(\w+)\(/g)].map((m) => m[1]))]
+  .filter((n) => n !== "requestPhotoFill")
+  .map((n) => [n, methodSource(n)]);
 
 const R2 = "https://pub-x.r2.dev/listings/1/";
 const CDN = "https://d1abc.cloudfront.net/p/";
@@ -262,6 +267,7 @@ function makeEnv({ rows = [], rpc = "ok", store = makeStore() } = {}) {
   };
   const MLS_GRID = { _fillAsked: {} };
   const mk = (src) => new Function("_sb", "MLS_GRID", "_warn", "sessionStorage", `return (${src});`)(sb, MLS_GRID, (...a) => warns.push(a), store);
+  for (const [n, src] of HELPERS) MLS_GRID[n] = mk(src);
   MLS_GRID.loadPhotos = mk(LOAD_SRC);
   MLS_GRID.requestPhotoFill = mk(FILL_SRC);
   return { MLS_GRID, sent, warns, store };
