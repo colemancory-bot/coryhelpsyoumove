@@ -1720,6 +1720,9 @@ var MLS_GRID = {
   // Load all photos for a specific listing (on-demand for property detail overlay)
   loadPhotos: function(listingKey) {
     if(!_sb || !listingKey) return Promise.resolve([]);
+    // loadPhotos(key, true): a visitor opened this listing (the listing view),
+    // not a card swipe, so a photo without an R2 copy asks for the gallery.
+    var opened = arguments[1] === true;
     return _sb.from('mls_media')
       .select('local_url, media_url, order')
       .eq('listing_key', listingKey)
@@ -1727,6 +1730,10 @@ var MLS_GRID = {
       .limit(50)
       .then(function(res) {
         if(!res.data || !res.data.length) return [];
+        var missing = res.data.some(function(m) { return !(m && m.local_url); });
+        // Every row copied (and not cut off by the limit): opens skip the ask.
+        if(!missing && res.data.length < 50) MLS_GRID._fillDone[listingKey] = true;
+        if(opened && missing) MLS_GRID.requestPhotoFill(listingKey);
         return res.data
           .filter(function(m) {
             // Has R2 copy — always good
@@ -1742,6 +1749,28 @@ var MLS_GRID = {
         _warn('[MLS Grid] Failed to load photos for ' + listingKey, err);
         return [];
       });
+  },
+  // Ask the backend to copy this listing's whole gallery to R2 ahead of the
+  // shuffled fill pass (RPC request_listing_photos, migration
+  // 20261222000050). The visitor sees the photos already copied; the rest
+  // show on a later visit. Fire-and-forget: nothing waits on it, every error
+  // is ignored, and it asks at most once per listing per tab (in memory, and
+  // in sessionStorage across pages). The server also takes a listing at most
+  // once per 6 hours.
+  _fillAsked: {},
+  _fillDone: {},
+  requestPhotoFill: function(listingKey) {
+    if(!_sb || !listingKey || MLS_GRID._fillAsked[listingKey]) return;
+    MLS_GRID._fillAsked[listingKey] = true;
+    try {
+      var asked = JSON.parse(sessionStorage.getItem('cc_photo_fill') || '[]');
+      if(asked.indexOf(listingKey) !== -1) return;
+      asked.push(listingKey);
+      sessionStorage.setItem('cc_photo_fill', JSON.stringify(asked.slice(-200)));
+    } catch(e) {}
+    try {
+      _sb.rpc('request_listing_photos', { p_listing_key: listingKey }).then(function() {}, function() {});
+    } catch(e) {}
   }
 };
 
@@ -4240,6 +4269,10 @@ function openProp(listing, townName, sourceCardEl) {
   // Hero photo now, so the flight lands on the photo the card showed.
   var photos = _lvPhotoList(listing);
   var pending = photos.length < 5 && !!listing.listingKey && !listing._photosLoaded && MLS_GRID.enabled && typeof MLS_GRID.loadPhotos === 'function';
+  // Not loading the gallery here (5+ photos already from the card preload, or
+  // loaded on an earlier open): still ask for the rest unless a load showed
+  // every photo copied. Fire-and-forget; the server re-checks and throttles.
+  if(!pending && listing.listingKey && MLS_GRID.enabled && typeof MLS_GRID.requestPhotoFill === 'function' && !MLS_GRID._fillDone[listing.listingKey]) MLS_GRID.requestPhotoFill(listing.listingKey);
   _lv.photos = photos;
   window._propImgs = photos; window._propImgIdx = 0;
   _lvGallery(listing, townName, pending, 0, 5);
@@ -4481,7 +4514,7 @@ function _lvBuildRest(l, town, seq, pending){
       _lvGallery(l, town, false, 1);
       _lvStripWatch();
     };
-    MLS_GRID.loadPhotos(l.listingKey).then(after, function(){ after(null); });
+    MLS_GRID.loadPhotos(l.listingKey, true).then(after, function(){ after(null); });
   }
   _lvAdminRaw(l, seq);
 }
