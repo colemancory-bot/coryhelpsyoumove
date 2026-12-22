@@ -1,4 +1,4 @@
-// Cross-MLS dedup fallback (supabase/migrations/20261222000050_dedup_fallback_twin_links.sql).
+// Cross-MLS dedup fallback (supabase/migrations/20261222000060_dedup_fallback_twin_links.sql).
 // Twins whose street names differ between CSAR and Canopy get different
 // address_group_keys; the fallback links a Canopy row into its CSAR twin's
 // group when number, price, lot size, lot id and position all agree and
@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const IDENTITY = read("supabase/migrations/20261222000001_dedup_unit_and_lot_identity.sql");
-const FALLBACK = read("supabase/migrations/20261222000050_dedup_fallback_twin_links.sql");
+const FALLBACK = read("supabase/migrations/20261222000060_dedup_fallback_twin_links.sql");
 const CODE = FALLBACK.replace(/--.*$/gm, "");
 
 // ── Migration text ──
