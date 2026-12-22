@@ -4160,7 +4160,8 @@ var _lv = {
   seq: 0, l: null, town: '', photos: [], idx: 0, ready: null, landed: null, settled: null, closing: false,
   instant: false, swapped: false, ret: null, viewer: null, io: null, stripIo: null, mapIo: null,
   themeMo: null, map: null, similar: [], down: 0.2, term: 30, jumpLock: 0, hoaWait: false,
-  moreWait: false, descWait: false, hoaCache: {}, extraWait: false, extraCache: {}, wired: false
+  moreWait: false, descWait: false, hoaCache: {}, extraWait: false, extraCache: {}, wired: false,
+  rotOpened: false, rotViewer: null, sharing: false // phone turned sideways (_lvTurned); native share open
 };
 var _lvMqWide = window.matchMedia ? window.matchMedia('(min-width: 768px)') : null;
 var _lvMqFine = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
@@ -5693,6 +5694,7 @@ function closeProp(fromPopstate) {
   var instant = !fromPopstate && _lvKbd();
   var seq = ++_lv.seq;
   _lv.closing = true;
+  _lv.rotOpened = false; _lv.rotViewer = null; _lv.sharing = false;
   if(_lv.viewer){ var v = _lv.viewer; _lv.viewer = null; try { v.close(); } catch(e){} }
   // Opened from a town page link (?ref=): go back there. Same site only.
   var ref = null;
@@ -5825,7 +5827,10 @@ function propShare(type) {
   } else if (type === 'native') {
     // Native Web Share API (mobile)
     if(navigator.share) {
-      navigator.share({title: addr + ' - ' + price, text: addr + ', ' + (window._currentTownName||'NC') + ' - ' + price, url: url}).catch(function(){});
+      // While the phone's share sheet is up, turning the phone opens no photos (_lvCovered).
+      _lv.sharing = true;
+      var shared = function(){ _lv.sharing = false; };
+      try { navigator.share({title: addr + ' - ' + price, text: addr + ', ' + (window._currentTownName||'NC') + ' - ' + price, url: url}).then(shared, shared); } catch(e){ shared(); }
     } else {
       propShare('copy');
     }
@@ -5926,6 +5931,68 @@ function _lvOpenPhotos(i){
 // Older callers (overlays.js counter and "Show all photos" buttons).
 function openLightbox(idx){ _lvOpenPhotos(idx === undefined ? _lv.idx : idx); }
 function closeLightbox(){ if(_lv.viewer) _lv.viewer.close(); }
+
+// A phone turned sideways on a listing opens the photo it shows full screen,
+// as if tapped (_lvOpenPhotos: same flight, #photos entry and Back). Phones
+// only: a coarse pointer and a short screen side under 600px. Only a real turn
+// counts (screen.orientation, else window.orientation), never the orientation
+// media query, which also flips when a phone keyboard opens in portrait. Once
+// per turn (_lv.rotOpened): closing the viewer keeps the page sideways until
+// the phone goes back to portrait. Turning back closes the viewer the turn
+// opened (_lv.rotViewer); one opened by a tap stays. Listeners: once, below.
+function _lvPhone(){
+  var s = window.screen;
+  return !!(s && window.matchMedia && matchMedia('(pointer: coarse)').matches && Math.min(s.width, s.height) < 600);
+}
+function _lvSideways(){
+  var o = window.screen && screen.orientation;
+  if(o && typeof o.type === 'string') return o.type.indexOf('landscape') === 0;
+  return Math.abs(window.orientation) === 90;
+}
+// Anything on top of the listing, or typing: a sheet (tour, account, tools),
+// a dialog, a popover or menu, the chat, the site menu, a popup, a share sheet.
+function _lvCovered(){
+  if(_lv.sharing || chatOpen) return true;
+  var a = document.activeElement;
+  if(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
+  if(document.querySelector('.sheet[data-state="open"], .modal[data-state="open"], .popover[data-state="open"], .menu[data-state="open"], #chatPanel.open, #mobileMenu.open, .auth-popup.visible')) return true;
+  var sm = document.getElementById('socialShareModal');
+  return !!(sm && sm.style.display && sm.style.display !== 'none');
+}
+// fn once the turn's layout has landed (the next resize, else 300ms), in a
+// frame, so the flight starts from the photo's new place on screen.
+function _lvAfterTurn(fn){
+  var done = false, t = 0;
+  var go = function(){
+    if(done) return;
+    done = true; clearTimeout(t); window.removeEventListener('resize', go);
+    requestAnimationFrame(fn);
+  };
+  window.addEventListener('resize', go);
+  t = setTimeout(go, 300);
+}
+function _lvTurned(){
+  if(!_lvPhone()) return;
+  if(_lvSideways()){
+    if(_lv.rotOpened || !_lvOpen() || !_lv.photos.length || _lv.viewer || _lvCovered()) return;
+    _lv.rotOpened = true;
+    var seq = _lv.seq, idx = _lv.idx; // the photo showing as the phone turned
+    _lvAfterTurn(function(){
+      if(seq !== _lv.seq || !_lvSideways() || !_lvOpen() || _lv.viewer || _lvCovered()) return;
+      _lvOpenPhotos(idx);
+      _lv.rotViewer = _lv.viewer;
+    });
+  } else {
+    var v = _lv.rotViewer;
+    _lv.rotOpened = false; _lv.rotViewer = null;
+    if(v && _lv.viewer === v) _lvAfterTurn(function(){ if(_lv.viewer === v && !_lvSideways()) closeLightbox(); });
+  }
+}
+(function(){
+  var o = window.screen && screen.orientation;
+  if(o && o.addEventListener) o.addEventListener('change', _lvTurned);
+  else window.addEventListener('orientationchange', _lvTurned);
+})();
 function _lvStripTo(k){
   _lv.idx = k; window._propImgIdx = k;
   _lvCounter();
@@ -6216,6 +6283,8 @@ var _srActiveCard = null;
 var _srMobileView = 'list';      // 'list' or 'map'
 var _srAllFilteredResults = [];  // Full dropdown-filtered results (before viewport/spatial)
 var _srSearchSeq = 0;            // Monotonic counter; stale RPC responses ignored if seq advanced
+var _srLooseTok = 0;            // A keystroke or a fresh search stops a looser text retry (_srLooser)
+var _srTextSoon = null;          // {q, soon}: concept words sent as text (_srSetTextSoon)
 var _srProgrammaticMove = false;  // true during flyTo/fitBounds (the list follows only the person's moves)
 var _srSkipMapFit = false;        // true when refreshing data silently — skips fitBounds/flyTo
 
@@ -6422,6 +6491,8 @@ function _srSetSelect(sel, val, label){
 // ── Plain-words search: "3 bed under 500k near Sylva, unrestricted" ──
 // Ported from the engine prototype (parseQuery). Returns the filters it understood,
 // the concepts it heard but cannot search yet, or {query} for an address or MLS#.
+// test/plain-words-search.test.mjs runs the block between the markers in node.
+// -- plain-words parser: begin --
 var _SR_NL_PLACES = [
   ['maggie valley','Maggie Valley'],['bryson city','Bryson City'],['black mountain','Asheville'],['mars hill','Asheville'],
   ['scaly mountain','Cashiers'],['waynesville','Waynesville'],['sylva','Sylva'],['maggie','Maggie Valley'],['bryson','Bryson City'],
@@ -6463,10 +6534,15 @@ function parseNaturalQuery(text){
   var s = ' ' + raw.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/[,;]+/g, ' ').replace(/\s+/g, ' ') + ' ';
   var NUM = '\\$?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|mil|million|thousand)?\\b';
   var NOT_UNIT = '(?!\\s*(?:\\+\\s*)?(?:acres?|ac\\b|beds?|bedrooms?|br\\b|bd\\b|baths?|bathrooms?|ba\\b|sq|square|ft|feet|min|minutes|mi\\b|miles))';
-  // An address ("123 Laurel Ridge Rd") or an MLS number goes to the text lookup.
+  // An address or an MLS number goes to the text lookup. An address starts with
+  // a house number and a word ("32 Moss Creek", "145 Bear Lake Sylva"): with a
+  // street suffix it always is one; without, only when nothing in it reads as a
+  // filter (a price, "$", 500k, "3 beds", "2 acres", "2 car", "2 story"). Home
+  // type words alone do not count: streets carry them (Cabin Creek, Lake Forest).
+  var houseNo = /^\s*\d+[a-z]?\s+[a-z]/i.test(raw) && !/^\s*\d+(\.\d)?\s*\+?\s*(beds?|bedrooms?|br|bd|baths?|bathrooms?|ba|acres?|ac|k\b|m\b)/i.test(raw);
   if(/^\s*(mls\s*#?\s*)?[a-z]{0,4}\d{5,}\s*$/i.test(raw) ||
-     (/^\s*\d+[a-z]?\s+[a-z]/i.test(raw) && !/^\s*\d+(\.\d)?\s*\+?\s*(beds?|bedrooms?|br|bd|baths?|bathrooms?|ba|acres?|ac|k\b|m\b)/i.test(raw) &&
-      /\b(rd|road|st|street|dr|drive|ln|lane|ave|avenue|way|ct|court|cir|circle|trl|trail|hwy|highway|pkwy|loop|ridge|cove|pl|place|blvd|branch|hollow|mtn|knob|gap|run|path|pt|point|ter|terrace)\b/i.test(raw))){
+     (houseNo && /\b(rd|road|st|street|dr|drive|ln|lane|ave|avenue|way|ct|court|cir|circle|trl|trail|hwy|highway|pkwy|loop|ridge|cove|pl|place|blvd|branch|hollow|mtn|knob|gap|run|path|pt|point|ter|terrace)\b/i.test(raw)) ||
+     (houseNo && !/\$|\b(under|below|over|above|between|less than|more than|up to|at least|at most|max|min)\b|\d\s*(k|m|thousand|million)\b|\d\s*\+?\s*(beds?|bedrooms?|br|bd|baths?|bathrooms?|ba|acres?|ac|sq\.?\s*f(ee)?t|square\s+f(ee|oo)t|car|story|stories)\b/i.test(raw))){
     out.query = raw;
     return out;
   }
@@ -6514,10 +6590,28 @@ function parseNaturalQuery(text){
   else if(/\b(with restrictions|restricted community|has restrictions)\b/.test(s)) out.restrictions = 'restricted';
   _SR_NL_SOON.forEach(function(q){ if(q[0].test(s) && out.soon.indexOf(q[1]) === -1) out.soon.push(q[1]); });
   out.understood = !!(out.areas.length || out.type || out.price || out.beds || out.baths || out.lot || out.restrictions);
-  // Nothing understood: let the server's text search try the words (it matches towns and streets).
-  if(!out.understood && !out.soon.length) out.query = raw;
+  // Nothing understood: let the server's text search try the words (it matches
+  // streets, subdivisions and towns). Words heard only as concepts ("Moss
+  // Creek", "Lake Junaluska": water on the land) are tried too; soon stays, so
+  // the not-yet note shows if the text finds nothing (srApplyFilters).
+  if(!out.understood) out.query = raw;
   return out;
 }
+// The looser lookups for a text query that found nothing: the last word off,
+// then the next, at most two, keeping at least two words ("32 Moss Creek Rd
+// Sylva NC" gives "32 Moss Creek Rd Sylva", then "32 Moss Creek Rd"). Concept
+// words (concepts: true) keep two words that are not numbers, so "2 car
+// garage" never shrinks to "2 car", which matches any "102 Cardinal Dr".
+function _srLooserTexts(text, concepts){
+  var w = String(text || '').trim().split(/\s+/), out = [];
+  var enough = function(ws){ return (concepts ? ws.filter(function(x){ return !/^\d/.test(x); }) : ws).length >= 2; };
+  while(out.length < 2 && enough(w.slice(0, -1))){
+    w = w.slice(0, -1);
+    out.push(w.join(' ').replace(/[\s,;.]+$/, ''));
+  }
+  return out;
+}
+// -- plain-words parser: end --
 
 // Chip row: quick chips (areas, price, beds, type) open a menu; every set
 // filter shows in gold with a remove button. Rebuilt from the select state.
@@ -6640,13 +6734,22 @@ function _srApplySoon(){
 
 // Plain-words search bar in the overlay.
 var _srNlTimer = null;
-function _srNlNote(soon){
+// The line under the search bar: what the words could not do, or a note text.
+function _srNlSay(text){
   var el = document.getElementById('srNlNote');
   if(!el) return;
-  if(soon && soon.length){
-    el.textContent = 'Not a search filter yet: ' + soon.join(', ') + '. Ask Cory and he can check those for you.';
-    el.hidden = false;
-  } else { el.textContent = ''; el.hidden = true; }
+  el.textContent = text || '';
+  el.hidden = !text;
+}
+function _srNlNote(soon){
+  _srNlSay(soon && soon.length ? 'Not a search filter yet: ' + soon.join(', ') + '. Ask Cory and he can check those for you.' : '');
+}
+// Words sent to the text search though the parser heard them only as concepts
+// ("Moss Creek": water on the land). Set by each fresh search with its text
+// query; srApplyFilters uses it only while that same text is the query.
+function _srSetTextSoon(q, soon){
+  q = String(q || '').trim().toLowerCase();
+  _srTextSoon = q && soon && soon.length ? {q: q, soon: soon.slice()} : null;
 }
 // Apply a parsed sentence as a fresh search (it replaces the filters, like a new search).
 function _srApplyParsed(p){
@@ -6659,18 +6762,22 @@ function _srApplyParsed(p){
   _srSetSelect(document.getElementById('srfRestrictSelect'), p.restrictions || '');
   var tq = document.getElementById('srfTextQuery');
   if(tq) tq.value = p.query || '';
-  _srNlNote(p.soon);
+  // Concept words sent as text ("Moss Creek"): the note waits for the answer.
+  _srSetTextSoon(p.query, p.soon);
+  _srNlNote(p.query ? null : p.soon);
 }
 function srNlSubmit(){
   var input = document.getElementById('srNlInput');
   if(!input) return;
   clearTimeout(_srNlTimer);
+  _srLooseTok++; // a search still trying looser words gives way
   var text = input.value.trim();
   if(!text){ srNlClear(); return; }
   var p = parseNaturalQuery(text);
-  if(p.query){
+  if(p.query && !p.soon.length){
     // Address or MLS lookup: other filters stay, the area filter is skipped server-side.
     var tq = document.getElementById('srfTextQuery'); if(tq) tq.value = p.query;
+    _srSetTextSoon(null);
     _srNlNote(null);
   } else _srApplyParsed(p);
   if(typeof gtag === 'function') gtag('event', 'search', {search_term: text});
@@ -6683,11 +6790,16 @@ function srNlTyping(){
   if(!input) return;
   if(clr) clr.hidden = !input.value;
   // Addresses and MLS numbers search as you type; sentences wait for Enter.
+  // Each keystroke also stops a search still trying looser words (_srLooser).
   clearTimeout(_srNlTimer);
+  _srLooseTok++;
   var v = input.value.trim();
-  if(v.length >= 4 && parseNaturalQuery(v).query && /\d/.test(v)){
+  var p = v.length >= 4 && /\d/.test(v) ? parseNaturalQuery(v) : null;
+  if(p && p.query){
     _srNlTimer = setTimeout(function(){
       var tq = document.getElementById('srfTextQuery'); if(tq) tq.value = v;
+      _srSetTextSoon(v, p.soon);
+      _srNlNote(null);
       srApplyFilters();
     }, 300);
   }
@@ -6699,6 +6811,8 @@ function srNlClear(){
   var tq = document.getElementById('srfTextQuery');
   var had = tq && tq.value;
   if(tq) tq.value = '';
+  _srLooseTok++;
+  _srSetTextSoon(null);
   _srNlNote(null);
   if(had) srApplyFilters();
 }
@@ -6789,6 +6903,7 @@ function _srLayoutChanged(){
   }
   _srSetToggle();
   _srHideStrip();
+  _srAttribPlace();
   if(_srListStale && _srInView && !_srListHidden()) _srShowInView(_srInView, _srInViewFloor);
   if(_srMap) requestAnimationFrame(function(){ _srMap.resize(); if(!_srMapHidden()){ if(_srMarkersPending) srRenderMarkers(_srMarkersPending); _srMapSync(); } });
 }
@@ -6852,9 +6967,11 @@ function openSearchResults(filters){
   var f = {type: _normTypeFilter(filters.type || ''), price: filters.price || '', beds: filters.beds || '', baths: filters.baths || '',
     lot: filters.lot || '', restrictions: filters.restrictions || ''};
   var typed = String(filters.query != null && filters.query !== '' ? filters.query : (filters.textQuery || '')).trim();
-  var textQuery = typed, soon = null;
+  var textQuery = typed, soon = null, textSoon = null;
   // Plain words from the hero field ("3 bed under 500k near Sylva") become filters;
-  // anything the caller set explicitly wins. Addresses and MLS numbers stay a text lookup.
+  // anything the caller set explicitly wins. Addresses and MLS numbers stay a text
+  // lookup, and so do words heard only as concepts ("Moss Creek"): their note
+  // waits to see whether the text search finds them (srApplyFilters).
   if(typed){
     var p = parseNaturalQuery(typed);
     if(!p.query){
@@ -6862,8 +6979,10 @@ function openSearchResults(filters){
       if(!locs.length) locs = p.areas;
       ['type','price','beds','baths','lot','restrictions'].forEach(function(k){ if(!f[k] && p[k]) f[k] = p[k]; });
       soon = p.soon;
-    } else textQuery = p.query;
+    } else { textQuery = p.query; textSoon = p.soon; }
   }
+  _srLooseTok++;
+  _srSetTextSoon(textQuery, textSoon);
   setSelectedAreas(locs);
   _srSetSelect(document.getElementById('srfTypeSelect'), f.type);
   _srSetSelect(document.getElementById('srfPriceSelect'), f.price, _srPriceLabel(f.price));
@@ -7650,6 +7769,23 @@ function initSearchMap(){
     if(!_srMap) _srBuildSearchMap(style);
   });
 }
+// The map credit (MapLibre's attribution, which the map data's terms require
+// on screen) sits bottom right beside the list at 1100px and up, as MapLibre
+// places it. Below that the Map / List button owns the bottom right corner
+// (css/search.css .sr-view-toggle), so the credit moves to the bottom left.
+// Crossing 1100px (_srLayoutChanged) moves it again.
+var _srAttrib = null;
+function _srAttribPlace(){
+  if(!_srMap || typeof maplibregl === 'undefined' || !maplibregl.AttributionControl) return;
+  var pos = _srIsSplit() ? 'bottom-right' : 'bottom-left';
+  if(_srAttrib && _srAttrib._srPos === pos) return;
+  try {
+    if(_srAttrib) _srMap.removeControl(_srAttrib);
+    _srAttrib = new maplibregl.AttributionControl({compact:true});
+    _srAttrib._srPos = pos;
+    _srMap.addControl(_srAttrib, pos);
+  } catch(e){ _warn('[search] map credit:', e && (e.message || e)); }
+}
 function _srBuildSearchMap(style){
   try {
     var theme = _srTheme();
@@ -7658,7 +7794,7 @@ function _srBuildSearchMap(style){
       style:style,
       center:[-83.20, 35.38],
       zoom:9,
-      attributionControl:{compact:true},
+      attributionControl:false, // added by _srAttribPlace, in the corner the layout leaves free
       dragRotate:false,
       pitchWithRotate:false,
       touchZoomRotate:true,
@@ -7679,6 +7815,7 @@ function _srBuildSearchMap(style){
     }, {passive:true});
 
     _srMap.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
+    _srAttribPlace();
 
     _srMap._srStyleKey = theme;
     _srMap._srPlan = typeof style === 'object' ? (_srPlans[theme] || null) : null;
@@ -8000,13 +8137,18 @@ function srApplyFilters(){
   // A drawn area on a broad search: ask the server for the area's box only, so
   // the shapes are not cut from a capped first 1,000 (older servers: no box).
   var box = _srSpatialFilters.length ? _srShapesBox() : null;
-  var call = box && _srBoundsOk !== false
-    ? MLS_GRID.searchListings(Object.assign({}, rpcParams, box)).then(function(r){ _srBoundsOk = true; return r; }, function(err){
-        if(!_srBoundsRejected(err)) throw err;
-        _srBoundsOk = false;
-        return MLS_GRID.searchListings(rpcParams);
-      })
-    : MLS_GRID.searchListings(rpcParams);
+  var run = function(p){
+    return box && _srBoundsOk !== false
+      ? MLS_GRID.searchListings(Object.assign({}, p, box)).then(function(r){ _srBoundsOk = true; return r; }, function(err){
+          if(!_srBoundsRejected(err)) throw err;
+          _srBoundsOk = false;
+          return MLS_GRID.searchListings(p);
+        })
+      : MLS_GRID.searchListings(p);
+  };
+  var call = run(rpcParams);
+  // Typed words that match nothing get a looser try before the zero state.
+  if(textQuery) call = call.then(function(rows){ return _srLooser(rows, rpcParams, seq, run); });
 
   call.then(function(results) {
     if(seq !== _srSearchSeq) return; // a newer call superseded us
@@ -8089,6 +8231,53 @@ function srApplyFilters(){
 }
 var _srLastRpc = null, _srLastClientSort = null, _srResultsCapped = false, _srHashT = null, _srLockT = null;
 var _SR_LIMIT = 1000; // search_listings' p_limit for the list and the map
+
+// Typed words that found nothing (rows: the first answer; p: its RPC params,
+// the same object as _srLastRpc). Up to two more searches with the last words
+// off (_srLooserTexts): "32 Moss Creek Rdd" finds "32 Moss Creek". A hit shows
+// under the search bar and becomes the text query, so the chip, map moves and
+// the zero-state counts all use it. Words heard only as concepts ("Moss Creek":
+// _srTextSoon) that still find nothing run the plain search with the other
+// filters instead, with the not-yet note. A newer search (seq) or a keystroke
+// (_srLooseTok) stops the tries; the first answer's rows then render as they are.
+function _srRowCount(rows){ return rows ? (rows.rawCount != null ? rows.rawCount : rows.length) : 0; }
+function _srLooser(rows, p, seq, run){
+  if(_srRowCount(rows) > 0 || seq !== _srSearchSeq || !p.p_text_query) return rows;
+  var tq = document.getElementById('srfTextQuery');
+  var typed = ((tq && tq.value) || '').trim();
+  if(typed.toLowerCase() !== p.p_text_query) return rows; // the words changed under this answer
+  var soon = _srTextSoon && _srTextSoon.q === p.p_text_query ? _srTextSoon.soon : null;
+  var tries = _srLooserTexts(typed, !!soon);
+  var tok = ++_srLooseTok;
+  var live = function(){ return seq === _srSearchSeq && tok === _srLooseTok; };
+  function next(k){
+    if(!live()) return rows;
+    if(k < tries.length){
+      var q = tries[k];
+      return run(Object.assign({}, p, {p_text_query: q.toLowerCase()})).then(function(r){
+        if(!live()) return rows;
+        if(!_srRowCount(r)) return next(k + 1);
+        p.p_text_query = q.toLowerCase();
+        if(tq) tq.value = q;
+        _srTextSoon = null;
+        srSyncChips();
+        _srNlSay('No exact match for \u201C' + typed + '\u201D. Showing matches for \u201C' + q + '\u201D.');
+        return r;
+      }, function(){ return rows; });
+    }
+    if(soon){
+      // No street, subdivision or town by that name: the other filters alone,
+      // and the note says what cannot be searched yet. A fresh search, so this
+      // answer never renders, and it has no text, so it never comes back here.
+      _srTextSoon = null;
+      if(tq) tq.value = '';
+      _srNlNote(soon);
+      srApplyFilters();
+    }
+    return rows;
+  }
+  return next(0);
+}
 
 // Most bedrooms and Largest home are sorted here (search_listings sorts the rest).
 function _srClientSort(rows, key){

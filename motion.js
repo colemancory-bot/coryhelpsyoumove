@@ -366,7 +366,11 @@
     return 4 / 3;
   }
   function fitRect(a) {
-    const w0 = vw(), h0 = vh(), px = w0 >= 768 ? 96 : 0, py = w0 >= 768 ? 72 : 0;
+    // Big screens leave room round the photo for the side arrows and the bar.
+    // A phone held sideways (coarse, under 600px tall) is wide too, but there
+    // that room would shrink the photo below its portrait size: edge to edge.
+    const w0 = vw(), h0 = vh(), roomy = w0 >= 768 && !(coarse() && h0 < 600);
+    const px = roomy ? 96 : 0, py = roomy ? 72 : 0;
     let w = w0 - px * 2, h = w / a;
     if (h > h0 - py * 2) { h = h0 - py * 2; w = h * a; }
     return { left: (w0 - w) / 2, top: (h0 - h) / 2, width: w, height: h };
