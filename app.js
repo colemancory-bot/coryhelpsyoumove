@@ -992,7 +992,9 @@ var MLS_GRID = {
       // assemble mlsSources here without needing the parallel siblings query.
       var mapped = rows.map(function(row) {
         var l = MLS_GRID.mapListing(row);
-        l.photo = row.primary_photo || null;
+        // R2 copies only, even from an RPC still on its pre-20261222000030
+        // definition (which fell back to the CSAR CDN).
+        l.photo = MLS_GRID._ownPhoto(row.primary_photo) || null;
         l.photos = l.photo ? [l.photo] : [];
         var sources = [{
           system: MLS_GRID._mlsLabel(l.originatingSystem),
@@ -1092,7 +1094,9 @@ var MLS_GRID = {
         return _typeMatches(_listingType(row.property_type, row.property_sub_type), typeVal);
       }).map(function(row) {
         var l = MLS_GRID.mapListing(row);
-        l.photo = row.primary_photo || null;
+        // R2 copies only, even from an RPC still on its pre-20261222000030
+        // definition (which fell back to the CSAR CDN).
+        l.photo = MLS_GRID._ownPhoto(row.primary_photo) || null;
         l.photos = l.photo ? [l.photo] : [];
         // Server-side dedup means the returned set is already winners only;
         // mlsSources defaults to the single primary attribution. The detail

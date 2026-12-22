@@ -80,6 +80,11 @@ test("app.js: saved viewing-history photos show only when on our R2 host", () =>
     "https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/listings/45135/0.jpg");
   assert.equal(f("https://dvvjkgh94f2v6.cloudfront.net/660b4bcb/26047497/83dcefb7.jpeg"), "");
   assert.equal(f(null), "");
+  // RPC photos (home_featured, search_listings) pass the same check, so the
+  // site stays R2-only even while an RPC still has its old definition.
+  const rpc = APP.match(/[^\n]*row\.primary_photo[^\n]*/g) || [];
+  assert.ok(rpc.length >= 2, "home_featured and search_listings mappers not found");
+  for (const line of rpc) assert.match(line, /MLS_GRID\._ownPhoto\(row\.primary_photo\)/, line.trim());
   const hist = APP.slice(APP.indexOf("async function loadViewingHistoryUI("), APP.indexOf("async function loadViewingHistoryUI(") + 3000);
   assert.match(hist, /var dPhoto = MLS_GRID\._ownPhoto\(d\.photo\);/);
   assert.ok(!/esc\(d\.photo\)/.test(hist) && !/photo:d\.photo/.test(hist), "history renders the raw saved photo");
