@@ -265,7 +265,7 @@ function makeEnv({ rows = [], rpc = "ok", store = makeStore() } = {}) {
       };
     },
   };
-  const MLS_GRID = { _fillAsked: {} };
+  const MLS_GRID = { _fillAsked: {}, _fillDone: {} };
   const mk = (src) => new Function("_sb", "MLS_GRID", "_warn", "sessionStorage", `return (${src});`)(sb, MLS_GRID, (...a) => warns.push(a), store);
   for (const [n, src] of HELPERS) MLS_GRID[n] = mk(src);
   MLS_GRID.loadPhotos = mk(LOAD_SRC);
@@ -307,10 +307,47 @@ test("app.js: card swipes and other loadPhotos(key) calls never ask", async () =
   assert.deepEqual(calls.filter((a) => /,\s*true$/.test(a)), ["l.listingKey, true"]);
   assert.ok(calls.includes("key"), "card swipe getPhotos(key) passes one argument");
   assert.ok(/function _lvBuildRest\([\s\S]*?MLS_GRID\.loadPhotos\(l\.listingKey, true\)/.test(APP), "the true call is in _lvBuildRest");
-  // requestPhotoFill is called from loadPhotos only.
+  // requestPhotoFill is called from loadPhotos (open path) and openProp only.
   assert.equal((APP.match(/\brequestPhotoFill: function\(/g) || []).length, 1, "one definition");
-  assert.equal((APP.match(/requestPhotoFill\(/g) || []).length, 1, "one call");
-  assert.ok(LOAD_SRC.includes("if(opened && res.data.some(function(m) { return !(m && m.local_url); })) MLS_GRID.requestPhotoFill(listingKey);"));
+  assert.equal((APP.match(/MLS_GRID\.requestPhotoFill\(/g) || []).length, 2, "two calls");
+  assert.ok(LOAD_SRC.includes("if(opened && missing) MLS_GRID.requestPhotoFill(listingKey);"));
+  assert.ok(OPEN_LINE, "openProp asks when it does not load the gallery");
+});
+
+// openProp's non-loading branch: the card preload already gave 5+ photos (or
+// an earlier open loaded them), so loadPhotos is not called on this open.
+const OPEN_FN = (() => {
+  const start = APP.indexOf("function openProp(");
+  assert.ok(start > -1, "openProp found");
+  return APP.slice(start, matchBrace(APP, APP.indexOf("{", start)) + 1);
+})();
+const OPEN_LINE = (OPEN_FN.match(/^\s*if\(!pending && [^\n]*MLS_GRID\.requestPhotoFill\(listing\.listingKey\);$/m) || [])[0];
+
+test("app.js: opening a listing with 5+ preloaded photos still asks unless a load showed it complete", async () => {
+  assert.ok(OPEN_FN.indexOf("var pending = photos.length < 5") < OPEN_FN.indexOf(OPEN_LINE.trim()), "after pending is computed");
+  const run = (pending, listing, grid) => {
+    const asked = [];
+    const MLS_GRID = Object.assign({ enabled: true, _fillDone: {}, requestPhotoFill: (k) => asked.push(k) }, grid);
+    new Function("pending", "listing", "MLS_GRID", OPEN_LINE)(pending, listing, MLS_GRID);
+    return asked;
+  };
+  const six = { listingKey: "LK6", photos: Array.from({ length: 6 }, (_, i) => `${R2}${i}.jpg`) };
+  assert.deepEqual(run(false, six, {}), ["LK6"], "5+ preloaded photos, gallery not known complete: ask");
+  assert.deepEqual(run(true, six, {}), [], "pending: loadPhotos(key, true) asks instead");
+  assert.deepEqual(run(false, six, { _fillDone: { LK6: true } }), [], "a load showed every photo copied: no ask");
+  assert.deepEqual(run(false, { photos: six.photos }, {}), [], "no listingKey (not MLS): no ask");
+  assert.deepEqual(run(false, six, { enabled: false }), [], "MLS off: no ask");
+
+  // loadPhotos records completeness from any load (swipe or open).
+  let e = makeEnv({ rows: FULL });
+  await e.MLS_GRID.loadPhotos("LK6");
+  assert.equal(e.MLS_GRID._fillDone.LK6, true, "every row copied: complete");
+  e = makeEnv({ rows: GAP });
+  await e.MLS_GRID.loadPhotos("LK6");
+  assert.equal(e.MLS_GRID._fillDone.LK6, undefined, "a gap: not complete");
+  e = makeEnv({ rows: Array.from({ length: 50 }, (_, i) => ({ local_url: `${R2}${i}.jpg`, media_url: "", order: i })) });
+  await e.MLS_GRID.loadPhotos("LK6");
+  assert.equal(e.MLS_GRID._fillDone.LK6, undefined, "50 rows (the limit): more may exist, not complete");
 });
 
 test("app.js: what loadPhotos resolves is the same with and without the request", async () => {

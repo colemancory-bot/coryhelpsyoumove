@@ -1730,7 +1730,10 @@ var MLS_GRID = {
       .limit(50)
       .then(function(res) {
         if(!res.data || !res.data.length) return [];
-        if(opened && res.data.some(function(m) { return !(m && m.local_url); })) MLS_GRID.requestPhotoFill(listingKey);
+        var missing = res.data.some(function(m) { return !(m && m.local_url); });
+        // Every row copied (and not cut off by the limit): opens skip the ask.
+        if(!missing && res.data.length < 50) MLS_GRID._fillDone[listingKey] = true;
+        if(opened && missing) MLS_GRID.requestPhotoFill(listingKey);
         return res.data
           .filter(function(m) {
             // Has R2 copy — always good
@@ -1755,6 +1758,7 @@ var MLS_GRID = {
   // in sessionStorage across pages). The server also takes a listing at most
   // once per 6 hours.
   _fillAsked: {},
+  _fillDone: {},
   requestPhotoFill: function(listingKey) {
     if(!_sb || !listingKey || MLS_GRID._fillAsked[listingKey]) return;
     MLS_GRID._fillAsked[listingKey] = true;
@@ -4264,6 +4268,10 @@ function openProp(listing, townName, sourceCardEl) {
   // Hero photo now, so the flight lands on the photo the card showed.
   var photos = _lvPhotoList(listing);
   var pending = photos.length < 5 && !!listing.listingKey && !listing._photosLoaded && MLS_GRID.enabled && typeof MLS_GRID.loadPhotos === 'function';
+  // Not loading the gallery here (5+ photos already from the card preload, or
+  // loaded on an earlier open): still ask for the rest unless a load showed
+  // every photo copied. Fire-and-forget; the server re-checks and throttles.
+  if(!pending && listing.listingKey && MLS_GRID.enabled && typeof MLS_GRID.requestPhotoFill === 'function' && !MLS_GRID._fillDone[listing.listingKey]) MLS_GRID.requestPhotoFill(listing.listingKey);
   _lv.photos = photos;
   window._propImgs = photos; window._propImgIdx = 0;
   _lvGallery(listing, townName, pending, 0, 5);
