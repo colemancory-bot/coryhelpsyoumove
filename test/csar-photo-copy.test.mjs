@@ -14,7 +14,8 @@ import {
   timestampsMatch, PHOTO_KEY_MAX, MAX_BUDGET_MS,
 } from "../supabase/functions/navica-sync/helpers.ts";
 
-// Normalize CRLF: Windows checkouts with core.autocrlf=true have CRLF working files.
+// Normalized to LF: Windows checkouts with core.autocrlf=true have CRLF in
+// the working tree, and some checks below look for "\n".
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const SRC = read("supabase/functions/navica-sync/index.ts");
 const MIGRATION = read("supabase/migrations/20261222000020_csar_photo_backfill.sql");
