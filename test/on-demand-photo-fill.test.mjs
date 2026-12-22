@@ -2,7 +2,8 @@
 // gallery is not fully on R2 asks request_listing_photos to put it at the
 // front of the fill pass, and Cory's own listings always go first. The
 // migration is checked as text (the SQL itself was run against PGlite while
-// it was written).
+// it was written); app.js's loadPhotos and requestPhotoFill are evaluated
+// with a stubbed Supabase client.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { parseBackfillOptions } from "../supabase/functions/navica-sync/helpers.
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const SQL = read("supabase/migrations/20261222000050_media_fill_requests.sql");
 const SQL40 = read("supabase/migrations/20261222000040_backfill_queue_cover_index.sql");
+const APP = read("app.js");
 const MLS_SYNC = read("supabase/functions/mls-sync/index.ts");
 const NAVICA = read("supabase/functions/navica-sync/index.ts");
 
@@ -193,4 +195,182 @@ test("both edge functions call the queue with p_priority NULL in fill mode and c
   // Both keep the queue's order (requested listings first).
   assert.ok(MLS_SYNC.includes("for (const row of (queueRows || []) as any[]) {"));
   assert.ok(NAVICA.includes("const jobs = perListing.flat();"));
+});
+
+// ── app.js ──
+// Index of the brace that closes the one at `open`, skipping strings and
+// comments (app.js is ES5: no template literals).
+function matchBrace(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === "'" || c === '"') {
+      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === "\\") i++;
+      continue;
+    }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) break; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i + 2) + 1; continue; }
+    if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i;
+  }
+  throw new Error(`unbalanced { at ${open}`);
+}
+function methodSource(name) {
+  const grid = APP.indexOf("var MLS_GRID = {");
+  const gridEnd = matchBrace(APP, APP.indexOf("{", grid));
+  const start = APP.indexOf(`\n  ${name}: function(`, grid);
+  assert.ok(start > -1 && start < gridEnd, `MLS_GRID.${name}: function( not found`);
+  const fn = APP.indexOf("function(", start);
+  return APP.slice(fn, matchBrace(APP, APP.indexOf("{", fn)) + 1);
+}
+const LOAD_SRC = methodSource("loadPhotos");
+const FILL_SRC = methodSource("requestPhotoFill");
+
+const R2 = "https://pub-x.r2.dev/listings/1/";
+const CDN = "https://d1abc.cloudfront.net/p/";
+function makeStore(throwOnUse = false) {
+  const m = new Map();
+  return {
+    m,
+    getItem(k) { if (throwOnUse) throw new Error("SecurityError"); return m.has(k) ? m.get(k) : null; },
+    setItem(k, v) { if (throwOnUse) throw new Error("QuotaExceededError"); m.set(k, String(v)); },
+  };
+}
+// Stub client: from('mls_media') answers with `rows`; rpc() is lazy like
+// supabase-js (nothing is sent until .then is called) and records each send.
+function makeEnv({ rows = [], rpc = "ok", store = makeStore() } = {}) {
+  const sent = [];
+  const warns = [];
+  const sb = {
+    from() {
+      const b = {};
+      for (const k of ["select", "eq", "order", "limit"]) b[k] = () => b;
+      b.then = (res, rej) => Promise.resolve({ data: rows, error: null }).then(res, rej);
+      return b;
+    },
+    rpc(fn, args) {
+      if (rpc === "throw") throw new Error("client broken");
+      return {
+        then(res, rej) {
+          sent.push([fn, args]);
+          if (rpc === "reject") return Promise.reject(new Error("offline")).then(res, rej);
+          if (rpc === "404") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "not found" } }).then(res, rej);
+          return Promise.resolve({ data: true, error: null }).then(res, rej);
+        },
+      };
+    },
+  };
+  const MLS_GRID = { _fillAsked: {} };
+  const mk = (src) => new Function("_sb", "MLS_GRID", "_warn", "sessionStorage", `return (${src});`)(sb, MLS_GRID, (...a) => warns.push(a), store);
+  MLS_GRID.loadPhotos = mk(LOAD_SRC);
+  MLS_GRID.requestPhotoFill = mk(FILL_SRC);
+  return { MLS_GRID, sent, warns, store };
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const GAP = [{ local_url: `${R2}a.jpg`, media_url: `${CDN}a.jpg`, order: 1 }, { local_url: "", media_url: `${CDN}b.jpg`, order: 2 }];
+const FULL = [{ local_url: `${R2}a.jpg`, media_url: `${CDN}a.jpg`, order: 1 }, { local_url: `${R2}b.jpg`, media_url: `${CDN}b.jpg`, order: 2 }];
+
+test("app.js: the listing view asks for a fill only when a photo row has no local_url", async () => {
+  let e = makeEnv({ rows: GAP });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await tick();
+  assert.deepEqual(e.sent, [["request_listing_photos", { p_listing_key: "LK1" }]]);
+  e = makeEnv({ rows: FULL });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await tick();
+  assert.deepEqual(e.sent, [], "every photo on R2: no request");
+  e = makeEnv({ rows: [] });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await tick();
+  assert.deepEqual(e.sent, [], "no photo rows: no request");
+  e = makeEnv({ rows: [{ local_url: null, media_url: `${CDN}a.jpg`, order: 1 }] });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await tick();
+  assert.equal(e.sent.length, 1, "NULL local_url counts as missing");
+});
+
+test("app.js: card swipes and other loadPhotos(key) calls never ask", async () => {
+  const e = makeEnv({ rows: GAP });
+  await e.MLS_GRID.loadPhotos("LK1");
+  await e.MLS_GRID.loadPhotos("LK1", 1);
+  await e.MLS_GRID.loadPhotos("LK1", "yes");
+  await tick();
+  assert.deepEqual(e.sent, []);
+  // Only the listing view's load passes true; the swipe preload passes nothing.
+  const calls = [...APP.matchAll(/MLS_GRID\.loadPhotos\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(calls.filter((a) => /,\s*true$/.test(a)), ["l.listingKey, true"]);
+  assert.ok(calls.includes("key"), "card swipe getPhotos(key) passes one argument");
+  assert.ok(/function _lvBuildRest\([\s\S]*?MLS_GRID\.loadPhotos\(l\.listingKey, true\)/.test(APP), "the true call is in _lvBuildRest");
+  // requestPhotoFill is called from loadPhotos only.
+  assert.equal((APP.match(/\brequestPhotoFill: function\(/g) || []).length, 1, "one definition");
+  assert.equal((APP.match(/requestPhotoFill\(/g) || []).length, 1, "one call");
+  assert.ok(LOAD_SRC.includes("if(opened && res.data.some(function(m) { return !(m && m.local_url); })) MLS_GRID.requestPhotoFill(listingKey);"));
+});
+
+test("app.js: what loadPhotos resolves is the same with and without the request", async () => {
+  for (const rpc of ["ok", "reject", "throw", "404"]) {
+    const a = makeEnv({ rows: GAP, rpc });
+    const b = makeEnv({ rows: GAP, rpc });
+    assert.deepEqual(await a.MLS_GRID.loadPhotos("LK1", true), await b.MLS_GRID.loadPhotos("LK1"), rpc);
+    assert.deepEqual(a.warns, [], `${rpc}: nothing logged`);
+  }
+});
+
+test("app.js: one request per listing per tab, in memory and across pages in sessionStorage", async () => {
+  const store = makeStore();
+  const e = makeEnv({ rows: GAP, store });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  e.MLS_GRID.requestPhotoFill("LK1");
+  await e.MLS_GRID.loadPhotos("LK2", true);
+  await tick();
+  assert.deepEqual(e.sent.map((s) => s[1].p_listing_key), ["LK1", "LK2"]);
+  assert.deepEqual(JSON.parse(store.getItem("cc_photo_fill")), ["LK1", "LK2"]);
+  // Next page in the same tab: fresh memory, same sessionStorage.
+  const next = makeEnv({ rows: GAP, store });
+  await next.MLS_GRID.loadPhotos("LK1", true);
+  await next.MLS_GRID.loadPhotos("LK3", true);
+  await tick();
+  assert.deepEqual(next.sent.map((s) => s[1].p_listing_key), ["LK3"]);
+  // The stored list stays bounded.
+  const big = makeStore();
+  big.setItem("cc_photo_fill", JSON.stringify(Array.from({ length: 200 }, (_, i) => `K${i}`)));
+  const b = makeEnv({ rows: GAP, store: big });
+  b.MLS_GRID.requestPhotoFill("NEW");
+  const kept = JSON.parse(big.getItem("cc_photo_fill"));
+  assert.equal(kept.length, 200);
+  assert.equal(kept[199], "NEW");
+});
+
+test("app.js: requestPhotoFill swallows every error and never throws", async () => {
+  // sessionStorage unavailable (private mode, blocked): still asks once per page.
+  let e = makeEnv({ rows: GAP, store: makeStore(true) });
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await e.MLS_GRID.loadPhotos("LK1", true);
+  await tick();
+  assert.equal(e.sent.length, 1);
+  // Corrupt stored value.
+  const bad = makeStore();
+  bad.setItem("cc_photo_fill", "{not json");
+  e = makeEnv({ rows: GAP, store: bad });
+  assert.doesNotThrow(() => e.MLS_GRID.requestPhotoFill("LK1"));
+  await tick();
+  assert.equal(e.sent.length, 1);
+  // Client throws, request rejects, server says 404 (frontend deployed first).
+  for (const rpc of ["throw", "reject", "404"]) {
+    e = makeEnv({ rows: GAP, rpc });
+    assert.doesNotThrow(() => e.MLS_GRID.requestPhotoFill("LK1"), rpc);
+    await tick();
+  }
+  // No client, no key: nothing happens.
+  const none = new Function("_sb", "MLS_GRID", "_warn", "sessionStorage", `return (${FILL_SRC});`)(null, { _fillAsked: {} }, () => {}, makeStore());
+  assert.doesNotThrow(() => none("LK1"));
+  e = makeEnv({ rows: GAP });
+  e.MLS_GRID.requestPhotoFill("");
+  e.MLS_GRID.requestPhotoFill(null);
+  await tick();
+  assert.deepEqual(e.sent, []);
+  // The send is fire-and-forget: both callbacks are given, nothing is returned.
+  assert.ok(FILL_SRC.includes("_sb.rpc('request_listing_photos', { p_listing_key: listingKey }).then(function() {}, function() {});"));
+  assert.ok(!/\breturn _sb\b/.test(FILL_SRC));
 });
