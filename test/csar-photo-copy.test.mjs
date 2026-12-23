@@ -328,7 +328,8 @@ test("mls-sync priority mode downloads only inside the cover window", () => {
   for (const kept of [
     "await mlsGridFetch(turl)", "await sleep(REQUEST_DELAY_MS)", "await sleep(MEDIA_DOWNLOAD_DELAY_MS)",
     "existingByKey[key]", '.delete().eq("listing_key", lk)', '.from("mls_media").insert(mediaRows)',
-    "uploadMediaToR2(mUrl, lid, j, bfSlug)",
+    // With the media status since 20261223000010 (stop at a 429); same arguments.
+    "uploadMediaToR2WithStatus(mUrl, lid, j, bfSlug)",
   ]) assert.ok(CANOPY_BACKFILL.includes(kept), `kept: ${kept}`);
   // Still behind the MLS Grid single-flight lock.
   assert.match(MLS_SYNC, /"media-refresh", "backfill-media", "backfill-closed", "health",/);
