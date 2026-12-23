@@ -1,4 +1,6 @@
-// Cross-MLS dedup fallback (supabase/migrations/20261222000060_dedup_fallback_twin_links.sql).
+// Cross-MLS dedup fallback (supabase/migrations/20261222000060_dedup_fallback_twin_links.sql,
+// plus 20261222000080_dedup_fallback_bare_lot_id.sql for lot ids written
+// bare at the end of a CSAR street name, "Utah Mountain Rd 3-F").
 // Twins whose street names differ between CSAR and Canopy get different
 // address_group_keys; the fallback links a Canopy row into its CSAR twin's
 // group when number, price, lot size, lot id and position all agree and
@@ -17,7 +19,17 @@ import { readFileSync } from "node:fs";
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const IDENTITY = read("supabase/migrations/20261222000001_dedup_unit_and_lot_identity.sql");
 const FALLBACK = read("supabase/migrations/20261222000060_dedup_fallback_twin_links.sql");
-const CODE = FALLBACK.replace(/--.*$/gm, "");
+const PHOTOS = read("supabase/migrations/20261222000070_winner_prefers_saved_photos.sql");
+const BARE = read("supabase/migrations/20261222000080_dedup_fallback_bare_lot_id.sql");
+const strip = (sql) => sql.replace(/--.*$/gm, "");
+const CODE = strip(FALLBACK);
+const BARE_CODE = strip(BARE);
+// The body of one CREATE OR REPLACE FUNCTION in a migration.
+const fnText = (sql, name) => {
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  assert.ok(start >= 0, `${name} is defined`);
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("AS $$", start)) + 3);
+};
 
 // ── Migration text ──
 test("links are applied by a BEFORE trigger on every key write", () => {
@@ -46,6 +58,25 @@ test("hourly incremental pass, daily full sweep, never both at once", () => {
   // :30 Navica sync and the :37 Canopy sync.
   assert.match(CODE, /'mls-dedup-fallback-links-hourly',\s*'33 0-6,8-23 \* \* \*',\s*\$cron\$SELECT mls_dedup_link_fallback_pairs\(now\(\) - interval '3 hours'\)\$cron\$/);
   assert.match(CODE, /'mls-dedup-fallback-links-daily',\s*'33 7 \* \* \*',\s*\$cron\$SELECT mls_dedup_link_fallback_pairs\(NULL\)\$cron\$/);
+});
+
+test("the bare-lot-id migration changes only the match test of mls_dedup_fallback_matches", () => {
+  const norm = (t) => t.replace(/\s+/g, " ").trim();
+  const before = norm(fnText(CODE, "mls_dedup_fallback_matches"));
+  const after = norm(fnText(BARE_CODE, "mls_dedup_fallback_matches"));
+  const sig = (t) => `mls_dedup_fallback_signature(${t}.address_group_key, ${t}.street_number, ${t}.street_name, ${t}.street_suffix, ${t}.unit_number, ${t}.list_price, ${t}.lot_size_acres, ${t}.lot_size_square_feet, ${t}.property_type, ${t}.property_sub_type, ${t}.internet_address_display_yn)`;
+  const oldTest = `AND ${sig("p")} = ${sig("s")}`;
+  const newTest = `AND mls_dedup_fallback_signatures_match( ${sig("p")}, p.street_name, p.street_suffix, p.unit_number, ${sig("s")}, s.street_name, s.street_suffix, s.unit_number)`;
+  assert.ok(before.includes(oldTest), "000060 compares the two signatures");
+  assert.equal(after, before.replace(oldTest, newTest));
+  // Same functions and grants as before; nothing touches the key or the triggers.
+  assert.deepEqual(
+    [...BARE_CODE.matchAll(/CREATE OR REPLACE FUNCTION (\w+)\(/g)].map((m) => m[1]),
+    ["mls_dedup_bare_lot_id", "mls_dedup_fallback_signatures_match", "mls_dedup_fallback_matches"],
+  );
+  assert.match(BARE_CODE, /REVOKE ALL ON FUNCTION mls_dedup_fallback_matches\(text\[\], float8\) FROM PUBLIC, anon, authenticated;/);
+  assert.doesNotMatch(BARE_CODE, /\bTRIGGER\b|mls_address_group_key|cron\.schedule|GRANT [^;]* TO (anon|authenticated|PUBLIC)/i);
+  assert.match(BARE_CODE, /n := mls_dedup_link_fallback_pairs\(NULL\);/);
 });
 
 test("the identity migration's helpers the fallback relies on exist", () => {
@@ -125,11 +156,15 @@ const COLS = ["listing_key", "listing_id", "originating_system_name", "street_nu
   "latitude", "longitude", "property_type", "property_sub_type", "standard_status", "mlg_can_view",
   "quality_score", "media_count", "modification_timestamp", "internet_address_display_yn"];
 
-async function freshDb() {
+// Migrations in production order. { bare: false } stops before 000080, to
+// show what the fallback did without it.
+async function freshDb({ bare = true } = {}) {
   const db = new PGlite();
   await db.exec(SCHEMA);
   await db.exec(IDENTITY);
   await db.exec(FALLBACK);
+  await db.exec(PHOTOS);
+  if (bare) await db.exec(BARE);
   return db;
 }
 
@@ -485,4 +520,178 @@ test("the migration schedules both jobs and survives a re-run", { skip: SKIP }, 
   ]);
   const s = await state(db, ["26049180", "CAR4447445"]);
   assert.equal(s.CAR4447445.address_group_key, "32mosscreeksylva", "the re-run's first pass linked the pair");
+});
+
+// ── Lot ids written bare at the end of the street (20261222000080) ──
+
+// 3355 Utah Mountain Rd, Unit 3-F, Waynesville: shown twice on 2026-12-22.
+const UTAH = { lat: 35.566525072, lon: -82.986470359 };
+const utahLand = { property_type: "Land", list_price: 49500, lot_size_acres: 2, lot_size_square_feet: 87120, city: "Waynesville" };
+const utahCsar = (extra = {}) => row(CSAR, "26046949", {
+  street_number: "3355", street_name: "Utah Mountain Rd 3-F", property_sub_type: "Residential,Land",
+  ...utahLand, ...at(UTAH.lat, UTAH.lon), ...extra,
+});
+const utahCanopy = (extra = {}) => row(CANOPY, "CAR4368748", {
+  street_number: "3355", street_name: "Utah Mountain", street_suffix: "Road", unit_number: "3-F",
+  property_sub_type: "Lot", ...utahLand, latitude: 35.56689802, longitude: -82.98708812, ...extra,
+});
+
+test("mls_dedup_bare_lot_id reads a lot id only from the last word of an unmarked street", { skip: SKIP }, async () => {
+  const db = await freshDb();
+  const cases = [
+    ["Utah Mountain Rd 3-F", "", "", "3f"],
+    ["Meadow Brook Lane 1-D", "", "", "1d"],
+    ["Ridge Point Cir. 5t", "", "", "5t"],
+    ["Holly Springs Golf Village B3", "", "", "b3"],
+    ["Lake View Trail  1-3", "", "", "13"],
+    ["Pine Rd 07", "", "", "7"],
+    ["Hwy 441/23", "", "", "23"],
+    ["Utah Mountain", "Rd 3-F", "", "3f"],
+    // Canopy keeps it in unit_number, or the street says Lot / # itself: mls_dedup_lot_id's job.
+    ["Utah Mountain", "Road", "3-F", ""],
+    ["Timber Leaf Dr #9", "", "", ""],
+    ["Hyde Town Road Lot 11", "", "", ""],
+    // Not an id at the end, or nothing before it.
+    ["Moss Creek Rd", "", "", ""],
+    ["Utah Mountain", "Road", "", ""],
+    ["Brush Creek Rd (93acres)", "", "", ""],
+    ["Mountain Brook-441s", "", "", ""],
+    ["Sunset Mountain Estates Ph1", "", "", ""],
+    ["441", "", "", ""],
+    ["", "", "", ""],
+    [null, null, null, ""],
+  ];
+  for (const [name, suffix, unit, want] of cases) {
+    const { rows } = await db.query("SELECT mls_dedup_bare_lot_id($1, $2, $3) AS id", [name, suffix, unit]);
+    assert.equal(rows[0].id, want, JSON.stringify([name, suffix, unit]));
+  }
+});
+
+test("3355 Utah Mountain: a bare 3-F in the CSAR street matches Canopy unit 3-F", { skip: SKIP }, async () => {
+  // Without 20261222000080 the pair is not even a candidate: lot ids '' vs '3f'.
+  const old = await freshDb({ bare: false });
+  await sync(old, utahCsar());
+  await sync(old, utahCanopy());
+  assert.equal(await linkPass(old), 0);
+  assert.deepEqual(await verdicts(old), []);
+
+  const db = await freshDb();
+  await sync(db, utahCsar());
+  await sync(db, utahCanopy());
+  let s = await state(db, ["26046949", "CAR4368748"]);
+  assert.equal(s["26046949"].address_group_key, "3355utahmountainroad3fwaynesville");
+  assert.equal(s.CAR4368748.address_group_key, "3355utahmountainwaynesville");
+  assert.ok(s["26046949"].is_winner && s.CAR4368748.is_winner, "both win before the pass");
+
+  assert.equal(await linkPass(db), 1);
+  s = await state(db, ["26046949", "CAR4368748"]);
+  assert.equal(s.CAR4368748.address_group_key, "3355utahmountainroad3fwaynesville");
+  assert.equal([s["26046949"].is_winner, s.CAR4368748.is_winner].filter(Boolean).length, 1);
+  await assertOneWinnerPerGroup(db);
+
+  // Both syncs write their street keys again; the link holds. A second pass is a no-op.
+  await sync(db, utahCanopy({ quality_score: 160 }));
+  await sync(db, utahCsar());
+  s = await state(db, ["26046949", "CAR4368748"]);
+  assert.equal(s.CAR4368748.address_group_key, s["26046949"].address_group_key);
+  assert.equal(await linkPass(db), 0);
+  assert.deepEqual(await verdicts(db), []);
+  await assertOneWinnerPerGroup(db);
+});
+
+test("the hourly pass finds the bare-id pair from either side", { skip: SKIP }, async () => {
+  for (const changed of ["csar", "canopy"]) {
+    const db = await freshDb();
+    const old = { modification_timestamp: "2026-12-01T00:00:00Z" };
+    const now = { modification_timestamp: "2026-12-22T09:00:00Z" };
+    await sync(db, utahCsar(changed === "csar" ? now : old));
+    await sync(db, utahCanopy(changed === "canopy" ? now : old));
+    assert.equal(await linkPass(db, "2026-12-22T00:00:00Z"), 1, changed);
+    await assertOneWinnerPerGroup(db);
+  }
+});
+
+test("bare ids must agree: lots 3-F and 3-G of one development each join their own CSAR lot", { skip: SKIP }, async () => {
+  const db = await freshDb();
+  const p = at(UTAH.lat, UTAH.lon);
+  await sync(db, utahCsar({ ...p }));
+  await sync(db, utahCsar({ listing_key: "C3G", listing_id: "C3G", street_name: "Utah Mountain Rd 3-G", ...at(UTAH.lat, UTAH.lon, 60) }));
+  await sync(db, utahCanopy({ ...at(UTAH.lat, UTAH.lon, 10) }));
+  await sync(db, utahCanopy({ listing_key: "N3G", listing_id: "N3G", unit_number: "3-G", ...at(UTAH.lat, UTAH.lon, 70) }));
+  let s = await state(db, ["CAR4368748", "N3G"]);
+  assert.equal(s.CAR4368748.address_group_key, s.N3G.address_group_key, "the main key merges the two Canopy lots");
+
+  assert.equal(await linkPass(db), 2);
+  s = await state(db, ["26046949", "C3G", "CAR4368748", "N3G"]);
+  assert.equal(s.CAR4368748.address_group_key, s["26046949"].address_group_key);
+  assert.equal(s.N3G.address_group_key, s.C3G.address_group_key);
+  assert.notEqual(s["26046949"].address_group_key, s.C3G.address_group_key);
+  assert.equal(Object.values(s).filter((r) => r.is_winner).length, 2, "one winner per lot");
+  await assertOneWinnerPerGroup(db);
+});
+
+test("a bare id never pairs with a different unit, price or lot size", { skip: SKIP }, async () => {
+  const db = await freshDb();
+  const cases = [
+    { unit_number: "3-G" },
+    { unit_number: "3" },
+    { list_price: 49900 },
+    { lot_size_acres: 2.01, lot_size_square_feet: null },
+  ];
+  let i = 0;
+  for (const c of cases) {
+    i++;
+    const lat = UTAH.lat + i * 0.05;
+    await sync(db, utahCsar({ listing_key: `C${i}`, listing_id: `C${i}`, city: `Town ${i}`, ...at(lat, UTAH.lon) }));
+    await sync(db, utahCanopy({ listing_key: `N${i}`, listing_id: `N${i}`, city: `Town ${i}`, ...at(lat, UTAH.lon, 20), ...c }));
+  }
+  assert.equal(await linkPass(db), 0);
+  assert.deepEqual(await verdicts(db), []);
+});
+
+test("a highway number read as a bare id blocks no existing match (1409 Us Hwy 441)", { skip: SKIP }, async () => {
+  for (const bare of [false, true]) {
+    const db = await freshDb({ bare });
+    const p = { list_price: 875000, lot_size_acres: 24.57, property_type: "Land", city: "Franklin" };
+    await sync(db, row(CSAR, "H441", { street_number: "1409", street_name: "N Us Hwy 441", property_sub_type: "Land,Commercial", ...p, ...at(35.2, -83.38) }));
+    await sync(db, row(CANOPY, "N441", { street_number: "1409", street_name: "US 441", street_suffix: "Highway", property_sub_type: "Acreage", ...p, ...at(35.2, -83.38, 16) }));
+    const s0 = await state(db, ["H441", "N441"]);
+    assert.notEqual(s0.H441.address_group_key, s0.N441.address_group_key);
+    assert.equal(await linkPass(db), 1, `bare=${bare}`);
+    const s = await state(db, ["H441", "N441"]);
+    assert.equal(s.N441.address_group_key, s.H441.address_group_key);
+  }
+});
+
+test("a Canopy row with no unit near two bare-id CSAR lots stays ambiguous", { skip: SKIP }, async () => {
+  const db = await freshDb();
+  await sync(db, utahCsar());
+  await sync(db, utahCsar({ listing_key: "C3G", listing_id: "C3G", street_name: "Utah Mountain Rd 3-G", ...at(UTAH.lat, UTAH.lon, 60) }));
+  await sync(db, utahCanopy({ unit_number: "" }));
+  assert.equal(await linkPass(db), 0);
+  assert.deepEqual(new Set((await verdicts(db)).map((r) => r.verdict)), new Set(["kept: Canopy row matches 2+ CSAR groups"]));
+});
+
+test("the match helper is not inlined, so each signature is computed once per pair", { skip: SKIP }, async () => {
+  // Inlined, the failing comparison would recompute both signatures (the
+  // expensive part of a sweep) up to three more times. Postgres keeps a SQL
+  // function call when an argument is used more than once and is costly.
+  const db = await freshDb();
+  const sig = (t) => `mls_dedup_fallback_signature(${t}.address_group_key, ${t}.street_number, ${t}.street_name, ${t}.street_suffix, ${t}.unit_number, ${t}.list_price, ${t}.lot_size_acres, ${t}.lot_size_square_feet, ${t}.property_type, ${t}.property_sub_type, ${t}.internet_address_display_yn)`;
+  const { rows } = await db.query(`EXPLAIN VERBOSE SELECT 1 FROM mls_listings s JOIN mls_listings p ON p.list_price = s.list_price
+    WHERE mls_dedup_fallback_signatures_match(${sig("p")}, p.street_name, p.street_suffix, p.unit_number,
+                                               ${sig("s")}, s.street_name, s.street_suffix, s.unit_number)`);
+  const plan = rows.map((r) => r["QUERY PLAN"]).join("\n");
+  assert.match(plan, /mls_dedup_fallback_signatures_match\(/);
+});
+
+test("the bare-lot-id migration survives a re-run", { skip: SKIP }, async () => {
+  const db = await freshDb();
+  await sync(db, utahCsar());
+  await sync(db, utahCanopy());
+  await db.exec(BARE);
+  await db.exec(BARE);
+  const s = await state(db, ["26046949", "CAR4368748"]);
+  assert.equal(s.CAR4368748.address_group_key, "3355utahmountainroad3fwaynesville", "its first pass linked the pair");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM mls_dedup_links")).rows[0].n, 1);
 });
