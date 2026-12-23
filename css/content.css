@@ -158,6 +158,7 @@
 .tp-results-count { font-weight: 500; color: var(--text); }
 .tp-more { display: flex; justify-content: center; margin-top: var(--s-6); }
 .tp-more:empty { display: none; }
+.tp-end { font-size: var(--fs-label); line-height: 1.5; text-align: center; text-wrap: balance; color: var(--dim); }
 
 /* The search panel: one surface, kit fields, the primary action last */
 .tp-search {
