@@ -992,7 +992,9 @@ var MLS_GRID = {
       // assemble mlsSources here without needing the parallel siblings query.
       var mapped = rows.map(function(row) {
         var l = MLS_GRID.mapListing(row);
-        l.photo = row.primary_photo || null;
+        // R2 copies only, even from an RPC still on its pre-20261222000030
+        // definition (which fell back to the CSAR CDN).
+        l.photo = MLS_GRID._ownPhoto(row.primary_photo) || null;
         l.photos = l.photo ? [l.photo] : [];
         var sources = [{
           system: MLS_GRID._mlsLabel(l.originatingSystem),
@@ -1092,7 +1094,9 @@ var MLS_GRID = {
         return _typeMatches(_listingType(row.property_type, row.property_sub_type), typeVal);
       }).map(function(row) {
         var l = MLS_GRID.mapListing(row);
-        l.photo = row.primary_photo || null;
+        // R2 copies only, even from an RPC still on its pre-20261222000030
+        // definition (which fell back to the CSAR CDN).
+        l.photo = MLS_GRID._ownPhoto(row.primary_photo) || null;
         l.photos = l.photo ? [l.photo] : [];
         // Server-side dedup means the returned set is already winners only;
         // mlsSources defaults to the single primary attribution. The detail
@@ -1130,6 +1134,25 @@ var MLS_GRID = {
       return [];
     });
   },
+  // The URL to show for one mls_media row: our own R2 copy (local_url), or ''
+  // when the row has none. Listing photos are never hotlinked: media_url is
+  // only where the syncs fetch from (MLS Grid's links expire; CSAR's CDN is
+  // not ours to serve from), so a listing without an R2 copy shows the
+  // no-photo placeholder. Every mls_media read in this file goes through here;
+  // the home_featured and search_listings RPCs apply the same rule
+  // (migration 20261222000030), as do the og-listings worker and the
+  // listing-share function. test/photo-load.test.mjs (by eval) and
+  // test/r2-only-photos.test.mjs (statically) check all of them.
+  _mediaUrl: function(m) {
+    return (m && m.local_url) || '';
+  },
+  // For photo URLs saved elsewhere (viewing_history.property_data snapshots
+  // written before 20261222000030 can hold a CSAR CDN link): the URL if it is
+  // on our R2 host, else ''. Every mls_media.local_url is on this host.
+  R2_PUBLIC_BASE: 'https://pub-bfc65eba3b4f4bec8ca241aab44da702.r2.dev/',
+  _ownPhoto: function(u) {
+    return (typeof u === 'string' && u.indexOf(MLS_GRID.R2_PUBLIC_BASE) === 0) ? u : '';
+  },
   // Lazy photo hydration for a single town overlay. init() no longer
   // bulk-fetches all 43k primary photo rows on cold load, so when the user
   // opens an SPA-style town overlay we fetch just that town's top-N photos
@@ -1150,18 +1173,18 @@ var MLS_GRID = {
     var keys = targets.map(function(l){ return l.listingKey; });
     var t0 = Date.now();
     return _sb.from('mls_media')
-      .select('listing_key, local_url, media_url, "order"')
+      .select('listing_key, local_url, "order"')
       .in('listing_key', keys)
       .in('"order"', [0, 1])
       .then(function(res){
         if(res.error) throw new Error(res.error.message);
         var rows = res.data || [];
-        // Pick the best photo per listing — prefer order=0, R2-hosted over MLS Grid
+        // Pick the photo per listing: an R2 copy only (_mediaUrl), order 0
+        // (Canopy's cover) over order 1 (CSAR's).
         var byKey = {};
         rows.forEach(function(m){
           var existing = byKey[m.listing_key];
-          var url = m.local_url && m.local_url !== '' ? m.local_url
-                  : (m.media_url && m.media_url.indexOf('mlsgrid.com') === -1 ? m.media_url : '');
+          var url = MLS_GRID._mediaUrl(m);
           if(!url) return;
           // Prefer order=0 over order=1
           if(!existing || (m.order === 0 && existing.order !== 0)) {
@@ -1190,16 +1213,18 @@ var MLS_GRID = {
   _photoTried: {},
   _photoPending: {},
   photosPromise: null,
-  // Fetch primary photos (order 0, else order 1) for the given listing keys
-  // from mls_media, in batches of keys: at most 250 keys and ~4,000 chars of
+  // Fetch primary photos (order 0, else order 1; R2 copies only, see
+  // _mediaUrl) for the given listing keys from mls_media, in batches of
+  // keys: at most 250 keys and ~4,000 chars of
   // keys per request, so the URL stays ~4-5 KB and the reply (<= 2 rows per
   // key) stays under PostgREST's 1,000-row cap. Each batch is an index-only
   // scan of idx_mls_media_primary_cover. Four batches run at once; a batch
   // that hits the statement timeout is retried once after 400 ms. A failed
   // batch is logged and skipped (its keys stay untried, so a later init()
   // asks again). Never rejects; resolves to _applyPhotos()'s count.
-  // Uses only _sb, _warn, _log, setTimeout, MLS_GRID, Promise and Date
-  // (test/photo-load.test.mjs evals this source with those injected).
+  // Uses only _sb, _warn, _log, setTimeout, MLS_GRID (its _mediaUrl among
+  // them), Promise and Date (test/photo-load.test.mjs evals this source with
+  // those injected).
   _loadPrimaryPhotos: function(keys) {
     var t0 = Date.now();
     var MAX_KEYS = 250, MAX_CHARS = 4000, WORKERS = 4, RETRY_MS = 400;
@@ -1230,12 +1255,6 @@ var MLS_GRID = {
     function isTimeout(err) {
       return !!err && (err.code === '57014' || /statement timeout/i.test(err.message || ''));
     }
-    function usableUrl(m) {
-      if(m.local_url) return m.local_url;
-      // MLS Grid links expire, so only other CDNs (CSAR etc.) count.
-      if(m.media_url && m.media_url.indexOf('mlsgrid.com') === -1) return m.media_url;
-      return '';
-    }
     function settle(batch, ok) {
       batch.forEach(function(k) {
         delete MLS_GRID._photoPending[k];
@@ -1250,7 +1269,7 @@ var MLS_GRID = {
     function runBatch(batch, retried) {
       return Promise.resolve().then(function() {
         return _sb.from('mls_media')
-          .select('listing_key, local_url, media_url, "order"')
+          .select('listing_key, local_url, "order"')
           .in('listing_key', batch)
           .in('"order"', [0, 1]);
       }).then(function(res) {
@@ -1264,11 +1283,12 @@ var MLS_GRID = {
           fail(batch, res.error.message || res.error);
           return;
         }
-        // Per key: a usable order-0 row (Canopy's cover), else order 1
-        // (CSAR's). Rows arrive in any order.
+        // Per key: an order-0 row with an R2 copy (Canopy's cover), else
+        // order 1 (CSAR's). Rows arrive in any order. A row without an R2
+        // copy is no photo (_mediaUrl): its listing shows the placeholder.
         var best = {};
         (res.data || []).forEach(function(m) {
-          var url = usableUrl(m);
+          var url = MLS_GRID._mediaUrl(m);
           if(!url) return;
           var have = best[m.listing_key];
           if(!have || (m.order === 0 && have.order !== 0)) best[m.listing_key] = { url: url, order: m.order };
@@ -1432,6 +1452,9 @@ var MLS_GRID = {
     // (town and landing pages) start _loadPrimaryPhotos() once the listings
     // land: primary photos for just the loaded listings still missing one,
     // fetched by key in batches, then filled in by _applyPhotos().
+    // Every one of those paths shows our own R2 copies only (_mediaUrl; the
+    // RPCs since 20261222000030): never the MLS's media_url, CSAR's CDN
+    // included. A listing without an R2 copy yet shows the placeholder.
     //
     // Dedup is server-side — we only load rows where is_winner=true. A
     // parallel sibling query picks up loser rows so the mlsSources
@@ -1717,14 +1740,16 @@ var MLS_GRID = {
       }
     });
   },
-  // Load all photos for a specific listing (on-demand for property detail overlay)
+  // Load all photos for a specific listing (on-demand for property detail
+  // overlay and card swipe). R2 copies only (_mediaUrl): rows without one are
+  // left out, and a listing with none shows the "Photos coming soon" tile.
   loadPhotos: function(listingKey) {
     if(!_sb || !listingKey) return Promise.resolve([]);
     // loadPhotos(key, true): a visitor opened this listing (the listing view),
     // not a card swipe, so a photo without an R2 copy asks for the gallery.
     var opened = arguments[1] === true;
     return _sb.from('mls_media')
-      .select('local_url, media_url, order')
+      .select('local_url, order')
       .eq('listing_key', listingKey)
       .order('order', {ascending: true})
       .limit(50)
@@ -1735,16 +1760,8 @@ var MLS_GRID = {
         if(!missing && res.data.length < 50) MLS_GRID._fillDone[listingKey] = true;
         if(opened && missing) MLS_GRID.requestPhotoFill(listingKey);
         return res.data
-          .filter(function(m) {
-            // Has R2 copy — always good
-            if(m.local_url) return true;
-            // Permanent CDN URL (CSAR/Navica CloudFront etc.) — keep
-            if(m.media_url && m.media_url.indexOf('mlsgrid.com') === -1) return true;
-            // MLS Grid signed URL — expires in ~24h, skip until R2 backfill
-            return false;
-          })
-          .map(function(m) { return m.local_url || m.media_url; })
-          .filter(function(url) { return url && url.indexOf('mlsgrid.com') === -1; });
+          .map(function(m) { return MLS_GRID._mediaUrl(m); })
+          .filter(function(url) { return !!url; });
       }).catch(function(err) {
         _warn('[MLS Grid] Failed to load photos for ' + listingKey, err);
         return [];
@@ -8564,28 +8581,10 @@ function srRenderCards(results){
   if(tail) setTimeout(rest, 0); else rest();
 }
 function _srRenderCardsRest(container, results, _fullResults, _capped, _SR_CARD_LIMIT, _curSort){
-  // Self-healing: collect listings with missing photos and request backfill
-  (function(){
-    var missingKeys = [];
-    results.forEach(function(l){
-      if(!l.photo && l.listingKey) missingKeys.push(l.listingKey);
-    });
-    if(missingKeys.length > 0 && _sb) {
-      _log('[Photos] ' + missingKeys.length + ' listings missing photos, requesting backfill');
-      // Debounce: only fire once per session per set of keys
-      if(!window._photoHealRequested) window._photoHealRequested = {};
-      var newKeys = missingKeys.filter(function(k){ return !window._photoHealRequested[k]; });
-      if(newKeys.length > 0) {
-        newKeys.forEach(function(k){ window._photoHealRequested[k] = true; });
-        // Fire-and-forget: tell the backfill to prioritize these listings
-        fetch(SUPABASE_URL + '/functions/v1/mls-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'apikey': SUPABASE_KEY },
-          body: JSON.stringify({ action: 'backfill-media', limit: Math.min(newKeys.length, 10) })
-        }).catch(function(err){ _warn('[Media] backfill trigger failed:', err); });
-      }
-    }
-  })();
+  // Cards without a photo show the placeholder. Visitors never start MLS
+  // work: R2 copies come from the backfill crons alone (mls-sync answers only
+  // the cron secret since 2026-12-21, so the old per-visitor backfill call
+  // here was a 401 on every search).
 
   if(_capped) _srAutoMore(container, _fullResults, _SR_CARD_LIMIT, _curSort);
 
@@ -8698,7 +8697,7 @@ function _srPreloadCardPhotos(listings) {
     // Limit to first 30 to keep query fast
     keys = keys.slice(0, 30);
     _sb.from('mls_media')
-      .select('listing_key, local_url, media_url, "order"')
+      .select('listing_key, local_url, "order"')
       .in('listing_key', keys)
       .order('"order"', {ascending: true})
       .limit(1500)
@@ -8709,7 +8708,8 @@ function _srPreloadCardPhotos(listings) {
         res.data.forEach(function(m){
           if(!grouped[m.listing_key]) grouped[m.listing_key] = [];
           // Our own R2 copies only: listing photos are never hotlinked from the MLS.
-          if(m.local_url) grouped[m.listing_key].push(m.local_url);
+          var url = MLS_GRID._mediaUrl(m);
+          if(url) grouped[m.listing_key].push(url);
         });
         // Populate swipe cache + add count badges to cards
         Object.keys(grouped).forEach(function(key){
@@ -12854,12 +12854,18 @@ function _checkPropDeepLink(){
           if (res.data && res.data.length > 0 && !window._deepLinkHandled) {
             window._deepLinkHandled = true;
             var mapped = MLS_GRID.mapListing(res.data[0]);
-            // Also fetch primary photo
+            // Also fetch the primary photo: order 0 (Canopy's cover), else
+            // order 1 (CSAR's first photo), R2 copies only (_mediaUrl).
             // "order" is quoted: bare, PostgREST reads it as the sort parameter (400).
-            _sb.from('mls_media').select('local_url').eq('listing_key', mapped.listingKey).eq('"order"', 0).limit(1).then(function(mr) {
-              if (mr.data && mr.data.length > 0 && mr.data[0].local_url) {
-                mapped.photo = mr.data[0].local_url;
-                mapped.photos = [mr.data[0].local_url];
+            _sb.from('mls_media').select('local_url, "order"').eq('listing_key', mapped.listingKey).in('"order"', [0, 1]).then(function(mr) {
+              var best = null;
+              ((mr && mr.data) || []).forEach(function(m) {
+                var url = MLS_GRID._mediaUrl(m);
+                if (url && (!best || (m.order === 0 && best.order !== 0))) best = { url: url, order: m.order };
+              });
+              if (best) {
+                mapped.photo = best.url;
+                mapped.photos = [best.url];
               }
               var loadEl2 = document.getElementById('deepLinkLoading');
               if (loadEl2) loadEl2.remove();
@@ -13078,7 +13084,8 @@ async function loadViewingHistoryUI() {
       var card = document.createElement('button');
       card.type = 'button';
       card.className = 'suggestion-mini';
-      var media = d.photo ? '<img class="suggestion-mini-img" src="' + esc(d.photo) + '" alt="" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
+      var dPhoto = MLS_GRID._ownPhoto(d.photo);
+      var media = dPhoto ? '<img class="suggestion-mini-img" src="' + esc(dPhoto) + '" alt="" loading="lazy" decoding="async">' : '<span class="suggestion-mini-img" aria-hidden="true"></span>';
       card.innerHTML = media + '<span class="suggestion-mini-info"><span class="suggestion-mini-price">$' + (d.price||0).toLocaleString() + '</span><span class="suggestion-mini-addr">' + esc(d.address||'') + ', ' + esc(d.city||'') + '</span></span>';
       card.onclick = function() {
         closeAcctModal();
@@ -13090,7 +13097,7 @@ async function loadViewingHistoryUI() {
             price:d.price||0, address:d.address, type:d.type||'Single Family',
             beds:d.beds||0, baths:d.baths||0, sqft:d.sqft||0, lot:d.lot||'',
             restrictions:d.restrictions||'unknown', status:d.status||'Active',
-            photo:d.photo||null, photos:d.photos||[], description:d.description||'',
+            photo:dPhoto||null, photos:(d.photos||[]).map(MLS_GRID._ownPhoto).filter(Boolean), description:d.description||'',
             mlsId:d.mlsId||'', listingKey:d.listingKey||'',
             listAgent:d.listAgent||'', listOffice:d.listOffice||'', listOfficePhone:d.listOfficePhone||'',
             attributionContact:d.attributionContact||''

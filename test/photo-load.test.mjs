@@ -4,7 +4,11 @@
 // primary photo of just the listings still missing one, in batches of keys
 // (an index-only scan of idx_mls_media_primary_cover per batch), and
 // MLS_GRID._applyPhotos() copies them onto the listing objects. These tests
-// eval both methods from app.js with stubbed globals.
+// eval both methods from app.js with stubbed globals, plus the other two
+// mls_media readers (hydrateTownPhotos, loadPhotos) and the one rule they all
+// share, MLS_GRID._mediaUrl: a photo is our own R2 copy (local_url) or
+// nothing, never the MLS's media_url (test/r2-only-photos.test.mjs checks the
+// rest of the display paths statically).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -67,6 +71,21 @@ const tick = (ms = 1) => new Promise((r) => setTimeout(r, ms));
 
 const TIMEOUT = { code: "57014", message: "canceling statement due to statement timeout" };
 
+// app.js's own MLS_GRID._mediaUrl, so every eval'd method picks photos by the
+// real rule.
+const mediaUrl = new Function(`return (${methodSource("_mediaUrl")});`)();
+
+// mls_media rows that must never become a photo: no R2 copy, whatever
+// media_url holds (CSAR's CDN, MLS Grid, anything else).
+const NO_R2 = [
+  { local_url: "", media_url: "https://cdn.csar.example/a.jpg" },
+  { local_url: null, media_url: "https://d1234.cloudfront.net/b.jpg" },
+  { media_url: "https://navica.example/c.jpg" },
+  { local_url: "", media_url: "https://media.mlsgrid.com/d.jpg" },
+  { local_url: "", media_url: "" },
+  { local_url: null, media_url: null },
+];
+
 function loadPrimary(sb, { grid = {}, applyCount = 7, apply } = {}) {
   const warns = [];
   const logs = [];
@@ -77,6 +96,7 @@ function loadPrimary(sb, { grid = {}, applyCount = 7, apply } = {}) {
     _photoTried: {},
     _photoPending: {},
     _applyPhotos: () => { applyCalls++; return apply ? apply() : applyCount; },
+    _mediaUrl: mediaUrl,
     ...grid,
   };
   const fastTimeout = (fn, ms) => { delays.push(ms); return setTimeout(fn, 0); };
@@ -121,7 +141,7 @@ function assertGreedyBatches(batches) {
 function assertEveryRequestShape(sb) {
   for (const q of sb.calls) {
     assert.equal(q.table, "mls_media");
-    assert.deepEqual(ops(q, "select"), [["select", 'listing_key, local_url, media_url, "order"']]);
+    assert.deepEqual(ops(q, "select"), [["select", 'listing_key, local_url, "order"']], "R2 copies only: media_url is not even fetched");
     const ins = ops(q, "in");
     assert.equal(ins.length, 2, "two .in() filters per request");
     assert.ok(ins.some((o) => o[1] === "listing_key" && Array.isArray(o[2])), ".in('listing_key', batch)");
@@ -205,36 +225,35 @@ test("_loadPrimaryPhotos: at most 4 requests in flight, all batches run", async 
 
 // ── Picking the photo ───────────────────────────────────────────────────
 
-test("_loadPrimaryPhotos: order 0 wins, order 1 fills in, mlsgrid.com links are skipped", async () => {
+test("_loadPrimaryPhotos: order 0 wins, order 1 fills in, rows without an R2 copy are skipped", async () => {
   const db = [
-    // K1: order 1 arrives first; the usable order 0 still wins.
+    // K1: order 1 arrives first; the R2 order 0 still wins.
     { listing_key: "K1", order: 1, local_url: "https://r2/k1-1.jpg", media_url: null },
     { listing_key: "K1", order: 0, local_url: "https://r2/k1-0.jpg", media_url: null },
     // K2: order 0 has only an expiring MLS Grid link, so order 1 is used.
     { listing_key: "K2", order: 0, local_url: "", media_url: "https://media.mlsgrid.com/k2-0.jpg" },
     { listing_key: "K2", order: 1, local_url: "https://r2/k2-1.jpg", media_url: null },
-    // K3: no R2 copy, a permanent CDN link (CSAR) is used.
+    // K3: no R2 copy, only CSAR's CDN link: no photo (never hotlinked).
     { listing_key: "K3", order: 1, local_url: null, media_url: "https://cdn.csar.example/k3.jpg" },
     // K4: only an MLS Grid link: no photo.
     { listing_key: "K4", order: 0, local_url: "", media_url: "https://media.mlsgrid.com/k4.jpg" },
     // K6: order 0 first, then order 1: order 0 stays.
     { listing_key: "K6", order: 0, local_url: "https://r2/k6-0.jpg", media_url: "https://cdn.example/k6-0.jpg" },
     { listing_key: "K6", order: 1, local_url: "https://r2/k6-1.jpg", media_url: null },
-    // K7: order 0 local_url empty, its media_url is a permanent CDN link.
+    // K7: order 0 has no R2 copy (only a CDN link), so the R2 order 1 is used.
     { listing_key: "K7", order: 1, local_url: "https://r2/k7-1.jpg", media_url: null },
     { listing_key: "K7", order: 0, local_url: "", media_url: "https://cdn.example/k7-0.jpg" },
   ];
   const sb = makeSb(mediaServer(db));
-  const { load, MLS_GRID, warns, logs, applyCalls } = loadPrimary(sb, { applyCount: 5 });
+  const { load, MLS_GRID, warns, logs, applyCalls } = loadPrimary(sb, { applyCount: 4 });
   const got = await load(["K1", "K2", "K3", "K4", "K5", "K6", "K7"]);
-  assert.equal(got, 5, "resolves to _applyPhotos()'s count");
+  assert.equal(got, 4, "resolves to _applyPhotos()'s count");
   assert.equal(applyCalls(), 1);
   assert.deepEqual(MLS_GRID._photoMap, {
     K1: "https://r2/k1-0.jpg",
     K2: "https://r2/k2-1.jpg",
-    K3: "https://cdn.csar.example/k3.jpg",
     K6: "https://r2/k6-0.jpg",
-    K7: "https://cdn.example/k7-0.jpg",
+    K7: "https://r2/k7-1.jpg",
   });
   // Photo or not, every key of a successful batch is tried.
   assert.deepEqual(Object.keys(MLS_GRID._photoTried).sort(), ["K1", "K2", "K3", "K4", "K5", "K6", "K7"]);
@@ -242,6 +261,125 @@ test("_loadPrimaryPhotos: order 0 wins, order 1 fills in, mlsgrid.com links are 
   assert.deepEqual(warns, []);
   assert.equal(logs.length, 1, "one summary line");
   assert.match(logs[0], /7 keys/);
+});
+
+// ── R2 copies only: media_url is never shown ────────────────────────────
+
+test("_mediaUrl: an R2 copy (local_url) or nothing, whatever media_url holds", () => {
+  assert.equal(mediaUrl({ local_url: "https://r2/x.jpg", media_url: "https://cdn.csar.example/x.jpg" }), "https://r2/x.jpg");
+  assert.equal(mediaUrl({ local_url: "https://r2/y.jpg" }), "https://r2/y.jpg");
+  for (const row of NO_R2) assert.equal(mediaUrl(row), "", JSON.stringify(row));
+  assert.equal(mediaUrl(null), "");
+  assert.equal(mediaUrl(undefined), "");
+});
+
+test("_loadPrimaryPhotos: a non-mlsgrid media_url with no local_url is ignored", async () => {
+  // Every listing has only rows without an R2 copy, at both orders.
+  const db = [];
+  NO_R2.forEach((r, i) => {
+    db.push({ listing_key: "C" + i, order: 0, ...r });
+    db.push({ listing_key: "C" + i, order: 1, ...r });
+  });
+  const keys = NO_R2.map((_, i) => "C" + i);
+  const sb = makeSb(mediaServer(db));
+  const { load, MLS_GRID } = loadPrimary(sb, { applyCount: 0 });
+  await load(keys);
+  assert.deepEqual(MLS_GRID._photoMap, {}, "no photo from media_url");
+  assert.deepEqual(Object.keys(MLS_GRID._photoTried).sort(), keys.sort(), "tried: they show the placeholder");
+  assertEveryRequestShape(sb);
+});
+
+// hydrateTownPhotos (SPA town overlay): top-N town listings, one request.
+function loadHydrate(sb, townListings) {
+  const warns = [];
+  const MLS_GRID = { enabled: true, _townPhotosHydrated: {}, _mediaUrl: mediaUrl };
+  const TOWN_LISTINGS = { sylva: { display: "Sylva", listings: townListings } };
+  const hydrate = new Function("_sb", "_warn", "_log", "MLS_GRID", "TOWN_LISTINGS",
+    `return (${methodSource("hydrateTownPhotos")});`)(
+    sb, (...a) => warns.push(a.join(" ")), () => {}, MLS_GRID, TOWN_LISTINGS,
+  );
+  return { hydrate, MLS_GRID, warns };
+}
+
+test("hydrateTownPhotos: R2 copies only; a CSAR CDN media_url is ignored", async () => {
+  const listings = ["T1", "T2", "T3", "T4", "T5"].map((k) => ({ listingKey: k, photo: null, photos: [] }));
+  const db = [
+    // T1: Canopy, R2 cover at order 0.
+    { listing_key: "T1", order: 0, local_url: "https://r2/t1-0.jpg", media_url: "https://media.mlsgrid.com/t1.jpg" },
+    // T2: CSAR, no R2 copy yet, only its CDN link: no photo.
+    { listing_key: "T2", order: 1, local_url: "", media_url: "https://cdn.csar.example/t2.jpg" },
+    // T3: order 0 has only a CDN link; the R2 order 1 is used.
+    { listing_key: "T3", order: 0, local_url: null, media_url: "https://d1234.cloudfront.net/t3.jpg" },
+    { listing_key: "T3", order: 1, local_url: "https://r2/t3-1.jpg", media_url: "https://d1234.cloudfront.net/t3-1.jpg" },
+    // T4: R2 at both orders, order 1 first: order 0 wins.
+    { listing_key: "T4", order: 1, local_url: "https://r2/t4-1.jpg" },
+    { listing_key: "T4", order: 0, local_url: "https://r2/t4-0.jpg" },
+    // T5: no rows at all.
+  ];
+  const sb = makeSb(mediaServer(db));
+  const { hydrate, MLS_GRID, warns } = loadHydrate(sb, listings);
+  await hydrate("sylva", 5);
+  assert.equal(sb.calls.length, 1);
+  assert.deepEqual(ops(sb.calls[0], "select"), [["select", 'listing_key, local_url, "order"']]);
+  assert.deepEqual(listings.map((l) => l.photo), ["https://r2/t1-0.jpg", null, "https://r2/t3-1.jpg", "https://r2/t4-0.jpg", null]);
+  assert.deepEqual(listings[1].photos, [], "the CSAR listing keeps no photos: it shows the placeholder");
+  assert.deepEqual(listings[0].photos, ["https://r2/t1-0.jpg"]);
+  assert.equal(MLS_GRID._townPhotosHydrated.sylva, true);
+  assert.deepEqual(warns, []);
+});
+
+test("hydrateTownPhotos: rows without an R2 copy never become a photo", async () => {
+  const listings = NO_R2.map((_, i) => ({ listingKey: "N" + i, photo: null, photos: [] }));
+  const db = [];
+  NO_R2.forEach((r, i) => { db.push({ listing_key: "N" + i, order: 0, ...r }, { listing_key: "N" + i, order: 1, ...r }); });
+  const sb = makeSb(mediaServer(db));
+  const { hydrate } = loadHydrate(sb, listings);
+  await hydrate("sylva", listings.length);
+  for (const l of listings) assert.equal(l.photo, null, l.listingKey);
+});
+
+// loadPhotos (listing view gallery, card swipe): every photo of one listing.
+function loadAllPhotos(sb) {
+  const warns = [];
+  const fn = new Function("_sb", "_warn", "MLS_GRID",
+    `return (${methodSource("loadPhotos")});`)(sb, (...a) => warns.push(a.join(" ")), { _mediaUrl: mediaUrl });
+  return { loadPhotos: fn, warns };
+}
+
+test("loadPhotos: R2 copies only, in order; media_url is never used", async () => {
+  const rows = [
+    { order: 0, local_url: "https://r2/p0.jpg", media_url: "https://media.mlsgrid.com/p0.jpg" },
+    { order: 1, local_url: "", media_url: "https://cdn.csar.example/p1.jpg" },
+    { order: 2, local_url: "https://r2/p2.jpg", media_url: "https://cdn.csar.example/p2.jpg" },
+    { order: 3, local_url: null, media_url: "https://d1234.cloudfront.net/p3.jpg" },
+    { order: 4, media_url: "https://cdn.example/p4.jpg" },
+    { order: 5, local_url: "https://r2/p5.jpg" },
+  ];
+  const sb = makeSb(() => ({ data: rows, error: null }));
+  const { loadPhotos, warns } = loadAllPhotos(sb);
+  assert.deepEqual(await loadPhotos("K1"), ["https://r2/p0.jpg", "https://r2/p2.jpg", "https://r2/p5.jpg"]);
+  assert.equal(sb.calls.length, 1);
+  assert.equal(sb.calls[0].table, "mls_media");
+  const sel = ops(sb.calls[0], "select")[0][1];
+  assert.ok(!/media_url/.test(sel), `select asks for local_url only: ${sel}`);
+  assert.deepEqual(ops(sb.calls[0], "eq"), [["eq", "listing_key", "K1"]]);
+  assert.deepEqual(warns, []);
+});
+
+test("loadPhotos: a CSAR listing with no R2 copy has no photos (the gallery shows its placeholder)", async () => {
+  const rows = NO_R2.map((r, i) => ({ order: i, ...r }));
+  const { loadPhotos } = loadAllPhotos(makeSb(() => ({ data: rows, error: null })));
+  assert.deepEqual(await loadPhotos("K1"), []);
+  const { loadPhotos: none } = loadAllPhotos(makeSb(() => ({ data: [], error: null })));
+  assert.deepEqual(await none("K1"), []);
+  const { loadPhotos: noKey } = loadAllPhotos(makeSb(() => { throw new Error("must not query"); }));
+  assert.deepEqual(await noKey(""), []);
+});
+
+test("loadPhotos: a failed request resolves to no photos", async () => {
+  const { loadPhotos, warns } = loadAllPhotos(makeSb(() => { throw new Error("Failed to fetch"); }));
+  assert.deepEqual(await loadPhotos("K1"), []);
+  assert.equal(warns.length, 1);
 });
 
 // ── Retries and failures ────────────────────────────────────────────────

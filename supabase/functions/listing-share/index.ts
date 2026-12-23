@@ -80,21 +80,21 @@ async function lookup(id: string): Promise<Record<string, unknown> | null> {
   if (!rows.length) return null;
   const l = rows[0];
 
-  // Primary photo. Prefer the permanent R2 copy (local_url), then fall back to
-  // a CDN media_url (e.g. CSAR / CloudFront listings that are not stored in R2),
-  // but skip MLS Grid signed URLs since those expire in ~24h and would break the
-  // card. ("order" is reserved in PostgREST, so sort BY it, not filter order=eq.0.)
+  // Primary photo: our own R2 copy (local_url) only, the first one by order.
+  // Listing photos are never hotlinked from the MLS (MLS Grid links expire;
+  // CSAR's CDN is not ours to serve from), so a listing with no R2 copy gets
+  // FALLBACK_IMAGE. Same rule as app.js MLS_GRID._mediaUrl.
+  // ("order" is reserved in PostgREST, so sort BY it, not filter order=eq.0.)
   try {
     const mres = await fetch(
       SUPABASE_URL + "/rest/v1/mls_media?listing_key=eq." + encodeURIComponent(String(l.listing_key)) +
-        "&select=local_url,media_url&order=order.asc&limit=8",
+        "&select=local_url&order=order.asc&limit=8",
       { headers }
     );
     if (mres.ok) {
-      const m = (await mres.json()) as { local_url?: string; media_url?: string }[];
+      const m = (await mres.json()) as { local_url?: string }[];
       for (const row of m) {
-        const photo = row.local_url ||
-          (row.media_url && !String(row.media_url).includes("mlsgrid") ? row.media_url : "");
+        const photo = row.local_url || "";
         if (photo) { (l as Record<string, unknown>)._photo = photo; break; }
       }
     }
