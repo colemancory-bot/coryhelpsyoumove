@@ -382,7 +382,9 @@ const PAGES = {
           // A resting pointer keeps the hover ring on; move off so the release fade runs.
           await p.mouse.move(t.x + t.width * 0.5, y + 80);
         } },
-      { name: 'show more', sel: '#tps-grid-sylva .tp-more-btn', watch: '#tps-grid-sylva .lcard.is-new', budget: 300 },
+      // Scroll loading off, or the button moves down as the script scrolls to it.
+      { name: 'show more', sel: '#tps-grid-sylva .tp-more-btn', watch: '#tps-grid-sylva .lcard.is-new', budget: 300,
+        before: async (p) => { await p.evaluate(() => { window._TP_AUTO_RUN = 0; window.townSearch('sylva'); }); await p.waitForTimeout(100); } },
       { name: 'faq accordion', sel: '.town-faq details.accordion >> nth=0 >> summary', watch: '.town-faq details.accordion', budget: 300 },
       // Wait out the card's scroll reveal (360ms plus stagger) so the press is
       // measured, not the reveal. Desktop holds the button 100ms like a real

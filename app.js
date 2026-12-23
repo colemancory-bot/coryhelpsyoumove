@@ -1712,7 +1712,7 @@ var MLS_GRID = {
         var _pm = window.location.pathname.match(/\/towns\/([a-z-]+)\.html/i);
         var _ts = _pm ? _pm[1].toLowerCase() : '';
         if(_ts && TOWN_LISTINGS[_ts] && typeof MLS_GRID.loadTownListings === 'function') {
-          MLS_GRID.loadTownListings(_ts).then(function(){ townSearch(_ts); renderTownFeatured(_ts); });
+          MLS_GRID.loadTownListings(_ts).then(function(){ townSearch(_ts, true); renderTownFeatured(_ts); });
         }
       }
     });
@@ -3653,7 +3653,7 @@ var TOWN_LISTINGS = {"waynesville": {"display": "Waynesville", "listings": [{"pr
 // on, the demo rows in TOWN_LISTINGS are never painted: the grids wait for
 // loadTownListings, and if it fails they show one message, not sample homes.
 var _TP_PAGE = 12;
-var _tpState = {};  // grid id -> {results, town, shown}
+var _tpState = {};  // grid id -> {results, town, shown, runEnd, capped, plus}
 var _tpLoad = {};   // town slug -> 'pending' | 'done'
 if(typeof MLS_GRID !== 'undefined' && typeof MLS_GRID.loadTownListings === 'function' && !MLS_GRID._tpWrapped){
   MLS_GRID._tpWrapped = true;
@@ -3758,7 +3758,7 @@ function _tpWire(grid, stateKey){
     var s = _tpState[stateKey];
     if(!s) return;
     var more = e.target.closest('.tp-more-btn');
-    if(more){ _tpShowMore(stateKey, grid, more, e.detail === 0); return; }
+    if(more){ _tpShowMore(stateKey, grid, more, e.detail === 0 ? 'key' : 'press'); return; }
     var card = e.target.closest('.lcard[data-i]');
     if(!card) return;
     var l = s.results[+card.getAttribute('data-i')];
@@ -3772,17 +3772,28 @@ function _tpWire(grid, stateKey){
     try{ openProp(l, s.town, card); }catch(err){ console.error(err); }
   });
 }
-function _tpMoreLabel(s){ return 'Show ' + Math.min(s.results.length - s.shown, _TP_PAGE) + ' more'; }
-// "Show more" appends the next 12. Pointer: the new cards fade in (kit-fade-in,
-// d-ui). Keyboard: no fade, and focus moves to the first new card. The first
-// row (4) lands in the press frame and the rest one frame later, so a slow
-// phone never holds a frame over 50ms; a second press flushes the rest first.
-function _tpShowMore(stateKey, grid, btn, fromKeyboard){
+// Under the cards: the button while homes are left, then a line that says the
+// list is over (only for a list long enough to have had the button).
+function _tpFootHtml(s){
+  var n = s.results.length;
+  if(s.shown < n) return '<button type="button" class="btn btn-secondary tp-more-btn">Show ' + Math.min(n - s.shown, _TP_PAGE) + ' more</button>';
+  if(n <= _TP_PAGE) return '';
+  return '<p class="tp-end">' + (s.capped ? 'These are the first ' + n + ' properties. Use the search above to see more.' : 'That\u2019s all ' + n + ' properties.') + '</p>';
+}
+// Append the next 12. how: 'press' (the new cards fade in: kit-fade-in, d-ui),
+// 'key' (no fade, focus moves to the first new card) or 'scroll' (_tpArm: they
+// land below the screen, so no fade and focus stays put). The first row (4)
+// lands in the press frame and the rest one frame later (on scroll, 4 a frame),
+// so a slow phone never holds a frame over 50ms; a second call flushes the rest
+// first.
+function _tpShowMore(stateKey, grid, btn, how){
   var s = _tpState[stateKey], list = grid.querySelector('.tp-cards');
   if(!s || !list) return;
   if(s.flush) s.flush();
+  _tpDisarm(grid); // after the flush, which arms
   var from = s.shown, to = Math.min(s.results.length, from + _TP_PAGE), mid = Math.min(to, from + 4);
   s.shown = to;
+  if(how !== 'scroll') s.runEnd = to + _TP_AUTO_RUN;
   var t0 = performance.now();
   var add = function(a, b){
     var html = '';
@@ -3791,24 +3802,63 @@ function _tpShowMore(stateKey, grid, btn, fromKeyboard){
     var cards = Array.prototype.slice.call(list.children, a, b);
     // The later cards join the fade where it already is, so all 12 finish together.
     var lag = Math.round(performance.now() - t0);
-    if(!fromKeyboard) cards.forEach(function(c){ if(lag > 0) c.style.animationDelay = '-' + lag + 'ms'; c.classList.add('is-new'); });
+    if(how === 'press') cards.forEach(function(c){ if(lag > 0) c.style.animationDelay = '-' + lag + 'ms'; c.classList.add('is-new'); });
+    if(b === to && _tpState[stateKey] === s) _tpArm(stateKey, grid);
     return cards;
   };
+  var done = to >= s.results.length, hadFocus = document.activeElement === btn;
+  var foot = btn.closest('.tp-more');
+  if(done){ if(foot) foot.innerHTML = _tpFootHtml(s); }
+  else btn.textContent = 'Show ' + Math.min(s.results.length - to, _TP_PAGE) + ' more';
   var added = add(from, mid);
   if(mid < to){
-    s.flush = function(){ s.flush = null; add(mid, to); };
-    requestAnimationFrame(function(){ setTimeout(function(){ if(s.flush) s.flush(); }, 0); });
+    var at = mid;
+    var flush = s.flush = function(){ s.flush = null; add(at, to); };
+    var next = function(){ requestAnimationFrame(function(){ setTimeout(function(){
+      if(s.flush !== flush) return;
+      if(how !== 'scroll' || to - at <= 4){ flush(); return; }
+      at += 4; add(at - 4, at); next();
+    }, 0); }); };
+    next();
   }
-  var done = to >= s.results.length;
-  if(done){ var wrap = btn.closest('.tp-more'); if(wrap) wrap.remove(); }
-  else btn.textContent = _tpMoreLabel(s);
-  if((fromKeyboard || done) && added[0]){
+  var said = grid.querySelector('.tp-said');
+  if(said) said.textContent = 'Showing ' + to + ' of ' + s.results.length + (s.plus ? '+' : '') + ' properties';
+  // The button is gone after the last batch: whoever was on it goes to the first new card.
+  if((how === 'key' || (done && (how === 'press' || hadFocus))) && added[0]){
     var a = added[0].querySelector('.lcard-link');
-    if(a) a.focus({preventScroll: !fromKeyboard});
+    if(a) a.focus({preventScroll: how !== 'key'});
   }
 }
+// Homes load on scroll, as on the search list (_srAutoMore): the next 12 go in
+// when the fifth card from the end reaches the bottom of the screen. The FAQ,
+// town links and contact block sit under this grid, so the rules differ:
+//   - The button stays under the cards the whole time and takes over after
+//     _TP_AUTO_RUN more homes, so the rest of the page is never far away. A
+//     press loads 12 and starts the next run.
+//   - A visitor already past the end (End key, a link further down, coming back
+//     up from the FAQ) gets no new cards: they would push what is being read.
+//     The top margin counts everything above the screen as "in", so an observed
+//     element only reports when it crosses the bottom edge, never the top one.
+// Without IntersectionObserver the button is the only way, as before.
+var _TP_AUTO_RUN = 36;
+var _TP_AUTO_LOOKAHEAD = 5;
+function _tpDisarm(grid){ if(grid._tpIO){ grid._tpIO.disconnect(); grid._tpIO = null; } }
+function _tpArm(stateKey, grid){
+  _tpDisarm(grid);
+  var s = _tpState[stateKey], btn = grid.querySelector('.tp-more-btn'), cards = grid.querySelectorAll('.tp-cards > .lcard');
+  if(!s || !btn || s.shown >= s.runEnd || !window.IntersectionObserver) return;
+  var io = grid._tpIO = new IntersectionObserver(function(entries){
+    if(grid._tpIO !== io || !entries.some(function(e){ return e.isIntersecting; })) return;
+    if(btn.getBoundingClientRect().top < window.innerHeight / 2) return; // already past the end
+    _tpShowMore(stateKey, grid, btn, 'scroll');
+  }, {rootMargin: '100000px 0px 0px 0px'});
+  var watched = cards[Math.max(0, cards.length - _TP_AUTO_LOOKAHEAD)];
+  if(watched) io.observe(watched);
+  io.observe(btn); // a jump can land past the watched card
+}
 
-// keep: re-render in place (account change) without collapsing "Show more".
+// keep: re-render in place (account change, Back to this page) with as many
+// homes showing as before.
 function townSearch(townId,keep){
   var data=TOWN_LISTINGS[townId];
   if(!data)return;
@@ -3842,8 +3892,12 @@ function renderTownResults(townId,results,townName,keep){
   var grid=document.getElementById('tps-grid-'+townId);
   var info=document.getElementById('tps-results-info-'+townId);
   if(!grid||!info)return;
-  var prev=_tpState['r:'+townId];
-  var s=_tpState['r:'+townId]={results:results,town:townName,shown:Math.min(results.length,keep&&prev?Math.max(prev.shown,_TP_PAGE):_TP_PAGE)};
+  _tpDisarm(grid);
+  var prev=keep?_tpState['r:'+townId]:null;
+  var s=_tpState['r:'+townId]={results:results,town:townName,shown:Math.min(results.length,prev?Math.max(prev.shown,_TP_PAGE):_TP_PAGE)};
+  s.runEnd=prev?prev.runEnd:_TP_PAGE+_TP_AUTO_RUN;
+  // loadTownListings asks for at most 400, so a full set means more exist.
+  s.capped=!!TOWN_LISTINGS[townId]&&TOWN_LISTINGS[townId].listings.length>=400;
   _tpWire(grid,'r:'+townId);
   var filtered=_tpHasFilters(townId);
   var clearBtn='<button type="button" class="btn btn-ghost btn-sm tp-clear" onclick="clearTownSearch(\''+townId+'\')">Clear filters</button>';
@@ -3855,12 +3909,16 @@ function renderTownResults(townId,results,townName,keep){
       : _tpEmptyHtml('No listings to show right now','Contact Cory for off-market opportunities in '+_hEsc(townName)+'.',call));
     return;
   }
-  // loadTownListings asks for at most 400, so a full unfiltered set means more exist.
-  var capped=!filtered&&results.length>=400;
-  var txt='<span class="tp-results-count">'+results.length+(capped?'+ properties':' propert'+(results.length===1?'y':'ies')+' found')+'</span>'+(filtered?clearBtn:'');
+  s.plus=!filtered&&s.capped;
+  var txt='<span class="tp-results-count">'+results.length+(s.plus?'+ properties':' propert'+(results.length===1?'y':'ies')+' found')+'</span>'+(filtered?clearBtn:'');
   if(info.innerHTML!==txt)info.innerHTML=txt;
   _tpPaint(grid,'<div class="featured-cards tp-cards">'+results.slice(0,s.shown).map(function(l,i){return _tpCardHtml(l,i,townName)}).join('')+'</div>'+
-    (s.shown<results.length?'<div class="tp-more"><button type="button" class="btn btn-secondary tp-more-btn">'+_tpMoreLabel(s)+'</button></div>':''));
+    '<div class="tp-more">'+_tpFootHtml(s)+'</div>');
+  // Says each batch to screen readers; outside .tp-live, which every render replaces.
+  var said=grid.querySelector('.tp-said');
+  if(said)said.textContent='';
+  else grid.insertAdjacentHTML('beforeend','<p class="sr-only tp-said" role="status" aria-live="polite"></p>');
+  _tpArm('r:'+townId,grid);
 }
 // Live load ended with nothing: the featured grid carries the one message
 // (see _townFeaturedFallback), so the results grid steps aside.
