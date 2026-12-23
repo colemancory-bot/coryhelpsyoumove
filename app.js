@@ -7771,9 +7771,11 @@ function initSearchMap(){
 }
 // The map credit (MapLibre's attribution, which the map data's terms require
 // on screen) sits bottom right beside the list at 1100px and up, as MapLibre
-// places it. Below that the Map / List button owns the bottom right corner
-// (css/search.css .sr-view-toggle), so the credit moves to the bottom left.
-// Crossing 1100px (_srLayoutChanged) moves it again.
+// places it. Below that the Map / List button owns the bottom left corner
+// (css/search.css .sr-view-toggle) and the credit sits in the bottom left
+// container, which the CSS moves to just right of the button (the bottom
+// right is the tablet Ask Cory button's). Crossing 1100px (_srLayoutChanged)
+// moves it again.
 var _srAttrib = null;
 function _srAttribPlace(){
   if(!_srMap || typeof maplibregl === 'undefined' || !maplibregl.AttributionControl) return;
@@ -8291,10 +8293,12 @@ function _srClientSort(rows, key){
 // follows the map: "24 homes in view", "24+" when that is a floor (a capped
 // search filtered here because the server has no map box yet).
 var _srToggleN = '';
+var _srCountPlus = false; // the count is a floor ("1,000+"): _srAutoMore words its end to match
 function _srSetCount(n, inView, plus){
   var el = document.getElementById('srCount');
   var com = (document.getElementById('srfTypeSelect') || {}).value === 'Commercial';
   plus = !!plus && n > 0;
+  _srCountPlus = plus;
   var one = n === 1 && !plus;
   var num = n.toLocaleString('en-US') + (plus ? '+' : '');
   if(el) el.textContent = num + (com ? (one ? ' property' : ' properties') : (one ? ' home' : ' homes')) + (inView ? ' in view' : '');
@@ -8448,6 +8452,7 @@ function srRenderCards(results){
   var container = document.getElementById('srCards');
   // A render still finishing its cards below the first screen is superseded.
   var tok = container._srTok = (container._srTok || 0) + 1;
+  if(container._srIO){ container._srIO.disconnect(); container._srIO = null; } // the old list's scroll loading
   _srBindCardDelegation(); // Bind once
   var wasSkeleton = container.classList.contains('is-skeleton');
   _srMarkLoading(false);
@@ -8524,33 +8529,101 @@ function _srRenderCardsRest(container, results, _fullResults, _capped, _SR_CARD_
     }
   })();
 
-  // "Show more" loads the next 40 cards; focus moves to the first new card.
-  if(_capped){
-    var _srShown = _SR_CARD_LIMIT;
-    var more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'btn btn-secondary sr-show-more';
-    var moreLabel = function(){ var r = _fullResults.length - _srShown; return 'Show ' + Math.min(r, _SR_CARD_LIMIT) + ' more of ' + r.toLocaleString(); };
-    more.textContent = moreLabel();
-    more.onclick = function(){
-      var batch = _fullResults.slice(_srShown, _srShown + _SR_CARD_LIMIT);
-      var h2 = '';
-      batch.forEach(function(l){ _srCardLookup[_srLid(l)] = l; h2 += _srCardHtml(l, {sort: _curSort}); });
-      more.insertAdjacentHTML('beforebegin', h2);
-      _srPreloadCardPhotos(batch);
-      _srShown += batch.length;
-      var first = container.querySelectorAll('.sr-card')[_srShown - batch.length];
-      if(_fullResults.length - _srShown > 0) more.textContent = moreLabel();
-      else more.remove();
-      var link = first && first.querySelector('.lcard-link');
-      if(link) link.focus({preventScroll: true});
-    };
-    container.appendChild(more);
-  }
+  if(_capped) _srAutoMore(container, _fullResults, _SR_CARD_LIMIT, _curSort);
 
   // Batch preload photos for visible cards (enables swipe + shows photo count)
   _srPreloadCardPhotos(results);
   _srSyncCompareUi();
+}
+
+// More cards as the visitor scrolls (the full result set is already in memory,
+// so a batch renders at once, with no wait). The next batch goes in when the
+// fifth card from the end reaches the list panel's edge, so it is there before
+// the visitor gets to the bottom. Every _SR_AUTO_RUN homes a "Show more" button
+// takes over once, so the MLS and Equal Housing notices under the list stay
+// reachable on a long search (Baymard's lazy load plus load more); pressing it
+// adds a batch, moves focus to its first card and resumes loading on scroll.
+// Infinity turns that off. Without IntersectionObserver the button is the
+// only way, as before. Each batch is announced politely (#srMoreLive), and the
+// end of the list says so.
+var _SR_AUTO_RUN = 100;
+var _SR_AUTO_LOOKAHEAD = 5;
+function _srAutoMore(container, all, step, sort){
+  var tok = container._srTok;
+  var panel = document.getElementById('srListPanel');
+  var live = document.getElementById('srMoreLive');
+  var com = (document.getElementById('srfTypeSelect') || {}).value === 'Commercial';
+  var noun = function(n){ return com ? (n === 1 ? 'property' : 'properties') : (n === 1 ? 'home' : 'homes'); };
+  var plus = _srCountPlus; // a search that hit its limit: "of 1,000+", and the end says how to see the rest
+  var total = all.length, shown = step, runEnd = step + _SR_AUTO_RUN, watched = null;
+  var more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'btn btn-secondary sr-show-more';
+  // A line after the last card: a jump to the bottom (End key, a hard fling)
+  // can pass the watched card between two frames without it ever showing.
+  var tail = document.createElement('div');
+  tail.className = 'sr-more-tail';
+  tail.setAttribute('aria-hidden', 'true');
+  var label = function(){ var r = total - shown; return 'Show ' + Math.min(r, step) + ' more of ' + r.toLocaleString('en-US'); };
+  var io = (window.IntersectionObserver && panel) ? new IntersectionObserver(function(entries){
+    if(container._srTok !== tok){ io.disconnect(); return; }
+    for(var i = 0; i < entries.length; i++){
+      var t = entries[i].target;
+      if(entries[i].isIntersecting && (t === watched || t === tail)){ add(false); return; }
+    }
+  }, {root: panel}) : null;
+  container._srIO = io;
+  // Watch the card _SR_AUTO_LOOKAHEAD from the end and the tail line while
+  // this run lasts; else the button (homes left) or the end line (none left).
+  // Observing again reports the current state at once, so a screen that still
+  // reaches the end after a batch loads the next one too.
+  var arm = function(){
+    if(io){ io.unobserve(tail); if(watched) io.unobserve(watched); }
+    watched = null;
+    if(total - shown <= 0){
+      more.remove(); tail.remove();
+      var end = document.createElement('p');
+      end.className = 'sr-end';
+      end.textContent = plus
+        ? 'These are the first ' + total.toLocaleString('en-US') + ' ' + noun(total) + '. Add a filter or zoom in on the map to see more.'
+        : 'That\u2019s all ' + total.toLocaleString('en-US') + ' ' + noun(total) + '.';
+      container.appendChild(end);
+      return;
+    }
+    if(io && shown < runEnd){
+      more.hidden = true;
+      var cards = container.querySelectorAll('.sr-card');
+      watched = cards[Math.max(0, cards.length - _SR_AUTO_LOOKAHEAD)] || null;
+      if(watched) io.observe(watched);
+      io.observe(tail);
+      return;
+    }
+    more.textContent = label();
+    more.hidden = false;
+  };
+  var add = function(fromButton){
+    if(container._srTok !== tok) return;
+    var batch = all.slice(shown, shown + step);
+    if(!batch.length) return;
+    var h = '';
+    batch.forEach(function(l){ _srCardLookup[_srLid(l)] = l; h += _srCardHtml(l, {sort: sort}); });
+    tail.insertAdjacentHTML('beforebegin', h);
+    _srPreloadCardPhotos(batch);
+    var firstNew = container.querySelectorAll('.sr-card')[shown];
+    shown += batch.length;
+    if(fromButton) runEnd = shown + _SR_AUTO_RUN;
+    if(live) live.textContent = 'Showing ' + shown.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + (plus ? '+ ' : ' ') + noun(total);
+    _srSyncCompareUi();
+    arm();
+    if(fromButton){
+      var link = firstNew && firstNew.querySelector('.lcard-link');
+      if(link) link.focus({preventScroll: true});
+    }
+  };
+  more.onclick = function(){ add(true); };
+  container.appendChild(tail);
+  container.appendChild(more);
+  arm();
 }
 
 // Batch preload: fetch all photos for rendered cards in one query

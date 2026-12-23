@@ -893,6 +893,7 @@ ${propertyPrintTemplate()}
         </div>
       </div>
       <div class="sr-cards" id="srCards" aria-busy="true"></div>
+      <p class="sr-only" id="srMoreLive" role="status" aria-live="polite"></p>
       <div class="sr-idx">
         <p>Listings courtesy of Carolina Smokies Association of Realtors (CSAR) and Canopy MLS as distributed by MLS GRID.</p>
         <p>IDX information is provided exclusively for consumers' personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing. Data is deemed reliable but is not guaranteed accurate by the MLS.</p>
