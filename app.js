@@ -8873,6 +8873,7 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
     if(e.touches.length > 1){ _swipe = null; return; }
     var ci = findImgAndKey(e.target, e.touches[0].clientX, e.touches[0].clientY);
     if(!ci) return;
+    if(ci.el._swipeFinish) ci.el._swipeFinish(); // a new touch lands the last swipe at once
     _swipe = {x:e.touches[0].clientX, y:e.touches[0].clientY, key:ci.key, el:ci.el, horizontal:false, decided:false, dx:0, peekSign:0};
     getPhotos(ci.key); // preload photo URLs
   }, {passive:true});
@@ -8943,11 +8944,28 @@ window._cardPhotoCache = window._cardPhotoCache || {};  // shared with batch pre
         peek.style.transition = 'transform ' + d1 + 'ms ' + EASE;
         peek.style.transform = 'translateX(0)';
       }
-      setTimeout(function(){
-        img.src = photos[newIdx];
+      // Hand the slot back to the main photo without motion. The kit gives
+      // .lcard-media img a transform transition, so the jump back to 0 is
+      // committed with transitions off before the inline value is cleared;
+      // otherwise the new photo slides back in from the left. The peek stays
+      // until the new photo has decoded, so the card never shows a gap.
+      var swapped = false, timer;
+      var finish = function(){
+        if(imgEl._swipeFinish !== finish) return;
+        imgEl._swipeFinish = null;
+        clearTimeout(timer);
+        if(!swapped){ swapped = true; img.src = photos[newIdx]; }
+        img.style.transition = 'none';
         img.style.transform = '';
+        void img.offsetWidth;
         img.style.transition = '';
         cleanupPeek(imgEl);
+      };
+      imgEl._swipeFinish = finish;
+      timer = setTimeout(function(){
+        swapped = true;
+        img.src = photos[newIdx];
+        if(img.decode) img.decode().then(finish, finish); else finish();
       }, d1 + 20);
       renderDots(imgEl, key);
 
