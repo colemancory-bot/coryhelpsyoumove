@@ -235,6 +235,10 @@
 .sr-relax .btn { margin-top: 0; }
 .sr-relax-n { color: var(--dim); font-variant-numeric: tabular-nums; }
 .sr-show-more { grid-column: 1 / -1; justify-self: center; margin: 16px 0 8px; }
+/* Scroll loading (app.js _srAutoMore): the line after the last card it
+   watches (no height of its own, so only the grid's row gap), and the end. */
+.sr-more-tail { grid-column: 1 / -1; height: 0; }
+.sr-end { grid-column: 1 / -1; justify-self: center; margin: 16px 0 8px; font-size: var(--fs-label); color: var(--dim); }
 .sr-error { grid-column: 1 / -1; }
 
 /* IDX and fair housing lines at the end of the list. */
@@ -257,11 +261,20 @@
 .sr-map-tools .sr-sat-btn { margin-bottom: 4px; }
 .sr-map-tools .sr-draw-btn.active, .sr-map-tools .sr-sat-btn[aria-pressed="true"] { background: var(--gold); color: var(--primary-text); }
 /* Phones and tablets: the tools sit top right (the zoom buttons are hidden
-   there), so the bottom keeps to the map credit, the List button and the card
-   strip, stacked without overlap. */
+   there) and the Map / List button holds the bottom left corner, with the card
+   strip above it. The map credit (app.js _srAttribPlace, bottom left) sits just
+   right of the button, centred on it: its container starts at the button's
+   widest ("List · 1,000+", about 146px) plus the button's 20px inset and an 8px
+   gap, less the credit's own 10px margin. The open credit wraps instead of
+   running off the screen and folds away on the first drag (MapLibre compact). */
 @media (max-width: 1099px) {
   .sr-map-tools { top: 12px; right: 12px; left: auto; bottom: auto; }
-  .sr-map-panel .maplibregl-ctrl-bottom-right { bottom: var(--safe-b); }
+  .sr-map-panel .maplibregl-ctrl-bottom-left { left: calc(max(20px, env(safe-area-inset-left, 0px)) + 144px); bottom: calc(16px + var(--safe-b)); }
+}
+/* Content width: the screen less the container's 164px start, the credit's
+   10px margin and 36px padding, and a 20px inset on the right. */
+@media (max-width: 767px) {
+  .sr-map-panel .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib { max-width: calc(100vw - 230px); }
 }
 
 .search-overlay .maplibregl-ctrl-top-right { top: 8px; right: 8px; }
@@ -271,8 +284,13 @@
 .search-overlay .maplibregl-ctrl-group button { width: 40px; height: 40px; }
 .search-overlay .maplibregl-ctrl-group button + button { border-top: 1px solid var(--line); }
 [data-theme="dark"] .search-overlay .maplibregl-ctrl-icon, :root:not([data-theme]) .search-overlay .maplibregl-ctrl-icon { filter: invert(1) brightness(0.9); }
-.search-overlay .maplibregl-ctrl-attrib { background: rgba(var(--bg-rgb), 0.7); color: var(--dim); font-size: 10px; }
-.search-overlay .maplibregl-ctrl-attrib a { color: var(--muted); }
+/* Map credit in the site's palette. MapLibre's own sheet loads after ours and
+   paints the open compact credit white (.maplibregl-ctrl-attrib.maplibregl-compact-show),
+   so these carry one class more to win on the dark theme too. */
+.search-overlay .sr-map-panel .maplibregl-ctrl.maplibregl-ctrl-attrib { background: rgba(var(--bg-rgb), 0.78); color: var(--dim); font-size: 10px; }
+.search-overlay .sr-map-panel .maplibregl-ctrl.maplibregl-ctrl-attrib a { color: var(--muted); }
+/* The compact "i" button is a dark glyph: flip it on the dark theme. */
+:root:not([data-theme="light"]) .search-overlay .sr-map-panel .maplibregl-ctrl-attrib-button { filter: invert(1); }
 @media (max-width: 1099px) { .search-overlay .maplibregl-ctrl-top-right { display: none; } }
 
 .sr-popup .maplibregl-popup-content {
@@ -293,7 +311,7 @@
 .sr-strip { display: none; }
 @media (max-width: 1099px) {
   .sr-body.list-hidden .sr-strip:not(:empty) {
-    position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(104px + var(--safe-b));
+    position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(72px + var(--safe-b));
     display: flex; gap: 8px; padding: 4px var(--gutter);
     overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter);
     scrollbar-width: none;
@@ -314,16 +332,23 @@
   .sr-strip .sr-zero-card { width: calc(100vw - 2 * var(--gutter)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
 }
 
-/* Floating Map / List toggle (below 1100px). It sits 44px up, clear of the
-   map credit (MapLibre's attribution, 10px margin plus 24px); the card strip
-   sits above it. */
+/* Floating Map / List toggle (below 1100px). It sits in the bottom left
+   corner, the same spot over the list and the map, so it never covers the
+   middle of a listing photo or the pins at the centre of the map. Not the
+   bottom right: that is where a right thumb rests while scrolling, so it was
+   easy to tap by accident. It is the same quiet material as the round map
+   tools (surface, text, shadow-1, 44px tall), not a solid primary button. The
+   card strip sits 12px above it and the map credit just to its right.
+   Tablets (768 to 1099px) show the floating Ask Cory button in the bottom
+   right, so there the toggle lines up with that button's centre and the strip
+   clears both. */
 .sr-view-toggle { display: none; }
 @media (max-width: 1099px) {
   .sr-view-toggle {
-    position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(44px + var(--safe-b)); margin: 0 auto; width: max-content;
-    display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px;
-    border-radius: var(--r-pill); background: var(--primary-bg); color: var(--primary-text);
-    font-size: var(--fs-ui); font-weight: 500; box-shadow: var(--shadow-1); cursor: pointer;
+    position: absolute; z-index: 4; left: max(20px, env(safe-area-inset-left, 0px)); bottom: calc(16px + var(--safe-b));
+    display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px;
+    border-radius: var(--r-pill); background: var(--surface); color: var(--text);
+    font-size: var(--fs-label); font-weight: 500; box-shadow: var(--shadow-1); cursor: pointer;
     transition: transform var(--d-press) var(--ease-out);
   }
   .sr-view-toggle svg { width: 18px; height: 18px; }
@@ -334,11 +359,20 @@
   .sr-view-toggle[data-pressed] { transform: scale(0.97); }
   .sr-view-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 }
+/* Tablets: centred on the floating Ask Cory button (20px up, 56px tall), and
+   the strip 12px above that button's top. The credit stays centred on the
+   toggle and stops short of Ask Cory when open. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .sr-view-toggle { bottom: calc(26px + var(--safe-b)); }
+  .sr-map-panel .maplibregl-ctrl-bottom-left { bottom: calc(26px + var(--safe-b)); }
+  .sr-map-panel .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib { max-width: calc(100vw - 420px); }
+  .sr-body.list-hidden .sr-strip:not(:empty) { bottom: calc(88px + var(--safe-b)); }
+}
 /* Phones with the tab bar under the search: it already clears the home indicator. */
 @media (max-width: 767px) {
-  .has-tabbar .sr-view-toggle { bottom: 44px; }
-  .has-tabbar .sr-body.list-hidden .sr-strip:not(:empty) { bottom: 104px; }
-  .has-tabbar .sr-map-panel .maplibregl-ctrl-bottom-right { bottom: 0; }
+  .has-tabbar .sr-view-toggle { bottom: 16px; }
+  .has-tabbar .sr-body.list-hidden .sr-strip:not(:empty) { bottom: 72px; }
+  .has-tabbar .sr-map-panel .maplibregl-ctrl-bottom-left { bottom: 16px; }
 }
 
 /* Compare tray (search): thumbnails, count, Clear, Compare. */

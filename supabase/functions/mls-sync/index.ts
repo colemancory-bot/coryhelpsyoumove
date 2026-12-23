@@ -12,6 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { computeAddressGroupKey, computeQualityScore } from "../_shared/dedup.ts";
 import { deriveRestrictions } from "../_shared/restrictions.ts";
 import { createCronAuthGuard, loadCronSecretFromVault } from "../_shared/cron-auth.ts";
+import { sameInstant } from "../_shared/timestamps.ts";
 
 // ── Configuration ──────────────────────────────────────────────
 const MLS_GRID_API = "https://api.mlsgrid.com/v2";
@@ -326,13 +327,17 @@ function photoObjectKey(listingId: string, slug: string, index: number, ext: str
   return `listings/${listingId}/${slug || "property"}-photo-${index + 1}.${ext}`;
 }
 
-async function uploadMediaToR2(
+// Download one MLS Grid photo and PUT it to R2. url is the R2 URL ("" on any
+// failure); status is media.mlsgrid.com's HTTP status, null when R2 is not
+// configured or the media fetch threw before a response. backfill-media reads
+// status to stop at a 429 (one media download per listing per hour).
+async function uploadMediaToR2WithStatus(
   mediaUrl: string,
   listingId: string,
   order: number,
   slug?: string
-): Promise<string> {
-  if (!r2Available()) return "";
+): Promise<{ url: string; status: number | null }> {
+  if (!r2Available()) return { url: "", status: null };
   // Global throttle — same shared timestamp as mlsGridFetch so an OData
   // call followed immediately by a photo download still respects ≥750ms.
   await mustWaitMlsGrid();
@@ -355,7 +360,7 @@ async function uploadMediaToR2(
         status_code: statusCode, duration_ms: Date.now() - t0,
         response_bytes: null, error_message: errMsg,
       });
-      return "";
+      return { url: "", status: statusCode };
     }
     const contentType = resp.headers.get("content-type") || "image/jpeg";
     const ext = contentType.includes("png") ? "png" : "jpg";
@@ -375,7 +380,7 @@ async function uploadMediaToR2(
         response_bytes: parseInt(resp.headers.get("content-length") || "0", 10) || null,
         error_message: null,
       });
-      return R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/${key}` : key;
+      return { url: R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/${key}` : key, status: statusCode };
     }
     console.warn(`[R2] Upload failed for ${key}: ${uploadResp.status}`);
     errMsg = `R2 upload ${uploadResp.status}`;
@@ -384,7 +389,7 @@ async function uploadMediaToR2(
       status_code: statusCode, duration_ms: Date.now() - t0,
       response_bytes: null, error_message: errMsg,
     });
-    return "";
+    return { url: "", status: statusCode };
   } catch (err) {
     console.warn(`[R2] Upload error for ${listingId}/${order}:`, String(err));
     await logMlsGridCall({
@@ -392,8 +397,20 @@ async function uploadMediaToR2(
       status_code: statusCode, duration_ms: Date.now() - t0,
       response_bytes: null, error_message: String(err).slice(0, 200),
     });
-    return "";
+    // statusCode is still null if the media fetch itself threw; set if the
+    // R2 PUT threw after the media response arrived.
+    return { url: "", status: statusCode };
   }
+}
+
+// R2 URL only, for callers that do not need the media status (sync-one).
+async function uploadMediaToR2(
+  mediaUrl: string,
+  listingId: string,
+  order: number,
+  slug?: string
+): Promise<string> {
+  return (await uploadMediaToR2WithStatus(mediaUrl, listingId, order, slug)).url;
 }
 
 // Delete all R2 objects for a listing (cleanup when MlgCanView goes false)
@@ -763,23 +780,64 @@ async function syncProperties(
 
       // Handle media — only re-download when photos actually changed
       // PhotosChangeTimestamp signals that media files were updated (per MLS Grid docs)
+      // Compared as instants, not strings: MLS Grid sends "...04.648Z" and
+      // PostgREST reads the stored timestamptz back as "...04.648+00:00". The
+      // old !== compare never matched, so every re-sync (a price or status
+      // edit) wiped the listing's R2 copies and forced re-downloads inside MLS
+      // Grid's one-download-per-hour window (HTTP 429; see
+      // 20261223000010_canopy_photo_fetch_backoff.sql).
       const media = record.Media || [];
       const newPhotosTs = record.PhotosChangeTimestamp || null;
       const photosChanged = !existing
         || !newPhotosTs
         || !existing.photos_change_timestamp
-        || newPhotosTs !== existing.photos_change_timestamp;
+        || !sameInstant(newPhotosTs, existing.photos_change_timestamp);
 
-      if (media.length > 0 && photosChanged) {
+      // Self-heal: photos unchanged but no mls_media rows at all. A
+      // backfill-media run cut off mid-listing used to delete a listing's
+      // rows and never re-insert them (20261223000010), and the photo queue
+      // only returns listings that have a row, so such a listing stayed on
+      // "Photo coming soon" for good. The old always-true string compare
+      // repaired that by accident on the next edit; with sameInstant nothing
+      // would. So rebuild the rows as if the photos changed. One HEAD count
+      // (idx_mls_media_listing) per listing whose photos did not change; a DB
+      // read only, no external call in this loop. A failed count rebuilds
+      // nothing.
+      let rebuildMedia = photosChanged;
+      if (!photosChanged && media.length > 0) {
+        const { count: mediaRowCount, error: countErr } = await supabase
+          .from("mls_media")
+          .select("id", { count: "exact", head: true })
+          .eq("listing_key", listingKey);
+        if (countErr) {
+          console.warn(`[MLS Grid] mls_media count failed for ${listingKey}: ${countErr.message}`);
+        } else if (mediaRowCount === 0) {
+          console.log(`[MLS Grid] ${listingKey}: no mls_media rows; re-inserting ${media.length}`);
+          rebuildMedia = true;
+        }
+      }
+
+      if (media.length > 0 && rebuildMedia) {
         // R2 uploads are NOT done inline here — they were too slow (1-2s each)
         // and caused the 150s edge function timeout to trip on large batches,
-        // stalling the watermark. The backfill-media cron (every 2 min) fills
-        // in local_url asynchronously for winners only.
+        // stalling the watermark. The backfill-media crons fill in local_url
+        // asynchronously for winners only: priority (cover photos) at
+        // :12/:27/:42/:57, fill (whole galleries, 4 listings a run) at
+        // :01/:16/:31/:46. A listing fetched from MLS Grid in the last 70
+        // minutes, or backed off after a 429, waits until its retry_after.
         //
         // When photosChanged=true, local_url is intentionally cleared so the
         // backfill cron's "skip if all R2 URLs present" check does not short-
-        // circuit a re-upload of stale photos. This creates a brief broken-
-        // image window (up to ~2 min) for listings whose photos just changed.
+        // circuit a re-upload of stale photos. The site shows "Photo coming
+        // soon" for the listing until the next priority run copies its cover.
+        //
+        // Copies are not carried over by MediaKey on a real change (navica-sync
+        // does carry them over): R2 object keys come from photo position
+        // (photoObjectKey(listingId, slug, index, ext)), so in a reordered
+        // gallery a carried-over row could point at a file that a later
+        // download for another photo at that position overwrites. Keying R2
+        // objects by MediaKey, as CSAR does, is the follow-up that would let
+        // unchanged photos survive a gallery change.
         await supabase.from("mls_media").delete().eq("listing_key", listingKey);
         const mediaRows = [];
         for (let i = 0; i < media.length; i++) {
@@ -1651,45 +1709,69 @@ Deno.serve(async (req) => {
     // smaller than the previous ~2,600 per page. When nothing needs
     // backfill, the function makes zero MLS Grid calls and exits.
     if (action === "backfill-media") {
+      const actionStartedAt = Date.now();
       const limit = maxRecords;
-      // maxPhotos caps how many photos per listing get downloaded in this
-      // invocation. The front-end card display only uses photo 0 (with
+      // maxPhotos = the cover window: only photos in the first maxPhotos
+      // positions of the listing's photos sorted by Order are downloaded in
+      // this invocation. The front-end card display only uses photo 0 (with
       // photo 1 as a backup). The property detail page loads photos 2-N
       // lazily on-demand. So a 2-photo "priority pass" gets cards looking
       // right ~6x faster than downloading the full ~30 photos per listing.
-      // Remaining photos for the same listing land in the next pass since
-      // their mls_media rows still have local_url=''.
+      // Photos outside the window keep local_url='' ("deferred") for the
+      // fill pass. (It used to be the first maxPhotos MISSING photos, so a
+      // listing with a done cover and an unfinished gallery stayed at the top
+      // of the queue and soaked up the priority runs.)
       const maxPhotos = typeof body.maxPhotos === "number" && body.maxPhotos > 0
         ? body.maxPhotos
         : null;  // null = all photos
 
-      // 1. DB query: which Active winner listings have at least one
-      //    mls_media row with empty local_url? Newest mls_media first so a
-      //    brand-new listing posted at 11pm doesn't sit behind a 6-week
-      //    backlog of older incomplete listings.
-      const { data: missingMedia, error: missingErr } = await supabase
-        .from("mls_media")
-        .select("listing_key, modification_timestamp, mls_listings!inner(listing_id, is_winner, originating_system_name, standard_status)")
-        .eq("local_url", "")
-        .eq("mls_listings.is_winner", true)
-        .eq("mls_listings.originating_system_name", ORIGINATING_SYSTEM_NAME)
-        .in("mls_listings.standard_status", ["Active", "Active Under Contract", "Pending"])
-        .order("modification_timestamp", { ascending: false })
-        .limit(limit * 40);  // overshoot — each listing has many rows; dedup per-listing below
-      if (missingErr) {
-        console.warn(`[Backfill] missing-media query error: ${missingErr.message}`);
+      // Time budget, ms from the start of this action, both modes. Supabase
+      // ends an edge function about 150 s after the request starts, and a
+      // fill run of 4 large galleries took 140-160 s. Once over budget no
+      // download starts: the current listing's remaining uncopied photos go
+      // back with local_url='' ("budget"), its rows are written and its fetch
+      // recorded as usual, and no further listing starts. Same bounds as
+      // navica-sync's budgetMs (1 s to 130 s); the crons send none, so 110 s.
+      const budgetMs = typeof body.budgetMs === "number" && Number.isFinite(body.budgetMs)
+        ? Math.min(Math.max(Math.round(body.budgetMs), 1_000), 130_000)
+        : 110_000;
+      const overBudget = () => Date.now() - actionStartedAt >= budgetMs;
+
+      if (!ORIGINATING_SYSTEM_NAME) {
+        return new Response(JSON.stringify({
+          ok: false, action: "backfill-media",
+          error: "MLS_GRID_ORIGINATING_SYSTEM is empty; refusing to pick a backfill queue",
+        }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        });
       }
 
-      // Dedup to one entry per listing_key (a listing with 13 missing
-      // photos shouldn't burn 13 spots in our limit).
-      const seen = new Set<string>();
+      // 1. Queue RPC (20261222000020): public Canopy winners missing a photo
+      //    copy. Priority mode returns only listings missing a cover photo
+      //    (one of their first maxPhotos rows by order), newest first; fill
+      //    mode returns listings missing any photo, shuffled. Both skip a
+      //    listing whose mls_media_fetch_attempts.retry_after is in the
+      //    future (20261223000010; recorded at the end of each listing below).
+      const { data: queueRows, error: queueErr } = await supabase.rpc("mls_media_backfill_queue", {
+        p_source: ORIGINATING_SYSTEM_NAME,
+        p_limit: limit,
+        p_priority: maxPhotos,
+      });
+      if (queueErr) {
+        console.warn(`[Backfill] queue RPC error: ${queueErr.message}`);
+        return new Response(JSON.stringify({
+          ok: false, action: "backfill-media", error: `queue: ${queueErr.message}`,
+        }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        });
+      }
+
       const work: Array<{ listing_key: string; listing_id: string }> = [];
-      for (const row of (missingMedia || []) as any[]) {
-        if (work.length >= limit) break;
-        if (seen.has(row.listing_key)) continue;
-        seen.add(row.listing_key);
-        const lid = row.mls_listings?.listing_id || "";
-        work.push({ listing_key: row.listing_key, listing_id: lid });
+      for (const row of (queueRows || []) as any[]) {
+        if (!row?.listing_key || !row?.listing_id) continue;
+        work.push({ listing_key: row.listing_key, listing_id: row.listing_id });
       }
 
       if (work.length === 0) {
@@ -1705,7 +1787,13 @@ Deno.serve(async (req) => {
 
       let r2Uploaded = 0;
       let r2Failed = 0;
-      let r2Deferred = 0;  // photos intentionally not fetched this pass (maxPhotos budget)
+      let r2Deferred = 0;  // photos intentionally not fetched this pass (outside the cover window)
+      let rateLimited = 0;  // photos left uncopied by a 429: the refused download plus the ones not tried after it
+      let listingsBackedOff = 0;  // listings with a 429 this run
+      let budgetSkipped = 0;  // photos left uncopied because the time budget ran out
+      let stoppedForBudget = false;  // the budget skipped a download or a listing
+      let listingsStarted = 0;  // listings whose targeted fetch was attempted
+      let writeErrors = 0;  // failed mls_media delete or insert (see the rebuild below)
       let mlsGridCalls = 0;
 
       // 2. For each listing in the work list, targeted MLS Grid call.
@@ -1716,6 +1804,13 @@ Deno.serve(async (req) => {
 
         // Page-to-page throttle between sibling targeted calls.
         if (i > 0) await sleep(REQUEST_DELAY_MS);
+
+        // Over the time budget: start no further listing.
+        if (overBudget()) {
+          stoppedForBudget = true;
+          break;
+        }
+        listingsStarted++;
 
         // ListingId in our DB is already stored exactly as MLS Grid serves
         // it (e.g. "CAR4354358") — the MLS_LOCAL_PREFIX env var ("CAR_")
@@ -1734,125 +1829,197 @@ Deno.serve(async (req) => {
           console.warn(`[Backfill] targeted fetch failed for ${lid}: ${err}`);
           continue;
         }
-        if (!record) {
-          // Listing no longer in MLS Grid feed (likely deleted upstream).
-          // Mark the local rows as no-op so we stop trying.
-          console.log(`[Backfill] ${lid}: not found in feed; skipping`);
-          continue;
-        }
-
-        // Cross-MLS dedup check: if this listing isn't currently a winner
-        // we shouldn't bother backfilling photos. (Could happen if winner
-        // flipped after we queued this row.)
-        const { data: winnerCheck } = await supabase
-          .from("mls_listings")
-          .select("is_winner")
-          .eq("listing_key", lk)
-          .maybeSingle();
-        if (!winnerCheck?.is_winner) {
-          console.log(`[Backfill] ${lid}: no longer winner; skipping`);
-          continue;
-        }
-
-        const media: any[] = record.Media || [];
-        if (media.length === 0) {
-          // No media on this listing — clear any orphan empty rows.
-          await supabase.from("mls_media").delete().eq("listing_key", lk).eq("local_url", "");
-          continue;
-        }
-
-        // Look up what we already have in R2 for this listing.
-        const { data: existingMedia } = await supabase
-          .from("mls_media")
-          .select("media_key, order, local_url")
-          .eq("listing_key", lk);
-        const existingByKey: Record<string, { local_url: string; order: number }> = {};
-        (existingMedia || []).forEach((m: any) => {
-          if (m.media_key) existingByKey[m.media_key] = { local_url: m.local_url || "", order: m.order };
-        });
-
-        const mTs = record.ModificationTimestamp || "";
-        const bfSlug = photoSlug(record);
-
-        // Sort by Order so the lowest-numbered photos (the card-display
-        // ones) get fetched first in priority mode.
-        const mediaSorted = [...media].sort((a, b) =>
-          ((a.Order ?? 0) as number) - ((b.Order ?? 0) as number)
-        );
-
-        // Rebuild rows; reuse R2 URL when MediaKey already has one,
-        // download only the genuinely missing keys. When maxPhotos is set,
-        // we only fetch up to that many *missing* keys this invocation —
-        // remaining ones stay with local_url='' and get picked up next cycle.
-        await supabase.from("mls_media").delete().eq("listing_key", lk);
-        const mediaRows: any[] = [];
-        let fetchedSoFar = 0;
-        for (let j = 0; j < mediaSorted.length; j++) {
-          const m = mediaSorted[j];
-          const mUrl = m.MediaURL || "";
-          const key = m.MediaKey || `${lk}-${j}`;
-          const order = m.Order ?? j;
-
-          let localUrl = "";
-          let outcome: "reused" | "uploaded" | "failed" | "deferred";
-          const ex = existingByKey[key];
-          if (ex && ex.local_url) {
-            localUrl = ex.local_url;
-            outcome = "reused";
-          } else if (maxPhotos !== null && fetchedSoFar >= maxPhotos) {
-            // Priority mode: budget spent for this listing. Row goes back
-            // with local_url='' so the next pass (or fill pass) handles it.
-            localUrl = "";
-            outcome = "deferred";
-          } else {
-            if (fetchedSoFar > 0) await sleep(MEDIA_DOWNLOAD_DELAY_MS);
-            localUrl = await uploadMediaToR2(mUrl, lid, j, bfSlug);
-            fetchedSoFar++;
-            outcome = localUrl ? "uploaded" : "failed";
+        // The targeted call returned, so MLS Grid has issued (regenerated)
+        // this listing's media URLs. From here every path records the fetch
+        // once (finally below): not in the feed, no longer winner, no media,
+        // or photos processed. The queue then holds the listing for MLS
+        // Grid's one-download-per-hour window, longer after a 429
+        // (mls_media_record_fetch, 20261223000010). A fetch that threw above
+        // is not recorded, so the listing can come back on the next run.
+        let got429 = false;
+        try {
+          if (!record) {
+            // Listing no longer in MLS Grid feed (likely deleted upstream).
+            // Mark the local rows as no-op so we stop trying.
+            console.log(`[Backfill] ${lid}: not found in feed; skipping`);
+            continue;
           }
-          if (outcome === "uploaded") r2Uploaded++;
-          else if (outcome === "failed") r2Failed++;
-          else if (outcome === "deferred") r2Deferred++;
-          // "reused" doesn't increment any counter — it was already in R2.
-          mediaRows.push({
-            listing_key: lk,
-            media_key: key,
-            media_url: mUrl,
-            local_url: localUrl,
-            media_type: m.MimeType || "image/jpeg",
-            media_category: m.MediaCategory || "Photo",
-            short_description: m.ShortDescription || "",
-            order: order,
-            image_width: m.ImageWidth || null,
-            image_height: m.ImageHeight || null,
-            modification_timestamp: m.ModificationTimestamp || mTs,
+
+          // Cross-MLS dedup check: if this listing isn't currently a winner
+          // we shouldn't bother backfilling photos. (Could happen if winner
+          // flipped after we queued this row.)
+          const { data: winnerCheck } = await supabase
+            .from("mls_listings")
+            .select("is_winner")
+            .eq("listing_key", lk)
+            .maybeSingle();
+          if (!winnerCheck?.is_winner) {
+            console.log(`[Backfill] ${lid}: no longer winner; skipping`);
+            continue;
+          }
+
+          const media: any[] = record.Media || [];
+          if (media.length === 0) {
+            // No media on this listing — clear any orphan empty rows.
+            await supabase.from("mls_media").delete().eq("listing_key", lk).eq("local_url", "");
+            continue;
+          }
+
+          // Look up what we already have in R2 for this listing.
+          const { data: existingMedia } = await supabase
+            .from("mls_media")
+            .select("media_key, order, local_url")
+            .eq("listing_key", lk);
+          const existingByKey: Record<string, { local_url: string; order: number }> = {};
+          (existingMedia || []).forEach((m: any) => {
+            if (m.media_key) existingByKey[m.media_key] = { local_url: m.local_url || "", order: m.order };
           });
+
+          const mTs = record.ModificationTimestamp || "";
+          const bfSlug = photoSlug(record);
+
+          // Sort by Order so the lowest-numbered photos (the card-display
+          // ones) get fetched first in priority mode.
+          const mediaSorted = [...media].sort((a, b) =>
+            ((a.Order ?? 0) as number) - ((b.Order ?? 0) as number)
+          );
+
+          // Priority mode: the cover window is the first maxPhotos of the rows
+          // about to be inserted, ordered by ("order", media_key) exactly as
+          // the queue RPC orders them, so the RPC and this loop agree on which
+          // photos are covers (ties and missing Order included).
+          const coverKeys: Set<string> | null = maxPhotos === null ? null : new Set(
+            mediaSorted
+              .map((m, j) => ({ key: String(m.MediaKey || `${lk}-${j}`), order: Number(m.Order ?? j) }))
+              .sort((a, b) => (a.order - b.order) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+              .slice(0, maxPhotos)
+              .map((x) => x.key),
+          );
+
+          // Rebuild rows; reuse R2 URL when MediaKey already has one,
+          // download only the genuinely missing keys. When maxPhotos is set,
+          // only missing keys inside the cover window are fetched; the rest
+          // stay with local_url='' for the fill pass. After a 429, or once
+          // over the time budget, no further download is tried for this
+          // listing. The old rows are deleted only after the downloads, just
+          // before the insert (see there).
+          const mediaRows: any[] = [];
+          let fetchedSoFar = 0;
+          const tally = { reused: 0, uploaded: 0, failed: 0, deferred: 0, rateLimited: 0, budget: 0 };
+          for (let j = 0; j < mediaSorted.length; j++) {
+            const m = mediaSorted[j];
+            const mUrl = m.MediaURL || "";
+            const key = m.MediaKey || `${lk}-${j}`;
+            const order = m.Order ?? j;
+
+            let localUrl = "";
+            let outcome: "reused" | "uploaded" | "failed" | "deferred" | "rateLimited" | "budget";
+            const ex = existingByKey[key];
+            if (ex && ex.local_url) {
+              localUrl = ex.local_url;
+              outcome = "reused";
+            } else if (coverKeys !== null && !coverKeys.has(String(key))) {
+              // Priority mode: outside the cover window. Row goes back with
+              // local_url='' so the fill pass handles it.
+              localUrl = "";
+              outcome = "deferred";
+            } else if (got429) {
+              // MLS Grid refused an earlier download of this listing in this
+              // run (one media download per listing per hour). Another try
+              // only extends the lockout, so the row goes back uncopied and
+              // the queue holds the listing until its retry_after.
+              localUrl = "";
+              outcome = "rateLimited";
+            } else if (overBudget()) {
+              // Time budget spent: no new download. The row goes back
+              // uncopied; this listing's rows are still written and its fetch
+              // recorded, then the run stops (top of the listing loop).
+              stoppedForBudget = true;
+              localUrl = "";
+              outcome = "budget";
+            } else {
+              if (fetchedSoFar > 0) await sleep(MEDIA_DOWNLOAD_DELAY_MS);
+              const up = await uploadMediaToR2WithStatus(mUrl, lid, j, bfSlug);
+              fetchedSoFar++;
+              localUrl = up.url;
+              if (up.status === 429) {
+                got429 = true;
+                outcome = "rateLimited";
+              } else {
+                outcome = localUrl ? "uploaded" : "failed";
+              }
+            }
+            tally[outcome]++;
+            if (outcome === "uploaded") r2Uploaded++;
+            else if (outcome === "failed") r2Failed++;
+            else if (outcome === "deferred") r2Deferred++;
+            else if (outcome === "rateLimited") rateLimited++;
+            else if (outcome === "budget") budgetSkipped++;
+            // "reused" doesn't increment any counter — it was already in R2.
+            mediaRows.push({
+              listing_key: lk,
+              media_key: key,
+              media_url: mUrl,
+              local_url: localUrl,
+              media_type: m.MimeType || "image/jpeg",
+              media_category: m.MediaCategory || "Photo",
+              short_description: m.ShortDescription || "",
+              order: order,
+              image_width: m.ImageWidth || null,
+              image_height: m.ImageHeight || null,
+              modification_timestamp: m.ModificationTimestamp || mTs,
+            });
+          }
+          // Replace the listing's rows only now. The delete used to come
+          // before the download loop, so a run Supabase cut off mid-listing
+          // (~150 s after the request) left the listing with no mls_media
+          // rows at all, and the queue, which needs a row, never returned it
+          // again (145 Morgan St, CAR4447366, 2026-12-22: 25 of 38 photos
+          // downloaded, then no rows). Now a cutoff during the downloads
+          // leaves the old rows and their saved local_url in place. A failed
+          // delete skips the insert (the old rows stay; the insert would hit
+          // UNIQUE(media_key)). A failed insert after the delete is retried
+          // once; if that fails too the listing has no rows until a sync of it
+          // re-inserts them (syncProperties' self-heal).
+          const { error: delErr } = await supabase.from("mls_media").delete().eq("listing_key", lk);
+          if (delErr) {
+            writeErrors++;
+            console.error(`[Backfill] ${lid}: mls_media delete FAILED (${delErr.message}); kept the old rows, new copies not saved`);
+          } else if (mediaRows.length > 0) {
+            let { error: insErr } = await supabase.from("mls_media").insert(mediaRows);
+            if (insErr) {
+              console.error(`[Backfill] ${lid}: mls_media insert FAILED after delete (${insErr.message}); retrying once`);
+              ({ error: insErr } = await supabase.from("mls_media").insert(mediaRows));
+              if (insErr) {
+                writeErrors++;
+                console.error(`[Backfill] ${lid}: mls_media insert FAILED twice (${insErr.message}); listing ${lk} has NO mls_media rows until a sync re-inserts them`);
+              }
+            }
+          }
+          console.log(`[Backfill] ${lid}: ${tally.uploaded} new -> R2, ${tally.reused} reused, ${tally.deferred} deferred, ${tally.failed} failed, ${tally.rateLimited} rate-limited, ${tally.budget} over budget${got429 ? " (MLS Grid 429; backing off)" : ""}`);
+        } finally {
+          if (got429) listingsBackedOff++;
+          // Never fails the run: a lost record only means an earlier retry.
+          try {
+            const { error: recErr } = await supabase.rpc("mls_media_record_fetch", {
+              p_listing_key: lk,
+              p_got_429: got429,
+            });
+            if (recErr) console.warn(`[Backfill] ${lid}: could not record the fetch: ${recErr.message}`);
+          } catch (err) {
+            console.warn(`[Backfill] ${lid}: could not record the fetch: ${err}`);
+          }
         }
-        if (mediaRows.length > 0) {
-          await supabase.from("mls_media").insert(mediaRows);
-        }
-        const deferredCount = mediaRows.filter((r) => !r.local_url).length;
-        const reusedCount = mediaRows.length - fetchedSoFar - deferredCount;
-        console.log(`[Backfill] ${lid}: ${fetchedSoFar} new -> R2, ${reusedCount} reused, ${deferredCount} deferred`);
       }
 
-      // Surface remaining-work count. PostgREST defaults to a 1000-row
-      // cap on .select(); using { count: 'exact', head: true } returns the
-      // true total without fetching the rows. Counts mls_media rows (not
-      // listings) — useful as a relative-progress metric across runs.
-      const { count: remainingMediaRows } = await supabase
-        .from("mls_media")
-        .select("listing_key, mls_listings!inner(is_winner, originating_system_name, standard_status)", { count: "exact", head: true })
-        .eq("local_url", "")
-        .eq("mls_listings.is_winner", true)
-        .eq("mls_listings.originating_system_name", ORIGINATING_SYSTEM_NAME)
-        .in("mls_listings.standard_status", ["Active", "Active Under Contract", "Pending"]);
-
+      // No remaining-work count: it was an exact COUNT over an mls_media x
+      // mls_listings join on every run, too heavy for the IO-bound database.
       return new Response(JSON.stringify({
         ok: true, action: "backfill-media",
         processed: work.length, r2Uploaded, r2Failed, r2Deferred,
+        rateLimited, listingsBackedOff,
+        budgetSkipped, stoppedForBudget, budgetMs, listingsStarted, writeErrors,
         mlsGridCalls,
-        remainingMediaRows: remainingMediaRows ?? null,
         mode: maxPhotos !== null ? `priority(maxPhotos=${maxPhotos})` : "fill",
       }), {
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
