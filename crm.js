@@ -2288,7 +2288,8 @@ async function cmaQuickCMA() {
     compResult.remaining.forEach(function(c) { c.selected = false; _cmaState.comps.push(c); });
   }
   _cmaState.selectedComps = selected;
-  _cmaState.aiSelection = compResult.ai_selection || null;
+  // ai_error: the AI call failed and these comps are the top scored ones.
+  _cmaState.aiSelection = compResult.ai_selection || (compResult.ai_error ? { error: compResult.ai_error } : null);
 
   // Step 2: Calculate adjustments
   renderProgress(1);
@@ -2309,9 +2310,7 @@ async function cmaQuickCMA() {
       return { listing: c.listing, features: c.features, adjustments: _cmaState.adjustments[i] };
     })
   });
-  _cmaState.aiAdvice = adviceResult.error
-    ? { considerations: [], summary: 'AI analysis unavailable.', comp_reasoning: {} }
-    : adviceResult;
+  _cmaState.aiAdvice = adviceResult.error ? cmaAdviceFailed(adviceResult.error) : adviceResult;
 
   // Done! Jump to step 4 review
   _cmaState.step = 4;
@@ -4834,8 +4833,30 @@ async function cmaGoStep4() {
     })
   });
 
-  _cmaState.aiAdvice = adviceResult.error ? { considerations: [], summary: 'AI analysis unavailable.', comp_reasoning: {} } : adviceResult;
+  _cmaState.aiAdvice = adviceResult.error ? cmaAdviceFailed(adviceResult.error) : adviceResult;
   cmaRenderStep4();
+}
+
+// cma-engine did not answer at all. The summary stays empty because it is
+// printed in the client's PDF; the card only shows on this screen.
+function cmaAdviceFailed(error) {
+  return {
+    considerations: [{
+      category: 'AI not working', severity: 'warning',
+      message: 'The AI analysis is missing, so review the adjustments yourself. The CMA server answered: ' + error,
+      suggested_action: 'Go back to the adjustments and open this step again to retry.'
+    }],
+    summary: '', comp_reasoning: {}
+  };
+}
+
+function cmaConsiderationCard(c) {
+  var sevClass = c.severity === 'critical' ? 'cma-sev-critical' : c.severity === 'warning' ? 'cma-sev-warning' : 'cma-sev-info';
+  var html = '<div class="cma-consideration-card ' + sevClass + '">';
+  html += '<div class="cma-consider-header"><span class="cma-consider-cat">' + esc(c.category || '') + '</span><span class="cma-consider-sev">' + esc(c.severity || '') + '</span></div>';
+  html += '<div class="cma-consider-msg">' + esc(c.message || '') + '</div>';
+  if (c.suggested_action) html += '<div class="cma-consider-action">' + esc(c.suggested_action) + '</div>';
+  return html + '</div>';
 }
 
 function cmaRenderStep4() {
@@ -4908,14 +4929,7 @@ function cmaRenderStep4() {
   if (ai.considerations && ai.considerations.length) {
     html += '<div class="cma-ai-section"><h4 class="cma-ai-title">AI Considerations</h4>';
     html += '<div class="cma-considerations">';
-    ai.considerations.forEach(function(c) {
-      var sevClass = c.severity === 'critical' ? 'cma-sev-critical' : c.severity === 'warning' ? 'cma-sev-warning' : 'cma-sev-info';
-      html += '<div class="cma-consideration-card ' + sevClass + '">';
-      html += '<div class="cma-consider-header"><span class="cma-consider-cat">' + esc(c.category || '') + '</span><span class="cma-consider-sev">' + esc(c.severity || '') + '</span></div>';
-      html += '<div class="cma-consider-msg">' + esc(c.message || '') + '</div>';
-      if (c.suggested_action) html += '<div class="cma-consider-action">' + esc(c.suggested_action) + '</div>';
-      html += '</div>';
-    });
+    html += ai.considerations.map(cmaConsiderationCard).join('');
     html += '</div></div>';
   }
 
@@ -4929,6 +4943,7 @@ function cmaRenderStep4() {
   if (_cmaState.aiSelection) {
     var sel = _cmaState.aiSelection;
     html += '<div class="cma-ai-section"><h4 class="cma-ai-title">AI Comp Selection</h4>';
+    if (sel.error) html += cmaConsiderationCard(sel.error);
     // Selected reasons
     if (sel.reasoning && typeof sel.reasoning === 'object') {
       html += '<div class="cma-comp-reasoning">';

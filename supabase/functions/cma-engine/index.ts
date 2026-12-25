@@ -24,6 +24,7 @@ import {
   roleFromProfiles,
   userIdFromSupabase,
 } from "../_shared/admin-auth.ts";
+import { askClaude, failureNotice, type Notice } from "../_shared/cma-ai.ts";
 import {
   canopyLookupRow,
   lookupDisplayAddress,
@@ -34,7 +35,10 @@ import {
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const AI_MODEL = "claude-sonnet-4-20250514";
+const AI_MODEL = "claude-sonnet-5-6";
+// Thinking is always on for this model and counts toward the limit, so this
+// leaves far more room than the answers need.
+const AI_MAX_TOKENS = 12000;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1216,12 +1220,7 @@ async function getAIAdvice(
   }>,
   valuation?: { suggested_low?: number; suggested_high?: number; suggested_price?: number }
 ): Promise<{
-  considerations: Array<{
-    category: string;
-    severity: string;
-    message: string;
-    suggested_action: string;
-  }>;
+  considerations: Notice[];
   summary: string;
   comp_reasoning: Record<string, string>;
 }> {
@@ -1393,59 +1392,29 @@ ${compsDesc}
 
 Analyze these comparables and provide your professional assessment.`;
 
-  try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: AI_MODEL,
-        max_tokens: 3000,
-        system: systemPrompt,
-        messages: [{ role: "user", content: userMessage }],
-      }),
-    });
-
-    if (!response.ok) {
-      console.error(`Claude API error: ${response.status}`);
-      return {
-        considerations: [
-          {
-            category: "risk",
-            severity: "warning",
-            message: "AI analysis unavailable. Review adjustments manually.",
-            suggested_action: "Check API key and try again.",
-          },
-        ],
-        summary: "AI summary unavailable.",
-        comp_reasoning: {},
-      };
-    }
-
-    const data = await response.json();
-    const text = data?.content?.[0]?.text || "";
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      console.error("No JSON in AI response:", text.slice(0, 200));
-      return {
-        considerations: [],
-        summary: "AI analysis could not be parsed.",
-        comp_reasoning: {},
-      };
-    }
-
-    return JSON.parse(jsonMatch[0]);
-  } catch (e) {
-    console.error("AI advice error:", e);
+  const answer = await askClaude(ANTHROPIC_API_KEY, {
+    model: AI_MODEL,
+    max_tokens: AI_MAX_TOKENS,
+    output_config: { effort: "medium" },
+    system: systemPrompt,
+    messages: [{ role: "user", content: userMessage }],
+  });
+  if (!answer.ok) {
+    // The summary is printed in the client's PDF, so it stays empty here. The
+    // notice only shows on the CMA screen.
     return {
-      considerations: [],
-      summary: "AI analysis encountered an error.",
+      considerations: [
+        failureNotice(answer.failure, "The AI analysis is missing, so review the adjustments yourself."),
+      ],
+      summary: "",
       comp_reasoning: {},
     };
   }
+  return {
+    considerations: answer.data.considerations || [],
+    summary: answer.data.summary || "",
+    comp_reasoning: answer.data.comp_reasoning || {},
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2714,76 +2683,40 @@ Return JSON:
   }
 }`;
 
-      try {
-        const aiResp = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": ANTHROPIC_API_KEY,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model: AI_MODEL,
-            max_tokens: 1500,
-            messages: [{ role: "user", content: selectionPrompt }],
-          }),
-        });
+      const answer = await askClaude(ANTHROPIC_API_KEY, {
+        model: AI_MODEL,
+        max_tokens: AI_MAX_TOKENS,
+        output_config: { effort: "medium" },
+        messages: [{ role: "user", content: selectionPrompt }],
+      });
+      const picked = answer.ok && Array.isArray(answer.data.selected) ? answer.data.selected : [];
+      const selectedComps = top10.filter((c) => picked.includes(c.listing.listing_key));
 
-        if (!aiResp.ok) {
-          console.error(`Claude API error: ${aiResp.status}`);
-          // Fallback: return top N by score
-          return jsonResp({
-            ok: true,
-            subject: { listing: subject, features: subjectTags },
-            selected: top10.slice(0, targetCount),
-            ai_reasoning: "AI selection unavailable, returning top scored comps.",
-            total_candidates: filteredComps.length,
-          });
-        }
-
-        const aiData = await aiResp.json();
-        const aiText = aiData?.content?.[0]?.text || "";
-        const jsonMatch = aiText.match(/\{[\s\S]*\}/);
-
-        if (!jsonMatch) {
-          return jsonResp({
-            ok: true,
-            subject: { listing: subject, features: subjectTags },
-            selected: top10.slice(0, targetCount),
-            ai_reasoning: "Could not parse AI selection, returning top scored comps.",
-            total_candidates: filteredComps.length,
-          });
-        }
-
-        const aiSelection = JSON.parse(jsonMatch[0]);
-        const selectedKeys = new Set(aiSelection.selected || []);
-
-        // Reorder scored comps to put selected ones first
-        const selectedComps = top10.filter(c => selectedKeys.has(c.listing.listing_key));
-        const remainingComps = top10.filter(c => !selectedKeys.has(c.listing.listing_key));
-
-        return jsonResp({
-          ok: true,
-          subject: { listing: subject, features: subjectTags },
-          selected: selectedComps,
-          remaining: remainingComps,
-          excluded_outliers: excludedOutliers.length > 0 ? excludedOutliers : undefined,
-          ai_selection: aiSelection,
-          total_candidates: filteredComps.length,
-          log_comp_count: isLogSubject ? logCompCount : undefined,
-          construction_fallback: isLogSubject ? constructionFallback : undefined,
-        });
-      } catch (e) {
-        console.error("AI comp selection error:", e);
+      if (!answer.ok || selectedComps.length === 0) {
         return jsonResp({
           ok: true,
           subject: { listing: subject, features: subjectTags },
           selected: top10.slice(0, targetCount),
           excluded_outliers: excludedOutliers.length > 0 ? excludedOutliers : undefined,
-          ai_reasoning: "AI selection error, returning top scored comps.",
+          ai_error: failureNotice(
+            answer.ok ? "unreadable" : answer.failure,
+            "The AI did not pick these comps. They are the ones with the highest match scores."
+          ),
           total_candidates: filteredComps.length,
         });
       }
+
+      return jsonResp({
+        ok: true,
+        subject: { listing: subject, features: subjectTags },
+        selected: selectedComps,
+        remaining: top10.filter((c) => !selectedComps.includes(c)),
+        excluded_outliers: excludedOutliers.length > 0 ? excludedOutliers : undefined,
+        ai_selection: answer.data,
+        total_candidates: filteredComps.length,
+        log_comp_count: isLogSubject ? logCompCount : undefined,
+        construction_fallback: isLogSubject ? constructionFallback : undefined,
+      });
     }
 
     // ═══ ACTION: calculate-adjustments ═══
