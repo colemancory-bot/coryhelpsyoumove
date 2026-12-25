@@ -63,6 +63,7 @@
 <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
 <script defer src="../motion.js?v=126"></script>
 <script defer src="../shared.js?v=126"></script>
+<script defer src="../lead-send.js?v=1"></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -403,7 +404,6 @@
   <div class="footer-bottom"><p>&copy; 2026 Cory Coleman | <img src="../keller-williams-great-smokies-western-nc-real-estate.png" alt="Keller Williams Great Smokies WNC" class="footer-bottom-logo" width="32" height="16" loading="lazy"> Keller Williams Great Smokies. All rights reserved.</p></div>
 </footer>
 
-<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 (function(){
   'use strict';
@@ -524,6 +524,27 @@
   }
 
   // ═══ LEAD FORM ═══
+  function sending(on) {
+    submitBtn.disabled = retakeBtn.disabled = on;
+    submitBtn.textContent = on ? 'Sending...' : 'Get My Free Report';
+  }
+
+  // What Cory reads: the page, the score, then each question with its answer.
+  function leadMessage() {
+    var lines = [
+      'SELLER QUIZ: wants the free market analysis',
+      'Score: ' + scoreEl.textContent + ' (' + badgeEl.textContent + ')',
+      ''
+    ];
+    questions.forEach(function(q) {
+      var picked = q.querySelector('.quiz-option.selected .quiz-option-text');
+      lines.push(q.querySelector('h3').textContent + ' ' + (picked ? picked.textContent : 'No answer'));
+    });
+    lines.push('', 'Sent from the seller quiz page (blog/sell-your-home-western-nc-quiz.html)');
+    // A curly apostrophe makes the text to Cory cost more; the CRM expects plain ones.
+    return lines.join('\n').replace(/\u2019/g, "'");
+  }
+
   submitBtn.addEventListener('click', function() {
     var email = emailInput.value.trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -536,36 +557,15 @@
     emailInput.style.borderColor = '';
     emailInput.removeAttribute('aria-invalid');
     emailError.textContent = '';
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Sending...';
-
-    var total = answers.reduce(function(a, b) { return a + b; }, 0);
-
-    // Wait for Supabase to load, then insert
-    function tryInsert() {
-      if (typeof supabase === 'undefined' || !supabase.createClient) {
-        setTimeout(tryInsert, 200);
-        return;
-      }
-      var sb = supabase.createClient(
-        'https://gkiqbomzmfthvgeghprk.supabase.co',
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdraXFib216bWZ0aHZnZWdocHJrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDIzMjAxOTMsImV4cCI6MjA1Nzg5NjE5M30.3Gps-EaAyoRMDKJIFQxYA4qAq7GVqosu7mHZtAVYqEQ'
-      );
-      sb.from('leads').insert({
-        email: email,
-        source: 'seller_quiz',
-        quiz_score: total,
-        quiz_answers: JSON.stringify(answers),
-        created_at: new Date().toISOString()
-      }).then(function(res) {
-        leadForm.style.display = 'none';
-        successEl.style.display = 'block';
-      }).catch(function() {
-        leadForm.style.display = 'none';
-        successEl.style.display = 'block';
-      });
-    }
-    tryInsert();
+    sending(true);
+    Promise.resolve().then(function() {
+      return sendLead({ email: email, message: leadMessage() });
+    }).then(function() {
+      leadForm.style.display = 'none';
+      successEl.style.display = 'block';
+    }, function() {
+      emailError.innerHTML = 'Sorry, your request did not go through. Please try again, or call or text Cory at <a href="tel:8285066413">(828) 506-6413</a>.';
+    }).then(function() { sending(false); });
   });
 
   // ═══ RETAKE ═══
@@ -582,8 +582,6 @@
     progressWrap.style.display = '';
     leadForm.style.display = '';
     successEl.style.display = 'none';
-    submitBtn.disabled = false;
-    submitBtn.textContent = 'Get My Free Report';
     emailInput.value = '';
     emailInput.style.borderColor = '';
     emailInput.removeAttribute('aria-invalid');
