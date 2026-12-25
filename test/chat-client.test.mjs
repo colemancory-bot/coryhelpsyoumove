@@ -15,7 +15,8 @@ function slice(from, to) {
   return src.slice(a, b);
 }
 const CODE = [
-  "var chatOpen=false,isTyping=false,convHistory=[];",
+  "var chatOpen=false,isTyping=false,convHistory=[],_chatPasted=false;",
+  slice("// -- lead check: begin --", "// -- lead check: end --"), // the site key and the paste check
   slice("// --- Rate limiting ---", "// --- Build chat transcript for FUB ---"),
   slice("var _chatMinimized = false;", "// True while another overlay owns"),
   slice("function openChatFromPreview(", "// --- Bind chat preview widget listeners"),
@@ -165,6 +166,16 @@ test("the message and the typing dots show before the token is ready", async () 
   await done;
   assert.equal(p.sent.length, 1);
   assert.equal(p.els.chatSend.disabled, false);
+});
+
+test("a pasted message is noticed even though the box is cleared before the token", async () => {
+  const p = page(), text = "I have two acres near Cullowhee to sell";
+  await p.send("Hi");
+  assert.equal(p.g._chatPasted, false);
+  p.g._lcFields.chatInput = { pasted: text.length, len: text.length };
+  await p.send(text);
+  assert.equal(p.g._chatPasted, true);
+  assert.equal(p.sent.length, 2);
 });
 
 test("a double tap sends once", async () => {

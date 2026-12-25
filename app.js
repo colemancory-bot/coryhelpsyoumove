@@ -2075,6 +2075,7 @@ function _saveChatState(){
       history: convHistory,
       ts: Date.now(),
       leadPushed: _chatLeadPushed || false,
+      pasted: _chatPasted || false,
       previewDismissed: _chatPreviewDismissed || false
     }));
   }catch(e){}
@@ -2279,8 +2280,216 @@ function _pushToFUB(leadData){
   } catch(e){ _warn('[CRM] Forward error:', e); }
 }
 
+// -- lead check: begin --
+// Spam and paste check for the contact form, the Sell tab and the chat. Keeps
+// counts and flags only: what was typed or pasted is never stored or sent on
+// its own. Nothing here may lose a lead: every failure below ends in the lead
+// being saved and forwarded as usual. Tests: test/lead-check.test.mjs.
+var RECAPTCHA_SITE_KEY = '6LcZ7WssAAAAAAfFNuMeWyKnQnRcc5a2kvS8yVdx'; // also in index.html's script tag
+var _LC_FORMS = {
+  cta: {first: 'ctaFirst', last: 'ctaLast', email: 'ctaEmail', phone: 'ctaPhone', type: 'ctaType', message: 'ctaMessage', trap: 'ctaSubject'},
+  hsf: {first: 'hsfFirst', last: 'hsfLast', email: 'hsfEmail', phone: 'hsfPhone', message: 'hsfProperty', trap: 'hsfSubject'}
+};
+var _LC_PARTS = ['first', 'last', 'email', 'phone', 'type', 'message'];
+var _lcWatch = {chatInput: 1}; // element ids to follow
+var _lcFields = {};            // element id -> state, see _lcState
+Object.keys(_LC_FORMS).forEach(function(k){
+  _LC_PARTS.forEach(function(p){ if(_LC_FORMS[k][p]) _lcWatch[_LC_FORMS[k][p]] = 1; });
+});
+
+function _lcState(id){
+  return _lcFields[id] || (_lcFields[id] = {
+    pasted: 0,        // characters pasted or dropped in, links not counted
+    inserts: 0,       // trusted insert events that were not a paste
+    seen: false,      // any trusted event at all
+    anyPaste: false,  // any paste, links included
+    counted: false,   // the paste event was counted; its input event is still to come
+    restored: false,  // had text before this script ran (reload, back button, slow load)
+    firstAt: null,    // first input, ms since the page started loading
+    len: 0            // value length after the last event
+  });
+}
+function _lcIsUrl(text){
+  return /^\s*(?:(?:https?:\/\/|www\.)\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*)\s*$/i.test(text);
+}
+function _lcOnPaste(e){
+  var el = e.target;
+  if(!e.isTrusted || !el || !_lcWatch[el.id]) return;
+  if(!el.value) delete _lcFields[el.id]; // emptied in code, which fires no event
+  var text = '';
+  try { text = e.clipboardData.getData('text') || ''; } catch(err){}
+  if(!text.trim()) return; // a picture, or unreadable: the input event decides
+  var s = _lcState(el.id);
+  s.seen = s.anyPaste = s.counted = true;
+  if(!_lcIsUrl(text)) s.pasted += text.length;
+}
+// Autofill never counts as a paste: it sends no inputType, insertText,
+// insertReplacementText, or no event at all.
+function _lcOnInput(e){
+  var el = e.target;
+  if(!el || !_lcWatch[el.id]) return;
+  var value = String(el.value || '');
+  if(!value){ delete _lcFields[el.id]; return; }
+  if(!e.isTrusted) return;
+  var s = _lcState(el.id), kind = e.inputType || '';
+  s.seen = true;
+  if(s.firstAt === null) s.firstAt = performance.now();
+  if(/^insertFrom(?:Paste|Drop)/.test(kind)){
+    s.anyPaste = true;
+    if(s.counted && kind !== 'insertFromDrop') s.counted = false;
+    else {
+      var text = typeof e.data === 'string' ? e.data : '';
+      if(!_lcIsUrl(text || value)) s.pasted += text.length || Math.max(0, value.length - s.len);
+    }
+  } else if(!kind || kind.indexOf('insert') === 0) s.inserts++;
+  // Pasted text that was typed over or deleted no longer counts.
+  s.pasted = Math.min(s.pasted, value.length);
+  s.len = value.length;
+}
+document.addEventListener('paste', _lcOnPaste, true);
+document.addEventListener('input', _lcOnInput, true);
+Object.keys(_lcWatch).forEach(function(id){
+  var el = document.getElementById(id);
+  if(el && el.value) _lcState(id).restored = true;
+});
+
+// A selling message about land with no house on it.
+function _lcIsLand(text){
+  var t = String(text || '').replace(/(?:\bno|\bwithout an?|n[o']t have an?)\s+(?:house|home|cabin)s?\b/gi, ' ');
+  var land = /\b(?:vacant|raw|empty|undeveloped|unimproved|wooded)\s+(?:\w+\s+){0,2}(?:lots?|property)\b|\b(?:land|acres?|acreage|parcels?|tracts?)\b|\blots?\s+(?:in|on|near|at|by|off|for sale)\b|\blot\s*#?\s*\d|\b(?:my|our|the|this|two|three|\d+|building|corner|mountain)\s+lots?\b(?!\s+of\b)|\bsell(?:ing)?\s+a\s+lot\b(?!\s+of\b)/i;
+  var house = /\b(?:house|home|cabin|cottage|chalet|condo|townhouse|townhome|farmhouse|duplex|residence|dwelling|trailer)s?\b(?!\s*sites?\b)|\b(?:double|single)[\s-]?wide\b|\b(?:bedrooms?|bathrooms?|beds|baths?)\b|\d\s*(?:bed|br|ba|bd)\b|\bsq(?:uare|\.)?\s*f/i;
+  return land.test(t) && !house.test(t);
+}
+
+// Pure: what is known about one send -> {note, soft, hard, reasons}.
+// o: {fields: {first,last,email,phone,message: state or null}, values: {...},
+//     type, pageMs, useMs (null if unknown), score (null if none), trap, webdriver}
+function _lcVerdict(o){
+  function pasted(part){ return o.fields[part] ? o.fields[part].pasted : 0; }
+  var m = o.fields.message, n = String(o.values.message || '').trim().length;
+  var restored = !!(m && m.restored);
+  var name = pasted('first') >= 2 || pasted('last') >= 2;
+  var bySoftware = n >= 40 && !restored && !(m && m.seen);
+  var allAtOnce = n >= 60 && !restored && !!m && m.seen && !m.anyPaste && m.inserts <= 2;
+  var fastPage = o.pageMs < 4000;
+  var fastUse = o.useMs !== null && o.useMs < 8000 && n >= 80;
+  var bot = !!(o.trap || o.webdriver);
+  var reasons = [];
+  if(name) reasons.push('The name was pasted in, not typed.');
+  if(o.trap) reasons.push('A hidden field that people cannot see was filled in.');
+  if(o.webdriver) reasons.push('A script was running the browser.');
+  if(typeof o.score === 'number' && o.score <= 0.3) reasons.push("Google's spam check says this is probably a bot (" + o.score + ' out of 1).');
+  if(pasted('message') >= 40 && pasted('message') * 2 >= n) reasons.push('The message was pasted, not typed.');
+  if(bySoftware) reasons.push('The message was filled in by software, not typed.');
+  else if(allAtOnce) reasons.push('The message arrived all at once (voice typing or software).');
+  if(fastPage || fastUse){
+    var secs = Math.max(1, Math.round((fastPage ? o.pageMs : o.useMs) / 1000));
+    reasons.push('Sent ' + secs + (secs === 1 ? ' second' : ' seconds') + ' after they started.');
+  }
+  var suspect = reasons.length > 0;
+  if(suspect){
+    var also = [];
+    if(pasted('email') >= 2) also.push('email');
+    if(pasted('phone') >= 2) also.push('phone number');
+    if(also.length) reasons.push('The ' + also.join(' and ') + (also.length > 1 ? ' were' : ' was') + ' pasted in too.');
+  }
+  var land = o.type === 'Selling Land' || (/^Selling/.test(o.type) && _lcIsLand(o.values.message));
+  if(land) reasons.push('Selling vacant land: confirm the owner through the county tax record before listing it.');
+  if(suspect && typeof o.score !== 'number') reasons.push("Google's spam check could not run.");
+  var head = name ? 'LIKELY SCAM:' : bot ? 'LIKELY BOT:' : suspect ? 'CHECK THIS LEAD:' : land ? 'LAND SELLER:' : '';
+  return {
+    note: head ? head + ' ' + reasons.join(' ') : '',
+    soft: bySoftware || allAtOnce || fastPage || fastUse,
+    hard: bot,
+    reasons: reasons
+  };
+}
+
+// Everything known about a form at the moment Send was pressed.
+function _lcFacts(form){
+  var ids = _LC_FORMS[form], fields = {}, values = {}, started = [], now = performance.now();
+  _LC_PARTS.forEach(function(p){
+    var el = ids[p] && document.getElementById(ids[p]), s = _lcFields[ids[p]];
+    fields[p] = s ? Object.assign({}, s) : null;
+    values[p] = el ? String(el.value || '') : '';
+    if(s && s.firstAt !== null) started.push(s.firstAt);
+  });
+  var trap = document.getElementById(ids.trap);
+  return {
+    fields: fields, values: values, type: ids.type ? values.type : 'Selling a Home',
+    pageMs: now, useMs: started.length ? now - Math.min.apply(null, started) : null,
+    score: null, trap: !!(trap && trap.value), webdriver: navigator.webdriver === true
+  };
+}
+
+// reCAPTCHA v3 token, or null when it is missing, fails or takes over 3 seconds.
+function _lcToken(){
+  return new Promise(function(done){
+    var timer = setTimeout(function(){ done(null); }, 3000);
+    function end(token){ clearTimeout(timer); done(token || null); }
+    try {
+      grecaptcha.ready(function(){
+        try { grecaptcha.execute(RECAPTCHA_SITE_KEY, {action: 'lead_form'}).then(end, function(){ end(null); }); }
+        catch(e){ end(null); }
+      });
+    } catch(e){ end(null); }
+  });
+}
+// Asks the lead-check edge function; null when there is no usable answer in 5 seconds.
+async function _lcAsk(body){
+  var ctl = new AbortController(), timer = setTimeout(function(){ ctl.abort(); }, 5000);
+  try {
+    var r = await fetch(SUPABASE_URL + '/functions/v1/lead-check', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + SUPABASE_KEY,
+        'apikey': SUPABASE_KEY
+      },
+      body: JSON.stringify(body),
+      signal: ctl.signal
+    });
+    return r.ok ? await r.json() : null;
+  } catch(e){ _warn('[Lead check] no answer:', e); return null; }
+  finally { clearTimeout(timer); }
+}
+
+// Saves and forwards a lead from a form ('cta' or 'hsf'), with a warning on top
+// of its message when something looks off. Always saved to public.leads; held
+// back from the CRM only when lead-check says it emailed the lead to Cory.
+async function _sendLead(lead, form){
+  var facts = null, answer = null;
+  try {
+    facts = _lcFacts(form); // before any waiting, so the timing is the visitor's
+    var first = _lcVerdict(facts);
+    answer = await _lcAsk({token: await _lcToken(), hard: first.hard, soft: first.soft, lead: lead});
+  } catch(e){ _warn('[Lead check] error:', e); }
+  try {
+    if(answer && typeof answer.score === 'number') facts.score = answer.score;
+    var note = _lcVerdict(facts).note;
+    if(note) lead = Object.assign({}, lead, {message: note + '\n\n' + (lead.message || '')});
+  } catch(e){ _warn('[Lead check] error:', e); }
+  try {
+    var ins = await _sb.from('leads').insert(lead);
+    if(ins && ins.error) _warn('[Supabase] Lead insert error:', ins.error.message);
+  } catch(e){ _warn('[Supabase] Lead insert error:', e); }
+  var held = !!answer && answer.held === true;
+  if(!held) _pushToFUB(lead);
+  return {held: held};
+}
+
+// Chat: was the message being sent mostly pasted? Starts the field over. A
+// value set in code (chips, the preview) is not the length last typed or pasted.
+function _lcChatPasted(value){
+  var s = _lcFields.chatInput;
+  delete _lcFields.chatInput;
+  return !!s && s.len === value.length && s.pasted >= 15 && s.pasted * 2 >= value.trim().length;
+}
+// -- lead check: end --
+
 // --- FUB lead capture from chat ---
 var _chatLeadPushed = (_savedChatState && _savedChatState.leadPushed) || false;
+var _chatPasted = (_savedChatState && _savedChatState.pasted) || false; // a chat message was pasted in
 function tryPushChatLead(){
   if(_chatLeadPushed || !_sb) return;
   // Pure, tested extractor (lead-extract.js). Replaces the old whole-transcript
@@ -2297,7 +2506,7 @@ function tryPushChatLead(){
       last_name: lead.last_name || '',
       email: lead.email || '',
       phone: lead.phone || '',
-      message: transcript || 'Captured via chatbot conversation',
+      message: (_chatPasted ? 'CHECK THIS LEAD: They pasted text into the chat instead of typing it.\n\n' : '') + (transcript || 'Captured via chatbot conversation'),
       source: 'chatbot'
     };
     _sb.from('leads').insert(chatLeadData)
@@ -2622,7 +2831,6 @@ function _restoreChatMessages(){
 // --- reCAPTCHA v3 for the chat ---
 // Loaded when the chat is opened, so pages nobody chats on load nothing from
 // Google. (index.html has the script tag as well; then that copy is used.)
-var RECAPTCHA_SITE_KEY = '6LcZ7WssAAAAAAfFNuMeWyKnQnRcc5a2kvS8yVdx'; // also in index.html's script tag
 var _chatRecapLoad = null; // shared promise; cleared on failure so the next send tries again
 function _chatLimit(promise, ms){
   return Promise.race([promise, new Promise(function(_, fail){ setTimeout(function(){ fail(new Error('No answer in ' + ms + 'ms')); }, ms); })]);
@@ -2677,6 +2885,7 @@ async function sendMessage(){
   // Busy before anything is waited for: a double tap sends once, and the message
   // and the typing dots show at once even while reCAPTCHA is still loading.
   isTyping=true;document.getElementById('chatSend').disabled=true;
+  if(_lcChatPasted(inp.value)) _chatPasted=true;
   inp.value='';inp.style.height='auto';
   addMsg('user',txt);
   convHistory.push({role:'user',content:txt});
@@ -2810,7 +3019,7 @@ updateAcctUI = function() {
   }
 };
 
-function clearChat(){convHistory=[];_chatLimits.exchangeCount=0;_chatLeadPushed=false;_clearChatState();var cm=document.getElementById('chatMessages');if(cm)cm.innerHTML='';addInitMsg()}
+function clearChat(){convHistory=[];_chatLimits.exchangeCount=0;_chatLeadPushed=false;_chatPasted=false;_clearChatState();var cm=document.getElementById('chatMessages');if(cm)cm.innerHTML='';addInitMsg()}
 
 // Composer height: fits the text up to the CSS max-height (read once), then
 // scrolls with a thin bar (.is-capped); .is-multi gives the taller box a
@@ -3062,7 +3271,7 @@ function toggleSellPw(){
 }
 
 // Sell tab: a seller lead, saved the same way as submitConsultation (public.leads
-// row + _pushToFUB + GA4 qualify_lead). source stays 'consultation_form': the
+// row + _pushToFUB, both in _sendLead, + GA4 qualify_lead). source stays 'consultation_form': the
 // contacts trigger copies leads.source into contacts.source, whose CHECK allows
 // only chatbot / consultation_form / account_signup / manual / referral / other,
 // so a new value would roll the insert back. The message says it came from here.
@@ -3094,6 +3303,7 @@ async function submitSellForm(){
   _sellSending=true;
   if(btn){ btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.disabled=true; }
 
+  var held=false; // lead-check emailed it to Cory as likely spam
   if(_sb){
     try{
       var leadMsg='Selling a Home: free market analysis request from the home page Sell tab.\nProperty details: '+(property||'none given');
@@ -3110,9 +3320,7 @@ async function submitSellForm(){
         message: leadMsg,
         source: 'consultation_form'
       };
-      var ins=await _sb.from('leads').insert(sellLeadData);
-      if(ins && ins.error) _warn('[Supabase] Sell lead insert error:', ins.error.message);
-      _pushToFUB(sellLeadData);
+      held=(await _sendLead(sellLeadData,'hsf')).held;
       if(typeof convHistory!=='undefined' && convHistory && convHistory.length>0) _chatLeadPushed=true;
     }catch(e){ _warn('[Supabase] Sell lead insert error:', e); }
 
@@ -3137,7 +3345,7 @@ async function submitSellForm(){
   var ok=document.getElementById('hsfSuccess');
   if(ok){ ok.style.display=''; if(window.Motion) Motion.swap(null,ok); else ok.hidden=false; }
   // GA4: track seller lead
-  if(typeof gtag==='function') gtag('event','qualify_lead',{event_category:'contact',event_label:'sell_form'});
+  if(typeof gtag==='function') gtag('event',held?'lead_held':'qualify_lead',{event_category:'contact',event_label:'sell_form'});
 
   // Disable inputs
   document.querySelectorAll('#heroSellForm .hsf-input').forEach(function(i){i.disabled=true});
@@ -11264,7 +11472,8 @@ async function submitConsultation(btn) {
   btn.textContent = 'Sending...';
   btn.disabled = true;
 
-  // Push lead to Supabase (triggers FUB)
+  // Save the lead and push it to the CRM
+  var held = false; // lead-check emailed it to Cory as likely spam
   if(_sb) {
     try {
       var typeEl = document.getElementById('ctaType');
@@ -11283,8 +11492,7 @@ async function submitConsultation(btn) {
         message: leadMsg,
         source: 'consultation_form'
       };
-      await _sb.from('leads').insert(ctaLeadData);
-      _pushToFUB(ctaLeadData);
+      held = (await _sendLead(ctaLeadData, 'cta')).held;
       if(convHistory && convHistory.length > 0) _chatLeadPushed = true;
     } catch(e){ _warn('[Supabase] Lead insert error:', e); }
   }
@@ -11319,7 +11527,7 @@ async function submitConsultation(btn) {
     btn.style.background = 'var(--green)';
   }
   // GA4: track lead submission
-  if(typeof gtag==='function') gtag('event','qualify_lead',{event_category:'contact',event_label:'consultation_form'});
+  if(typeof gtag==='function') gtag('event',held?'lead_held':'qualify_lead',{event_category:'contact',event_label:'consultation_form'});
   btn.disabled = false;
   setTimeout(function(){ btn.textContent='Send Message'; btn.style.background=''; }, 3000);
 }
