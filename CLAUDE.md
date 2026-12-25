@@ -48,6 +48,7 @@ Motion: every animation goes through `motion.js` (`window.Motion`). Only transfo
 
 - `index.html`, `app.js`: homepage and all app logic (overlays, search, compare, chat, town page injection)
 - `overlays.js`: every popup and overlay's markup, one template function each, injected before `app.js` on the homepage, town and landing pages
+- `lead-send.js`: saves a lead and forwards it to the CRM on the two pages that do not load `app.js` (seller quiz, home value page); has its own `?v=`
 - `css/*.css`: style partials. `styles.css` is generated from them by `node scripts/build-css.js`; never edit `styles.css` directly
 - `towns/*.html`: town landing pages, hand-edited
 - Root `*.html`: keyword landing pages, about page, events, review flow, 404

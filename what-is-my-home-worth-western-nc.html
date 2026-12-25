@@ -364,13 +364,9 @@ function hvUpdate(el){
   if(out) out.textContent=v+' · '+d;
 }
 
-// Backend: save the lead and push to Follow Up Boss, the same pipeline every
-// other form on the site uses. The anon key is public by design (RLS-gated).
-var HV_SB_URL='https://kzaabnnwjupjqvydiqlz.supabase.co';
-var HV_SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt6YWFibm53anVwanF2eWRpcWx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzExMTE5NDMsImV4cCI6MjA4NjY4Nzk0M30.2B2sJnAuDim_yhn5UFKxXzdZw58ne4E20-ulW8pTwPA';
 var HV_LABELS={condition:'Condition',finish:'Fit & finish',kitchen:'Kitchen',view:'View',outdoor:'Outdoor living',privacy:'Privacy / setting',waterfront:'Waterfront'};
 function hvBuildMessage(p){
-  var L=['HOME VALUATION REQUEST',''];
+  var L=['HOME VALUATION REQUEST','Sent from the home value page (what-is-my-home-worth-western-nc.html)',''];
   if(p.address) L.push('Address: '+p.address);
   var facts=[];
   if(p.beds) facts.push('Beds '+p.beds);
@@ -395,9 +391,9 @@ function hvSubmit(e){
   var f=e.target, err=document.getElementById('hvError');
   var g=function(n){ var el=f.elements[n]; return (el && el.value!=null) ? String(el.value) : ''; };
   var name=g('name').trim(), email=g('email').trim();
-  if(!name || !email || email.indexOf('@')<1){
-    err.textContent='Please add your name and a valid email so Cory can send your valuation.';
-    err.style.display='block'; err.scrollIntoView({behavior:'smooth',block:'center'}); return false;
+  function hvFail(html){ err.innerHTML=html; err.style.display='block'; err.scrollIntoView({behavior:'smooth',block:'center'}); }
+  if(!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+    hvFail('Please add your name and a valid email so Cory can send your valuation.'); return false;
   }
   err.style.display='none';
   var ratings={};
@@ -413,49 +409,28 @@ function hvSubmit(e){
     details:g('details').trim(),
     ratings:ratings, ratingAvg:Math.round(avg*10)/10
   };
-  // Save the lead, then forward it to the CRM (AFK Broker via the fub-push fn).
+  // Save the lead and forward it to the CRM (lead-send.js).
   var parts=name.split(/\s+/);
-  var lead={ first_name:parts[0]||name, last_name:parts.slice(1).join(' '), email:email, phone:payload.phone, message:hvBuildMessage(payload), source:'home_valuation' };
-  // Enriched copy for the CRM only — how the visitor found the site. The leads
-  // table has no journey columns, so these fields go to fub-push, not the insert.
-  var leadCrm={}; for(var _k in lead){ if(Object.prototype.hasOwnProperty.call(lead,_k)) leadCrm[_k]=lead[_k]; }
-  try{
-    var _ref=document.referrer||'';
-    var _q=new URLSearchParams(location.search||'');
-    var _us=_q.get('utm_source')||'', _um=_q.get('utm_medium')||'', _uc=_q.get('utm_campaign')||'';
-    var _chan=_us?(_us+(_um?' / '+_um:'')+(_uc?' ('+_uc+')':''))
-      :!_ref?'Direct (typed in or bookmarked)'
-      :/google\./i.test(_ref)?'Google search'
-      :/bing\./i.test(_ref)?'Bing search'
-      :/duckduckgo\./i.test(_ref)?'DuckDuckGo search'
-      :/facebook\.|fb\.com|fb\.me|fbclid/i.test(_ref)?'Facebook'
-      :/instagram\./i.test(_ref)?'Instagram'
-      :/youtube\./i.test(_ref)?'YouTube'
-      :/coryhelpsyoumove\.com/i.test(_ref)?'Direct (typed in or bookmarked)'
-      :_ref;
-    var _land=location.pathname+(location.search||'');
-    var _sum='Found via: '+_chan+'\nLanded on: '+(document.title||_land)+'  ['+_land+']';
-    leadCrm.referrer=_ref; leadCrm.channel=_chan; leadCrm.landing_page=_land;
-    leadCrm.utm_source=_us; leadCrm.utm_medium=_um; leadCrm.utm_campaign=_uc;
-    leadCrm.journey_summary=_sum;
-    leadCrm.message=(leadCrm.message?leadCrm.message+'\n\n':'')+'--- How they found you ---\n'+_sum;
-  }catch(_j){}
-  var h={'Content-Type':'application/json','apikey':HV_SB_KEY,'Authorization':'Bearer '+HV_SB_KEY};
-  try{
-    fetch(HV_SB_URL+'/rest/v1/leads',{method:'POST',headers:Object.assign({'Prefer':'return=minimal'},h),body:JSON.stringify(lead)}).catch(function(){});
-    fetch(HV_SB_URL+'/functions/v1/fub-push',{method:'POST',headers:h,body:JSON.stringify(leadCrm)}).catch(function(){});
-  }catch(_e){}
-  if(typeof gtag==='function') gtag('event','qualify_lead',{event_category:'valuation',event_label:'home_valuation'});
-  console.log('[Home Valuation] lead submitted ('+lead.source+', avg '+payload.ratingAvg+')');
-  document.getElementById('hvFormWrap').style.display='none';
-  var ty=document.getElementById('hvThankYou');
-  ty.querySelector('[data-name]').textContent=parts[0]||name;
-  ty.querySelector('[data-email]').textContent=email;
-  ty.style.display='block';
-  ty.scrollIntoView({behavior:'smooth',block:'start'});
+  var lead={ first_name:parts[0], last_name:parts.slice(1).join(' '), email:email, phone:payload.phone, message:hvBuildMessage(payload) };
+  var btn=f.querySelector('.hv-submit');
+  function hvBusy(on){ btn.disabled=on; btn.classList.toggle('is-busy',on); btn.setAttribute('aria-busy',String(on)); }
+  hvBusy(true);
+  Promise.resolve().then(function(){ return sendLead(lead); }).then(function(){
+    if(typeof gtag==='function') gtag('event','qualify_lead',{event_category:'valuation',event_label:'home_valuation'});
+    document.getElementById('hvFormWrap').style.display='none';
+    var ty=document.getElementById('hvThankYou');
+    ty.querySelector('[data-name]').textContent=parts[0];
+    ty.querySelector('[data-email]').textContent=email;
+    ty.style.display='block';
+    ty.scrollIntoView({behavior:'smooth',block:'start'});
+  }, function(){
+    hvBusy(false);
+    hvFail('Sorry, your request did not go through. Please try again, or call or text Cory at <a href="tel:8285066413">(828) 506-6413</a>.');
+  });
   return false;
 }
 </script>
 <script defer src="shared.js?v=124"></script>
+<script defer src="lead-send.js?v=1"></script>
 </body>
 </html>
