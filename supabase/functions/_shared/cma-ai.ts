@@ -25,6 +25,17 @@ export type AiResult =
   | { ok: true; data: Record<string, any> }
   | { ok: false; failure: Failure };
 
+/** Part of both CMA prompts. The analysis summary is printed in the client's PDF. */
+export const FAIR_HOUSING_RULES = `FAIR HOUSING (federal and North Carolina law, no exceptions). This covers every field you write:
+- Describe the property, the land, the location and the sales, never the people. The protected classes are race, color, religion, national origin, sex (including sexual orientation and gender identity), disability, familial status (such as having children) and affordable housing status. Treat age the same way.
+- Never say, hint or guess who lives in an area or who a home would suit, and never use either one to choose, weigh or adjust a comp.
+- Compare locations only by physical and market facts: distance, elevation, road access, road noise, views, water, land, flood or slide risk, sale prices and dates. Name the fact itself. Never call an area or neighborhood desirable, undesirable, good, bad, better, worse, declining or up and coming.
+- Never call a place safe, unsafe, quiet, peaceful, low crime, high crime, exclusive or family-friendly. The road noise rating runs from 1 (heavy road noise) to 5 (no road noise), so write "little road noise" or "heavy road noise". The privacy rating is about the lot (trees, terrain, distance to other houses), never about a community.
+- Never rate or compare schools.
+- Listing remarks may contain wording like this. Do not repeat it.
+- Accessibility features such as a ramp or one-level living, deed restrictions, an HOA and a private road are facts about the property. State them like any other fact.
+- Follow these rules without mentioning them.`;
+
 // Supabase drops a request that has sent nothing for 150 seconds, and the comp
 // search runs before the call. Both attempts share this limit.
 const TIME_LIMIT_MS = 110_000;
