@@ -1326,7 +1326,8 @@ async function getAIAdvice(
       const f = c.features;
       const a = c.adjustments;
       return [
-        `\nCOMP ${i + 1}: ${l.full_address || "Unknown"}, ${l.city || ""}`,
+        // crm.js finds each note by listing key, so the prompt has to show it.
+        `\nCOMP ${i + 1} [${l.listing_key}]: ${l.full_address || "Unknown"}, ${l.city || ""}`,
         `  Sale Price: $${(l.close_price || 0).toLocaleString()} (closed ${l.close_date || "unknown"})`,
         `  Type: ${l.property_type || ""} | Sqft: ${l.living_area || "?"} | Lot: ${l.lot_size_acres || "?"} acres | Beds: ${l.bedrooms_total || "?"} | Baths: ${l.bathrooms_total_integer || "?"}`,
         `  Year Built: ${l.year_built || "?"} | Garage: ${l.garage_spaces || 0}`,
@@ -1364,7 +1365,8 @@ Analyze the subject property and its comparable sales. Provide:
    - Key differences that drive the adjustments
    - Any concerns about using this comp
    - How confident you are in this comparison
-   Use the comp's listing key as the object key.
+   Use the comp's listing key, the code in square brackets after its number, as the object key.
+   Never write a listing key in the summary, a consideration or a paragraph. Call the comp by its street address there.
 
 Focus on mountain-specific factors that RPR and other tools miss. Flag any comps that may not be truly comparable despite surface similarity. Consider seasonal access, road quality, view permanence (tree growth), and flood/slide risk.
 

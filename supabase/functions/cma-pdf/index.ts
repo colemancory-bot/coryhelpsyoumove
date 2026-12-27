@@ -95,6 +95,8 @@ interface ReportInput {
     listing: Record<string, unknown>;
     features: Record<string, unknown> | null;
   };
+  // The AI's notes on the comps (cma_adjustments.ai_reasoning) are for the agent's
+  // screen only. This page goes to the client, so it never takes or prints them.
   comps: CompData[];
   valuation: {
     suggested_low: number;
@@ -103,7 +105,6 @@ interface ReportInput {
   };
   ai_summary?: string;
   ai_considerations?: Array<Record<string, string>>;
-  comp_reasoning?: Record<string, string>;
   report_date?: string;
   methodology_note?: string;
   agent_recommended_price?: number;
@@ -408,9 +409,6 @@ function generateCMAHtml(data: ReportInput): string {
   .activity-table td { padding: 0.3rem 0.3rem; border-bottom: 1px solid var(--border); text-align: center; }
   .activity-table td:first-child { text-align: left; }
   .status-sold { font-size: 0.55rem; font-weight: 600; color: var(--green); background: var(--green-light); padding: 0.1rem 0.3rem; border-radius: 3px; }
-  .comp-highlight { background: var(--bg-subtle); padding: 0.5rem 0.7rem; border-left: 3px solid var(--gold); margin-bottom: 0.4rem; }
-  .comp-highlight-title { font-weight: 600; font-size: 0.72rem; margin-bottom: 0.15rem; }
-  .comp-highlight-text { font-size: 0.65rem; color: var(--text-secondary); line-height: 1.6; }
   /* Market overview stat cards */
   .stat-card { flex: 1; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.8rem; text-align: center; }
   .stat-label { font-size: 0.55rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.2rem; }
@@ -714,24 +712,6 @@ ${comps.map((c, i) => {
       }).join("\n      ")}
     </tbody>
   </table>
-
-  ${(() => {
-    const reasoning = data.comp_reasoning || {};
-    const hasReasoning = Object.keys(reasoning).length > 0;
-    if (!hasReasoning) return "";
-    let html = '<div class="subsection-title" style="margin-top:1rem;">Comparable Property Highlights</div>';
-    comps.forEach((c, i) => {
-      const key = c.listing.listing_key as string;
-      const reason = reasoning[key] || "";
-      if (!reason) return;
-      const addr = ((c.listing.full_address as string) || "").replace(/,.*/, "");
-      html += `<div class="comp-highlight">
-        <div class="comp-highlight-title">Comp ${i + 1}: ${addr}</div>
-        <div class="comp-highlight-text">${reason}</div>
-      </div>`;
-    });
-    return html;
-  })()}
 </div>
 
 <!-- PAGE 5: CMA ADJUSTMENT GRID -->
@@ -1097,21 +1077,6 @@ Deno.serve(async (req: Request) => {
           agent_recommended_price: report.agent_recommended_price || undefined,
           agent_notes: report.agent_notes || undefined,
           market_stats: marketStats,
-          comp_reasoning: (() => {
-            const reasons: Record<string, string> = {};
-            (adjustments || []).forEach((adj: Record<string, unknown>) => {
-              const key = adj.comp_listing_key as string;
-              const aiR = adj.ai_reasoning;
-              if (key && aiR) {
-                if (typeof aiR === "string" && aiR.length > 0) {
-                  reasons[key] = aiR;
-                } else if (typeof aiR === "object" && (aiR as Record<string, string>).summary) {
-                  reasons[key] = (aiR as Record<string, string>).summary;
-                }
-              }
-            });
-            return reasons;
-          })(),
           report_date: report.report_date,
         };
       } else if (body.report_data) {
