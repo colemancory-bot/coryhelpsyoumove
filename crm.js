@@ -2326,7 +2326,12 @@ async function cmaOpenReport(reportId) {
   if (result.error) { toast('Failed to load report', 'error'); loadCMA(); return; }
   _cmaState.reportId = reportId;
   _cmaState.subject = { listing: result.report.subject_data || {}, features: result.report.subject_features || {} };
-  _cmaState.aiAdvice = { considerations: result.report.ai_considerations || [], summary: result.report.ai_summary || '', comp_reasoning: {} };
+  // Each comp's note is saved with its adjustments ({} when there is none)
+  var compNotes = {};
+  (result.adjustments || []).forEach(function(adj) {
+    if (typeof adj.ai_reasoning === 'string') compNotes[adj.comp_listing_key] = adj.ai_reasoning;
+  });
+  _cmaState.aiAdvice = { considerations: result.report.ai_considerations || [], summary: result.report.ai_summary || '', comp_reasoning: compNotes };
   _cmaState.valuation = { suggested_low: result.report.suggested_low, suggested_high: result.report.suggested_high, suggested_price: result.report.suggested_price };
   // Rebuild comps from adjustments
   _cmaState.selectedComps = (result.adjustments || []).map(function(adj) {
@@ -4975,19 +4980,18 @@ function cmaRenderStep4() {
   }
 
   // Per-comp AI Reasoning (admin only, NOT for PDF)
-  if (ai.comp_reasoning && Object.keys(ai.comp_reasoning).length) {
+  var noteCards = '';
+  _cmaState.selectedComps.forEach(function(c, i) {
+    var reasoning = (ai.comp_reasoning || {})[c.listing.listing_key] || '';
+    if (!reasoning) return;
+    noteCards += '<div class="cma-reasoning-card">';
+    noteCards += '<div class="cma-reasoning-header">Comp ' + (i+1) + ': ' + esc((c.listing.full_address || '').split(',')[0]) + '</div>';
+    noteCards += '<div class="cma-reasoning-text">' + esc(reasoning) + '</div>';
+    noteCards += '</div>';
+  });
+  if (noteCards) {
     html += '<div class="cma-ai-section cma-admin-only"><h4 class="cma-ai-title">AI Comp Analysis <span class="cma-admin-badge">Admin Only</span></h4>';
-    html += '<div class="cma-comp-reasoning">';
-    _cmaState.selectedComps.forEach(function(c, i) {
-      var key = c.listing.listing_key;
-      var reasoning = ai.comp_reasoning[key] || '';
-      if (!reasoning) return;
-      html += '<div class="cma-reasoning-card">';
-      html += '<div class="cma-reasoning-header">Comp ' + (i+1) + ': ' + esc((c.listing.full_address || '').split(',')[0]) + '</div>';
-      html += '<div class="cma-reasoning-text">' + esc(reasoning) + '</div>';
-      html += '</div>';
-    });
-    html += '</div></div>';
+    html += '<div class="cma-comp-reasoning">' + noteCards + '</div></div>';
   }
 
   // Actions
@@ -5351,7 +5355,6 @@ async function cmaGeneratePDF() {
       valuation: { suggested_low: v.suggested_low || 0, suggested_high: v.suggested_high || 0, suggested_price: v.suggested_price || 0 },
       ai_summary: ai.summary || '',
       ai_considerations: ai.considerations || [],
-      comp_reasoning: ai.comp_reasoning || {},
       agent_recommended_price: recPrice || undefined,
       agent_notes: agentNotes || undefined
     };
