@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
-import { askClaude, failureNotice, readAnswer } from "../supabase/functions/_shared/cma-ai.ts";
+import { askClaude, FAIR_HOUSING_RULES, failureNotice, readAnswer } from "../supabase/functions/_shared/cma-ai.ts";
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
@@ -111,6 +111,19 @@ test("cma-engine: both AI calls go through askClaude with settings the model acc
     assert.match(call, /model: AI_MODEL,\n\s+max_tokens: AI_MAX_TOKENS,\n\s+output_config: \{ effort: "medium" \},/);
     assert.doesNotMatch(call, /role: "assistant"|thinking:/);
   }
+});
+
+test("cma-engine: both prompts carry the Fair Housing rules", () => {
+  const src = read("supabase/functions/cma-engine/index.ts");
+  for (const name of ["systemPrompt", "selectionPrompt"]) {
+    const start = src.indexOf(`const ${name} = \``);
+    assert.notEqual(start, -1, name);
+    assert.ok(src.slice(start, src.indexOf("askClaude(", start)).includes("\n${FAIR_HOUSING_RULES}\n"), name);
+  }
+  for (const word of [
+    "race", "color", "religion", "national origin", "sex", "sexual orientation", "gender identity",
+    "disability", "familial status", "affordable housing status", "quiet", "safe", "family-friendly", "schools",
+  ]) assert.ok(FAIR_HOUSING_RULES.includes(word), word);
 });
 
 test("cma-engine: a failed AI call keeps the top scored comps and an empty summary", () => {

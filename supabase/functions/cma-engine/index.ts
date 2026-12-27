@@ -24,7 +24,7 @@ import {
   roleFromProfiles,
   userIdFromSupabase,
 } from "../_shared/admin-auth.ts";
-import { askClaude, failureNotice, type Notice } from "../_shared/cma-ai.ts";
+import { askClaude, FAIR_HOUSING_RULES, failureNotice, type Notice } from "../_shared/cma-ai.ts";
 import {
   canopyLookupRow,
   lookupDisplayAddress,
@@ -1372,6 +1372,8 @@ If appreciation context is provided, comment on whether the property's value tra
 
 CRITICAL: The mountain feature ratings were AI-extracted from MLS listing remarks and may be INACCURATE. The agent may have overridden them via sliders. If the "AGENT CORRECTIONS" section is present, those corrections take priority over the AI-extracted ratings. Base your analysis on the ACTUAL ADJUSTMENT VALUES, not the AI-extracted feature ratings. If adj_view is $0 for all comps, the subject does NOT have premium views regardless of what the AI-extracted rating says.
 
+${FAIR_HOUSING_RULES}
+
 Return valid JSON with this structure:
 {
   "considerations": [...],
@@ -2670,6 +2672,8 @@ Select the best ${targetCount} comps for this CMA. Consider:
 - Prefer comps that bracket the subject's likely value (some above, some below)
 - NEVER select a comp whose sale price is wildly different from the group. If most comps are $400K-$900K and one is $2M+, the expensive comp is from a different market segment (luxury community, different property class) and must be excluded. Same applies to comps far below the group.
 - The comp set must be internally consistent in price range BEFORE adjustments.${excludedOutliers.length > 0 ? `\n\nNOTE: ${excludedOutliers.length} price outlier(s) were already removed from the candidate pool: ${excludedOutliers.map(o => `$${o.price.toLocaleString()} (${o.listing_key})`).join(", ")}` : ""}
+
+${FAIR_HOUSING_RULES}
 
 Return JSON:
 {
