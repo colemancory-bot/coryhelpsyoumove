@@ -6,6 +6,38 @@ var _srCurateMode = false;
 var _srCurateSelected = {}; // lid → listing object
 var _srCollectionMode = false;
 var _srCollectionIds = [];
+var _srCollectionRows = [];   // the collection's own rows, fetched by id (no catalog download)
+var _srCollectionTitle = '';  // AFK Broker's heading for a search; '' = Cory's picks
+
+// ═══ INSIDE AFK BROKER ═══
+// AFK Broker (Cory's CRM) opens this page in a frame with ?embed=afk and posts it
+// the MLS numbers of a search. Only public listings are ever shown: the ids go
+// through the same reads as everyone's. See "AFK BROKER BRIDGE" below.
+var _afkEmbed = window.parent !== window && /[?&]embed=afk(&|$)/.test(location.search || '');
+// A frame shares the browser's back history with the page around it, so our
+// history.back() could turn AFK Broker's page instead of closing our listing. In
+// there we keep our own list of steps and the real history never grows.
+function _ownHistory(h, win){
+  var replace = h.replaceState.bind(h);
+  var steps = [{ state: h.state, url: win.location.href }];
+  h.replaceState = function(state, title, url){
+    replace(state, title, url);
+    steps[steps.length - 1] = { state: state, url: win.location.href };
+  };
+  h.pushState = function(state, title, url){
+    replace(state, title, url);
+    steps.push({ state: state, url: win.location.href });
+  };
+  h.go = function(n){
+    if(!(n < 0) || steps.length < 2) return;
+    steps.length = Math.max(1, steps.length + n);
+    var top = steps[steps.length - 1];
+    replace(top.state, '', top.url);
+    win.setTimeout(function(){ win.dispatchEvent(new win.PopStateEvent('popstate', { state: top.state })); }, 0);
+  };
+  h.back = function(){ h.go(-1); };
+}
+if(_afkEmbed) _ownHistory(window.history, window);
 function _log(){ if(_DEBUG) console.log.apply(console, arguments); }
 function _warn(){ if(_DEBUG) console.warn.apply(console, arguments); }
 
@@ -1112,6 +1144,58 @@ var MLS_GRID = {
       // that hit p_limit is capped even when fewer rows survive the check.
       out.rawCount = rows.length;
       return out;
+    });
+  },
+  // Just these listings, with their cover photos: a collection link or an AFK Broker
+  // search must not wait for the whole catalog. Same rows as init(): winners only
+  // (a loser id gets its winner), live statuses, no leases. In the ids' order.
+  fetchByIds: function(ids) {
+    if(!MLS_GRID.enabled || !_sb) return Promise.reject(new Error('listings are not ready'));
+    var cols = 'listing_id,listing_key,address_group_key,is_winner,list_price,full_address,city,property_type,property_sub_type,' +
+      'bedrooms_total,bathrooms_total_integer,living_area,living_area_range,lot_size_acres,' +
+      'standard_status,association_fee,association_fee_frequency,latitude,longitude,year_built,days_on_market,modification_timestamp,' +
+      'list_agent_full_name,list_office_name,list_office_phone,attribution_contact,originating_system_name,restrictions,list_date';
+    var read = function(column, values, winnersOnly) {
+      if(!values.length) return Promise.resolve([]);
+      var q = _sb.from('mls_listings').select(cols).eq('mlg_can_view', true)
+        .in('standard_status', ['Active','Active Under Contract','Pending'])
+        .neq('property_type', 'Residential Lease').neq('property_type', 'Commercial Lease')
+        .in(column, values);
+      if(winnersOnly) q = q.eq('is_winner', true);
+      return q.then(function(res) {
+        if(res.error) throw new Error(res.error.message);
+        return res.data || [];
+      });
+    };
+    return read('listing_id', ids, false).then(function(rows) {
+      var groups = rows.filter(function(r) { return !r.is_winner && r.address_group_key; }).map(function(r) { return r.address_group_key; });
+      return read('address_group_key', groups, true).then(function(winners) {
+        var byGroup = {}, byId = {}, seen = {};
+        winners.forEach(function(w) { byGroup[w.address_group_key] = w; });
+        rows.forEach(function(r) { byId[r.listing_id] = r.is_winner ? r : (byGroup[r.address_group_key] || r); });
+        return ids.map(function(id) { return byId[id]; }).filter(function(r) {
+          if(!r || seen[r.listing_key]) return false;
+          return (seen[r.listing_key] = true);
+        });
+      });
+    }).then(function(rows) {
+      var listings = rows.map(MLS_GRID.mapListing);
+      if(!listings.length) return listings;
+      // "order" is quoted: bare, PostgREST reads it as the sort parameter (400).
+      return _sb.from('mls_media').select('listing_key, local_url, "order"')
+        .in('listing_key', listings.map(function(l) { return l.listingKey; })).in('"order"', [0, 1]).then(function(res) {
+          var best = {};
+          ((res && res.data) || []).forEach(function(m) {
+            var url = MLS_GRID._mediaUrl(m), had = best[m.listing_key];
+            if(url && (!had || (m.order === 0 && had.order !== 0))) best[m.listing_key] = { url: url, order: m.order };
+          });
+          listings.forEach(function(l) {
+            if(!best[l.listingKey]) return;
+            l.photo = best[l.listingKey].url;
+            l.photos = [l.photo];
+          });
+          return listings;
+        }, function() { return listings; });
     });
   },
   // Per-town server-side load. Replaces the eager ~9k-row bulk init() for town
@@ -7566,17 +7650,20 @@ function curateGenerateLink(){
 
 // ═══ COLLECTION VIEW — Open curated collection from #collection/ URL ═══
 
-function openCollection(ids){
+function openCollection(ids, rows, title){
   _srCollectionMode = true;
   _srCollectionIds = ids;
+  _srCollectionRows = rows || [];
+  _srCollectionTitle = title || '';
   openSearchResults({});
   // After overlay opens and filters run, inject banner
   setTimeout(function(){
-    _srInjectCollectionBanner();
+    if(!_srCollectionMode) return;
+    if(!_srCollectionTitle) _srInjectCollectionBanner();
     // Title reads "Cory's picks" (srApplyFilters puts "Homes in" back)
     var pre = document.querySelector('#srHeading .sr-heading-pre');
     if(pre) pre.textContent = '';
-    document.getElementById('srRegion').textContent = 'Cory\u2019s picks';
+    document.getElementById('srRegion').textContent = _srCollectionTitle || 'Cory\u2019s picks';
   }, 200);
 }
 
@@ -7584,8 +7671,8 @@ function _srInjectCollectionBanner(){
   var existing = document.getElementById('srCollectionBanner');
   if(existing) existing.remove();
   var count = _srCollectionIds.length;
-  var found = 0;
-  _srCollectionIds.forEach(function(id){
+  var found = _srCollectionRows.length;
+  if(!found) _srCollectionIds.forEach(function(id){
     if(_findListingById(id)) found++;
   });
   var banner = document.createElement('div');
@@ -7620,17 +7707,51 @@ function _checkCollectionDeepLink(){
     var ids = idStr.split(',').map(function(s){ return decodeURIComponent(s.trim()); }).filter(Boolean);
     if(ids.length === 0) return false;
     _collectionDeepLinkHandled = true;
-    // Wait a beat for ALL_LISTINGS to populate, then open
-    var _tryOpen = function(attempts){
-      if(ALL_LISTINGS.length > 0 || attempts >= 20){
-        openCollection(ids);
-      } else {
-        setTimeout(function(){ _tryOpen(attempts + 1); }, 250);
-      }
-    };
-    setTimeout(function(){ _tryOpen(0); }, 300);
+    _srShowCollection(ids);
     return true;
   } catch(e){ _warn('[CollectionDeepLink] Error:', e); return false; }
+}
+
+// Newest call wins: a second search can land while the first still loads.
+var _srCollectionSeq = 0;
+function _srShowCollection(ids, title){
+  var seq = ++_srCollectionSeq;
+  var plain = ids.length <= 100 && ids.every(function(id){ return /^[A-Za-z0-9]+$/.test(id); });
+  return (plain ? MLS_GRID.fetchByIds(ids) : Promise.reject(new Error('not MLS numbers'))).then(function(rows){
+    if(seq === _srCollectionSeq) openCollection(ids, rows, title);
+    return rows.length;
+  }, function(err){
+    _warn('[Collection] direct load failed, using the catalog:', err && err.message);
+    if(title) throw err; // AFK Broker shows its own list instead
+    return MLS_GRID.ensureInit().then(function(){ if(seq === _srCollectionSeq) openCollection(ids); });
+  });
+}
+
+// ═══ AFK BROKER BRIDGE ═══
+// Only listens inside AFK Broker's frame, only to AFK Broker, and only for a list
+// of MLS numbers. Answers with how many it could show, never with anything typed here.
+var _AFK_ORIGINS = ['https://afkbroker.com', 'https://www.afkbroker.com'];
+function _afkOriginOk(origin){
+  return _AFK_ORIGINS.indexOf(origin) !== -1 || (_DEBUG && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+}
+function _afkRequest(data){
+  if(!data || data.source !== 'afk' || data.type !== 'listings' || !Array.isArray(data.ids)) return null;
+  var ids = data.ids.filter(function(id){ return typeof id === 'string' && /^[A-Za-z0-9]{1,64}$/.test(id); }).slice(0, 100);
+  return ids.length ? { ids: ids, request: Number(data.request) || 0 } : null;
+}
+function _afkInit(){
+  if(!_afkEmbed) return;
+  window.addEventListener('message', function(e){
+    if(e.source !== window.parent || !_afkOriginOk(e.origin)) return;
+    var req = _afkRequest(e.data);
+    if(!req) return;
+    var answer = function(type, found){ window.parent.postMessage({source:'chym', type:type, request:req.request, found:found}, e.origin); };
+    // A listing left open from the last search would cover the new one.
+    if(_propOverlayOpen()) closeProp();
+    _srShowCollection(req.ids, 'Results').then(function(n){ answer('shown', n); }, function(){ answer('failed', 0); });
+  });
+  // Carries nothing, so any parent may hear it; what it posts back is checked above.
+  window.parent.postMessage({source:'chym', type:'ready'}, '*');
 }
 
 // ═══ MAP STYLE: CARTO basemap in the site palette, optional satellite ═══
@@ -8329,7 +8450,8 @@ function srApplyFilters(){
   // Collection mode: show only curated properties when filters are all defaults
   if(_srCollectionMode && !type && !price && !beds && !baths && !lot && !restrict && !textQuery && selectedAreas.length === 0){
     var collectionResults = [];
-    _srCollectionIds.forEach(function(id){
+    if(_srCollectionRows.length) collectionResults = _srCollectionRows.slice();
+    else _srCollectionIds.forEach(function(id){
       var match = _findListingById(id);
       if(match) collectionResults.push(match);
     });
@@ -10577,7 +10699,7 @@ function _popupOut(el){
   el._hideT=setTimeout(function(){ if(!el.classList.contains('visible')) el.style.display='none'; },200);
 }
 function showAuthPopup(){
-  if(_acctLoggedIn) return;
+  if(_acctLoggedIn || _afkEmbed) return;
   var el=document.getElementById('authPopup');
   if(el) _popupIn(el);
 }
@@ -10595,7 +10717,7 @@ setTimeout(maybeShowAuthPopup, 1500);
 function _exitIntentDevice(){ return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); }
 function showExitPopup(){
   if(_acctLoggedIn) return;
-  if(!_exitIntentDevice()) return; // phones and tablets have no exit intent
+  if(_afkEmbed || !_exitIntentDevice()) return; // phones and tablets have no exit intent
   if(sessionStorage.getItem('cc_exit_shown')) return;
   // Not over a task in progress (chat, account or tour sheet)
   if(chatOpen) return;
@@ -12949,10 +13071,10 @@ if(MLS_GRID.enabled) {
         }
       });
     }
-    // Deep links (#property/... or #collection/...) still need the full
-    // ALL_LISTINGS set to resolve, so fire the lazy bulk init only then.
+    // #property/ links still need the full ALL_LISTINGS set to resolve, so fire
+    // the lazy bulk init only then. #collection/ fetches its own rows.
     var _townHash = window.location.hash || '';
-    if(_townHash.indexOf('#property/') === 0 || _townHash.indexOf('#collection/') === 0) {
+    if(_townHash.indexOf('#property/') === 0) {
       MLS_GRID.ensureInit().then(function(){
         if(!_checkCollectionDeepLink()) _checkPropDeepLink();
       });
@@ -12961,11 +13083,11 @@ if(MLS_GRID.enabled) {
     }
   } else {
     // Homepage: skip the eager bulk fetch. Account UI doesn't need ALL_LISTINGS.
-    // Deep links (#property/... or #collection/...) trigger ensureInit() so the
-    // resolver can find the listing once init lands.
+    // #property/ links trigger ensureInit() so the resolver can find the listing
+    // once init lands. #collection/ fetches its own rows.
     if(typeof updateAcctUI === 'function') updateAcctUI();
     var _hash = window.location.hash || '';
-    var _needsInit = _hash.indexOf('#property/') === 0 || _hash.indexOf('#collection/') === 0;
+    var _needsInit = _hash.indexOf('#property/') === 0;
     if(_needsInit) {
       MLS_GRID.ensureInit().then(function(){
         if(!_checkCollectionDeepLink()) _checkPropDeepLink();
@@ -12977,6 +13099,7 @@ if(MLS_GRID.enabled) {
     }
   }
   EVENTS.init();
+  _afkInit();
 } else if(SIMPLYRETS.enabled) {
   var isLocal = (window.location.protocol === 'file:');
   if(isLocal) {
@@ -13026,6 +13149,11 @@ function _findListingById(id) {
     if(slug === id) return l;
     var fallback = l.address + '|' + (l.city||'');
     if(fallback === id) return l;
+  }
+  // A collection's rows are fetched on their own, not into ALL_LISTINGS
+  for(var c = 0; c < _srCollectionRows.length; c++){
+    var r = _srCollectionRows[c];
+    if(r.mlsId === id || r.listingKey === id) return r;
   }
   // Also check LISTINGS (demo data)
   if(typeof LISTINGS !== 'undefined') {
