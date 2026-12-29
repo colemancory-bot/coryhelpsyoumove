@@ -1,5 +1,5 @@
-// Request handling and queries for broker-mls. The database client is passed
-// in, so test/broker-mls.test.mjs runs this under Node.
+// Request handling and queries for broker-mls. The database client and the
+// mls-documents address are passed in, so test/broker-mls.test.mjs runs this under Node.
 //
 // QUERIES: production is a small database with an 8 s statement timeout, so
 // a search runs in two steps.
@@ -17,10 +17,12 @@
 // raw_data is read for rows that already passed the indexed filters, one JSON
 // key at a time, and its values only leave the database for returned rows.
 
-import { safeEqual } from "../_shared/cron-auth.ts";
+import { brokerKeyProblem } from "../_shared/broker-auth.ts";
+import { CANOPY_SYSTEM, classifyListingId, pickCanopyTwin } from "../mls-documents/helpers.ts";
+import { DocumentsError, type DocumentsService, listDocuments, openDocument } from "./documents.ts";
 import {
-  BadRequest, DETAIL_SELECT, OFF_MARKET_STATUSES, ownPhoto, parcelNumbers, parseGet, parseSearch,
-  type SearchInput, SHOWN_STATUSES, SUMMARY_SELECT, toDetail, toSummary,
+  BadRequest, DETAIL_SELECT, type ListingRef, OFF_MARKET_STATUSES, ownPhoto, parcelNumbers, parseDocument, parseGet,
+  parseSearch, type SearchInput, SHOWN_STATUSES, SUMMARY_SELECT, toDetail, toSummary,
 } from "./helpers.ts";
 
 type Row = Record<string, unknown>;
@@ -28,12 +30,21 @@ type Row = Record<string, unknown>;
 type Query = any; // supabase-js query builder
 type Db = { from: (table: string) => Query };
 
-const MIN_KEY_LENGTH = 32;
 const PIN_CANDIDATES = 100;
 const LEASES = ["Residential Lease", "Commercial Lease"];
 const STATUS: Record<string, number> = {
   unauthorized: 401, not_configured: 503, bad_request: 400, not_found: 404,
   method_not_allowed: 405, timeout: 504, failed: 500,
+  rate_limited: 429, unsupported_type: 415, too_large: 413, mls_unavailable: 502,
+};
+const DOCUMENT_MESSAGES: Record<string, string> = {
+  not_configured: "Document access is not set up.",
+  not_found: "This document is not on the listing.",
+  rate_limited: "The MLS allows one download of a file per hour. Try this one again later.",
+  unsupported_type: "This file type cannot be opened here. Open it in the MLS.",
+  too_large: "This file is over 50 MB, too large to open here. Open it in the MLS.",
+  mls_unavailable: "Canopy MLS did not answer. Try again in a few minutes.",
+  failed: "Something went wrong.",
 };
 
 function reply(status: number, body: unknown): Response {
@@ -190,13 +201,17 @@ async function search(db: Db, body: Row): Promise<Response> {
   });
 }
 
-async function get(db: Db, body: Row): Promise<Response> {
-  const { column, value } = parseGet(body);
+async function findListing(db: Db, { column, value }: ListingRef, select: string): Promise<Row | undefined> {
   // Two MLSs could use one listing number; the winner comes first.
   const [row] = await rows(
-    gated(db.from("mls_listings").select(DETAIL_SELECT))
+    gated(db.from("mls_listings").select(select))
       .eq(column, value).order("is_winner", { ascending: false }).limit(1),
   );
+  return row;
+}
+
+async function get(db: Db, body: Row): Promise<Response> {
+  const row = await findListing(db, parseGet(body), DETAIL_SELECT);
   if (!row) return fail("not_found", "No such listing.");
   const media = await rows(
     db.from("mls_media").select("local_url").eq("listing_key", row.listing_key)
@@ -205,20 +220,61 @@ async function get(db: Db, body: Row): Promise<Response> {
   return reply(200, { listing: toDetail(row, media.map((m) => m.local_url).filter(ownPhoto)) });
 }
 
-export function createHandler({ key, db }: { key: string; db: Db }) {
+/** The Canopy number to read documents under: the listing's own, or its Canopy
+ *  twin's, since CSAR sends no documents. mls-documents can find a twin too,
+ *  but it skips the display gates and may pick a past sale of the same
+ *  address, whose disclosures came from another seller. */
+async function canopyListingId(db: Db, row: Row): Promise<string | null> {
+  const own = classifyListingId(row.listing_id);
+  if (own?.kind === "canopy") return own.id;
+  // A hidden address leaves little to group on, so a match could be a stranger.
+  if (!row.address_group_key || row.internet_address_display_yn === false) return null;
+  const statuses = SHOWN_STATUSES.includes(row.standard_status as string) ? SHOWN_STATUSES : OFF_MARKET_STATUSES;
+  const twin = pickCanopyTwin(await rows(
+    gated(db.from("mls_listings").select("listing_id,listing_key,originating_system_name,is_winner,modification_timestamp"))
+      .eq("address_group_key", row.address_group_key).eq("originating_system_name", CANOPY_SYSTEM)
+      .in("standard_status", statuses).limit(10),
+  ));
+  const ref = classifyListingId(twin?.listing_id);
+  return ref?.kind === "canopy" ? ref.id : null;
+}
+
+const DOCUMENT_LISTING_SELECT = "listing_id,standard_status,address_group_key,internet_address_display_yn";
+
+async function documents(db: Db, service: DocumentsService | undefined, key: string, body: Row): Promise<Response> {
+  const row = await findListing(db, parseGet(body), DOCUMENT_LISTING_SELECT);
+  if (!row) return fail("not_found", "No such listing.");
+  const listingId = await canopyListingId(db, row);
+  if (!listingId) return reply(200, { source: null, documents: [] });
+  return reply(200, await listDocuments(service, key, listingId));
+}
+
+async function document(db: Db, service: DocumentsService | undefined, key: string, body: Row): Promise<Response> {
+  const input = parseDocument(body);
+  const row = await findListing(db, input, DOCUMENT_LISTING_SELECT);
+  if (!row) return fail("not_found", "No such listing.");
+  const listingId = await canopyListingId(db, row);
+  if (!listingId) return fail("not_found", "This listing has no Canopy MLS documents.");
+  return reply(200, await openDocument(service, key, listingId, input.mediaKey));
+}
+
+export function createHandler({ key, db, documentsService }: { key: string; db: Db; documentsService?: DocumentsService }) {
   const secret = key.trim();
   return async function handle(req: Request): Promise<Response> {
     if (req.method !== "POST") return fail("method_not_allowed", "Only POST is allowed.");
-    if (secret.length < MIN_KEY_LENGTH) return fail("not_configured", "This service is not set up.");
-    if (!safeEqual(req.headers.get("x-broker-key") || "", secret)) return fail("unauthorized", "Not allowed.");
+    const problem = brokerKeyProblem(req, secret);
+    if (problem) return fail(problem, problem === "not_configured" ? "This service is not set up." : "Not allowed.");
     try {
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("The body must be a JSON object.");
       if (body.action === "search") return await search(db, body);
       if (body.action === "get") return await get(db, body);
-      throw new BadRequest('action must be "search" or "get".');
+      if (body.action === "documents") return await documents(db, documentsService, secret, body);
+      if (body.action === "document") return await document(db, documentsService, secret, body);
+      throw new BadRequest('action must be "search", "get", "documents" or "document".');
     } catch (e) {
       if (e instanceof BadRequest) return fail("bad_request", e.message);
+      if (e instanceof DocumentsError) return fail(e.message, DOCUMENT_MESSAGES[e.message]);
       const code = e instanceof DbError ? e.code : "";
       // The code only: a database message can quote the search or the row.
       console.error("[broker-mls] failed, code:", code || "none");

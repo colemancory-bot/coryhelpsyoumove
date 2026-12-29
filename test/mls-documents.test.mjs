@@ -1,14 +1,14 @@
 // Pure helpers behind the mls-documents edge function (admin-only Canopy
 // documents). Node 22.18+/24 strips TypeScript types, so the helper file is
-// imported directly. The function itself (auth, MLS Grid, Storage) needs Deno
-// and live secrets and is not exercised here.
+// imported directly. The function itself runs in broker-documents.test.mjs,
+// against stand-ins for Deno, the database, Storage and MLS Grid.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   classifyListingId, isValidMediaKey, pickCanopyTwin, buildDocumentsUrl,
   firstRecord, recordDocuments, findDoc, toMetadataRows, shapeDocuments,
   rowsToDocuments, latestListedSet, isStoredFresh, inDownloadCooldown,
-  buildStoragePath, resolveFileType, redactMediaUrl, parseBearer, jwtRole,
+  buildStoragePath, resolveFileType, redactMediaUrl, redactUrlsIn, parseBearer, jwtRole,
   allowedOrigin, corsHeaders, MAX_BYTES,
 } from "../supabase/functions/mls-documents/helpers.ts";
 
@@ -185,6 +185,7 @@ test("Media URLs are logged as host and path with the token removed", () => {
   assert.equal(redactMediaUrl("https://media.mlsgrid.com/docs/a.pdf?token=abc&sig=1#x"), "media.mlsgrid.com/docs/a.pdf");
   assert.equal(redactMediaUrl("https://media.mlsgrid.com/token%3Dabc%26expires%3D1/docs/a.pdf"), "media.mlsgrid.com/[redacted]/docs/a.pdf");
   assert.equal(redactMediaUrl("not a url"), "[unparseable url]");
+  assert.equal(redactUrlsIn(`error sending request for url (${MEDIA_URL}): timed out`), `error sending request for url (${r}): timed out`);
 });
 
 // ── Auth input handling ──
@@ -211,4 +212,5 @@ test("CORS allows the live site and local dev only", () => {
   assert.equal(allowedOrigin(null), null);
   assert.equal(corsHeaders("https://evil.example")["Access-Control-Allow-Origin"], undefined);
   assert.equal(corsHeaders("https://coryhelpsyoumove.com").Vary, "Origin");
+  assert.doesNotMatch(corsHeaders("https://coryhelpsyoumove.com")["Access-Control-Allow-Headers"], /broker/i);
 });

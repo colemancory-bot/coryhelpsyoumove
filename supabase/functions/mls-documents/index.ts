@@ -1,14 +1,17 @@
-// mls-documents: admin-only viewer for agent-uploaded Canopy MLS documents.
+// mls-documents: admin and broker-server viewer for agent-uploaded Canopy MLS documents.
 //
 // MLS Grid sends the documents a listing agent uploads (offer instructions,
 // seller disclosures, deeds, plats) on Property with $expand=Documents, only
 // on our broker back office (BO) feed. They are BO data: only an admin
-// (profiles.role = 'admin') may see them. CSAR (Navica) sends no documents;
+// (profiles.role = 'admin') may see them, or a server holding BROKER_MLS_KEY
+// (broker-mls, for AFK Broker, the licence holder's own back office). CSAR (Navica) sends no documents;
 // a CSAR listing is served from its Canopy twin (same address_group_key).
 //
 // Deploy: supabase functions deploy mls-documents
-//   (keep JWT verification ON: callers send the signed-in user's access token)
-// Env:    MLS_GRID_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+//   (keep JWT verification ON: an admin sends the signed-in user's access
+//    token; broker-mls sends the anon key plus x-broker-key)
+// Env:    MLS_GRID_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+//         BROKER_MLS_KEY (32+ characters; unset turns the server caller away)
 // Schema: supabase/migrations/20261221000002_mls_documents.sql
 //
 // POST {action:"list", listingId}
@@ -37,17 +40,19 @@
 // mls_grid_api_log (caller "mls-documents:<action>") like mls-sync's calls.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { BROKER_KEY_HEADER, brokerKeyProblem } from "../_shared/broker-auth.ts";
 import {
   BUCKET, CANOPY_SYSTEM, MAX_BYTES, SIGNED_URL_SECONDS,
   buildDocumentsUrl, buildStoragePath, classifyListingId, corsHeaders,
   findDoc, firstRecord, inDownloadCooldown, isStoredFresh, isValidMediaKey,
   jwtRole, latestListedSet, parseBearer, pickCanopyTwin, recordDocuments,
-  redactMediaUrl, resolveFileType, rowsToDocuments, shapeDocuments, toMetadataRows,
+  redactMediaUrl, redactUrlsIn, resolveFileType, rowsToDocuments, shapeDocuments, toMetadataRows,
 } from "./helpers.ts";
 
 const MLS_GRID_TOKEN = Deno.env.get("MLS_GRID_TOKEN") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const BROKER_MLS_KEY = Deno.env.get("BROKER_MLS_KEY") || "";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -171,7 +176,8 @@ async function downloadMedia(mediaUrl: string, caller: string, onOk: () => Promi
     res.bytes = out;
     return res;
   } catch (e) {
-    res.error = String((e as Error)?.message || e).slice(0, 200);
+    // Deno quotes the full URL, token included, in a network error.
+    res.error = redactUrlsIn(String((e as Error)?.message || e)).slice(0, 200);
     return res;
   } finally {
     clearTimeout(timer);
@@ -374,12 +380,31 @@ async function openAction(body: Record<string, unknown>, cors: Record<string, st
 }
 
 // ── Handler ──────────────────────────────────────────────────────
+async function runAction(req: Request, cors: Record<string, string>) {
+  if (!MLS_GRID_TOKEN) return fail(500, "config", "MLS Grid is not configured.", cors);
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch (_) { /* handled below */ }
+  if (body?.action === "list") return await listAction(body, cors);
+  if (body?.action === "open") return await openAction(body, cors);
+  return fail(400, "bad_request", 'action must be "list" or "open".', cors);
+}
+
 Deno.serve(async (req: Request) => {
   const cors = corsHeaders(req.headers.get("Origin"));
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return fail(405, "method", "Method not allowed", cors);
 
   try {
+    // A server presenting the broker key. It is judged on the key alone and
+    // gets no CORS headers; corsHeaders does not allow the header either, so
+    // a browser cannot come this way.
+    if (req.headers.has(BROKER_KEY_HEADER)) {
+      const problem = brokerKeyProblem(req, BROKER_MLS_KEY);
+      if (problem === "not_configured") return fail(503, problem, "This service is not set up.", {});
+      if (problem) return fail(401, problem, "Not allowed.", {});
+      return await runAction(req, {});
+    }
+
     // Auth: a signed-in user's access token, and that user must be an admin.
     // The public anon key has no user, so it is turned away here.
     const token = parseBearer(req.headers.get("Authorization"));
@@ -389,13 +414,7 @@ Deno.serve(async (req: Request) => {
     const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
     if (profile?.role !== "admin") return fail(403, "forbidden", "Documents are for the site admin only.", cors);
 
-    if (!MLS_GRID_TOKEN) return fail(500, "config", "MLS Grid is not configured.", cors);
-
-    let body: Record<string, unknown> = {};
-    try { body = await req.json(); } catch (_) { /* handled below */ }
-    if (body?.action === "list") return await listAction(body, cors);
-    if (body?.action === "open") return await openAction(body, cors);
-    return fail(400, "bad_request", 'action must be "list" or "open".', cors);
+    return await runAction(req, cors);
   } catch (e) {
     console.error("[mls-documents] error:", (e as Error)?.message || e);
     return fail(500, "internal", "Something went wrong. Try again.", cors);

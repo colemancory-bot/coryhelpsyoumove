@@ -2,6 +2,7 @@
 // mapping. No Deno or network, so test/broker-mls.test.mjs loads this in Node.
 
 import { computeRestrictionStatus } from "../_shared/restrictions.ts";
+import { isValidMediaKey } from "../mls-documents/helpers.ts";
 
 export const SHOWN_STATUSES = ["Active", "Active Under Contract", "Pending"];
 export const OFF_MARKET_STATUSES = ["Closed", "Expired", "Withdrawn", "Canceled"];
@@ -42,6 +43,7 @@ const SEARCH_KEYS = new Set([
   "minPrice", "maxPrice", "minAcres", "maxAcres", "minBeds", "minBaths", "minSqft", "sort", "limit", "offset",
 ]);
 const GET_KEYS = new Set(["action", "listingKey", "listingId"]);
+const DOCUMENT_KEYS = new Set([...GET_KEYS, "mediaKey"]);
 
 function rejectUnknownKeys(body: Row, known: Set<string>) {
   if (Object.keys(body).some((k) => !known.has(k))) throw new BadRequest("The request has a field this action does not know.");
@@ -175,8 +177,20 @@ export function parseSearch(body: Row): SearchInput {
   return input;
 }
 
-export function parseGet(body: Row): { column: "listing_key" | "listing_id"; value: string } {
+export interface ListingRef { column: "listing_key" | "listing_id"; value: string }
+
+export function parseGet(body: Row): ListingRef {
   rejectUnknownKeys(body, GET_KEYS);
+  return listingRef(body);
+}
+
+export function parseDocument(body: Row): ListingRef & { mediaKey: string } {
+  rejectUnknownKeys(body, DOCUMENT_KEYS);
+  if (!isValidMediaKey(body.mediaKey)) throw new BadRequest("mediaKey must be one that documents returned.");
+  return { ...listingRef(body), mediaKey: body.mediaKey };
+}
+
+function listingRef(body: Row): ListingRef {
   const listingKey = id(body, "listingKey");
   const listingId = mlsNumber(body);
   if (!listingKey === !listingId) throw new BadRequest("Give listingKey or listingId, one of the two.");
