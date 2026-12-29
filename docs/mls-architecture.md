@@ -93,6 +93,19 @@ Same migration, `mls-sync` action `backfill-media` (Canopy).
 - Deploy `mls-sync` and `navica-sync` with `--no-verify-jwt` (their current setting); `search-alerts` without it.
 - Rotate: update the Vault secret (`vault.update_secret`). Warm function instances keep the old value for up to 5 minutes, so expect a few 401s in that window.
 
+## broker-mls: read-only access for AFK Broker
+
+`supabase/functions/broker-mls/` lets AFK Broker (Cory's back office app, a separate repo and Supabase project) read MLS listings without holding this project's service role key. AFK Broker's server is the only caller. It sends no CORS headers, so a browser cannot use it, and it only SELECTs from `mls_listings` and `mls_media` (no writes, no MLS Grid or Navica calls).
+
+- **Call:** `POST /functions/v1/broker-mls` with header `x-broker-key` and `{"action":"search", ...}` or `{"action":"get","listingKey"|"listingId":"..."}`. The service role bearer is not accepted. A missing or wrong key is 401; a server key that is unset or under 32 characters is 503.
+- **Rows:** the public site's display gates (`mlg_can_view`, internet display opt-out, `IDX` in `mlg_can_use`, no leases), so a Canopy row licensed only for BO/VOW is left out. Unlike the site it can also return Closed, Expired, Withdrawn and Canceled rows. Shown statuses return winners only. A listing whose seller hid the address has no address, coordinates or parcel number, and a parcel search cannot find it.
+- **Fields:** an allowlist in `helpers.ts`; `raw_data` is only read one key at a time. Remarks to agents, showing and lockbox fields come back only from `get`, under `office`, and are for the broker, never a client or the public site.
+- **Queries:** a search with no town or county uses only columns of `idx_mls_listings_bulk_winners` (index-only scan). Do not add a filter or sort on another column there. Parcel number and subdivision exist only in `raw_data`, and off-market rows have no covering index, so those searches answer 400 unless a town, county or listing number narrows them first.
+- **Set the key:** make one with `openssl rand -hex 32`, then `supabase secrets set BROKER_MLS_KEY=<value>` here and the same value as `CHYM_BROKER_KEY` in AFK Broker.
+- **Rotate:** set a new value in both places. There is one key at a time, so AFK Broker gets 401s until both sides match.
+- **Deploy:** `supabase functions deploy broker-mls --no-verify-jwt` (the caller has no Supabase JWT).
+- **Tests:** `test/broker-mls.test.mjs`.
+
 ## Site-Side Reader
 - `app.js` MLS_GRID section loads only `is_winner=true` rows from Supabase, plus a small sibling projection for loser attribution (`listing_id`, `originating_system_name`, `attribution_contact`).
 - `_attachMlsSources` builds the `mlsSources` array on each listing from the sibling map. Replaces the old client-side `_deduplicateListings` (deleted).
