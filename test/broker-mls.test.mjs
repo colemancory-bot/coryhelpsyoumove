@@ -59,6 +59,7 @@ const CSAR_ROW = {
   private_remarks: "Gate code 1234", showing_instructions: "Call first", showing_contact_name: "Pat", showing_contact_phone: "8285550100",
   showing_contact_type: "Agent", lock_box_type: "Combo", lock_box_location: "Front door", lock_box_serial_number: "777",
   occupant_type: "Vacant", list_agent_phone: "8285550101", list_agent_email: "pat@example.com", list_office_phone: "8285550102",
+  appliances: ["Refrigerator", "Washer/Dryer"], association_name: "Moss Creek POA", x_furnished: ["Partially"], x_exclusions: "Porch swing", x_gas: ["Propane Tank: Leased"],
   x_inclusions: ["Refrigerator", "Range"], x_road_surface: ["Gravel"], x_road_upkeep: null, x_road_upkeep_csar: "Private",
   x_restriction_note: null, x_restriction_note_csar: "562/670",
 };
@@ -70,6 +71,8 @@ const CANOPY_ROW = {
   bedrooms_total: 0, bathrooms_total_integer: 0, bathrooms_half: 0, living_area: null, year_built: null,
   restrictions: ["No Restrictions"], association_fee: 250, association_fee_frequency: "Annually",
   x_parcel: "7642831234", x_subdivision: "None", x_inclusions: null,
+  // Canopy has no Gas field, and the syncs store "" and [] for nothing.
+  appliances: [], association_name: "", x_furnished: null, x_exclusions: null, x_gas: null,
   x_road_surface: "Paved,Gravel", x_road_upkeep: ["Private Maintained Road"], x_road_upkeep_csar: null,
   x_restriction_note: "See deed", x_restriction_note_csar: null,
   // mls-sync does not fill these for Canopy; the raw keys do.
@@ -266,7 +269,7 @@ test("parcel numbers match on digits whatever the feed's punctuation, and exactl
 const SUMMARY_KEYS = ["listingKey", "listingId", "mls", "status", "price", "closePrice", "address", "streetNumber", "streetName", "streetSuffix", "unit",
   "town", "state", "zip", "county", "type", "subType", "beds", "bathsFull", "bathsHalf", "sqft", "acres", "yearBuilt", "subdivision", "parcelNumbers",
   "restrictionStatus", "daysOnMarket", "photo", "listAgent", "listOffice", "updatedAt"];
-const DETAIL_KEYS = [...SUMMARY_KEYS, "lat", "lng", "remarks", "inclusions", "restrictions", "restrictionsNote", "hoaFee", "hoaFrequency", "utilities",
+const DETAIL_KEYS = [...SUMMARY_KEYS, "lat", "lng", "remarks", "inclusions", "exclusions", "appliances", "furnished", "gas", "associationName", "restrictions", "restrictionsNote", "hoaFee", "hoaFrequency", "utilities",
   "zoning", "views", "waterfront", "taxAnnual", "listDate", "closeDate", "photos", "office"];
 
 test("a CSAR search result: exactly the contract's fields, no back office data", async () => {
@@ -293,6 +296,7 @@ test("a CSAR detail: back office fields under office, photos from our bucket onl
   assert.deepEqual(l.photos, [`${R2}listings/26049180/a.jpg`, `${R2}listings/26049180/b.jpg`]);
   assert.deepEqual(l.utilities, { water: ["Well"], sewer: ["Septic Tank"], heating: ["Heat Pump"], roadSurface: ["Gravel"], roadMaintenance: "Private" });
   assert.equal(l.inclusions, "Refrigerator, Range");
+  assert.deepEqual([l.exclusions, l.appliances, l.furnished, l.gas, l.associationName], ["Porch swing", ["Refrigerator", "Washer/Dryer"], "Partially", ["Propane Tank: Leased"], "Moss Creek POA"]);
   assert.equal(l.restrictionsNote, "562/670");
   assert.equal(l.zoning, null);
   assert.deepEqual(l.office, {
@@ -311,7 +315,8 @@ test("a Canopy detail: land with no beds, raw-only back office fields, a closed 
   assert.equal(l.unit, "4");
   assert.equal(l.closePrice, 480000);
   assert.equal(l.closeDate, "2026-11-02");
-  for (const k of ["beds", "bathsFull", "bathsHalf", "sqft", "yearBuilt", "subdivision", "inclusions"]) assert.equal(l[k], null, k);
+  for (const k of ["beds", "bathsFull", "bathsHalf", "sqft", "yearBuilt", "subdivision", "inclusions", "exclusions", "furnished", "associationName"]) assert.equal(l[k], null, k);
+  assert.deepEqual([l.appliances, l.gas], [[], []]);
   assert.deepEqual(l.parcelNumbers, ["7642831234"]);
   assert.equal(l.restrictionStatus, "restricted", "an HOA fee counts, as on the site");
   assert.equal(l.hoaFee, 250);
