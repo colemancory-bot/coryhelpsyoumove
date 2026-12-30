@@ -283,6 +283,11 @@ export function redactMediaUrl(url: unknown): string {
   }
 }
 
+// Text that may quote a MediaURL, with every URL in it redacted.
+export function redactUrlsIn(message: string): string {
+  return message.replace(/https?:\/\/[^\s"')]+/gi, (url) => redactMediaUrl(url));
+}
+
 // The token from "Authorization: Bearer <token>", or null.
 export function parseBearer(header: string | null | undefined): string | null {
   const m = /^Bearer\s+(\S+)\s*$/i.exec(String(header || ""));
