@@ -26,7 +26,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 require('../sunview.js');
-const {states, pin, _: {sunDay, at, N, SEASONS}} = globalThis.SunView;
+const {states, pin, _: {sunDay, at, N, SEASONS, RINGS, GN, TN}} = globalThis.SunView;
 const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'skyline'), DATA = path.join(__dirname, 'data');
 const RULES = 1; // raise it to have every listing worked out again
 const R = 6371008.8, BEND = 1.17 * 2 * R, RAD = Math.PI / 180, EYE = 4; // metres; light bends over the curve
@@ -215,6 +215,25 @@ function treeTops(tiles, map, spot, e, s, n, green){
     return top;
   });
 }
+// The ground and the trees close to the home, for drawing them where they stand (sunview.js
+// near()). ground: its angle on each ring around the spot, every 3 degrees. trees: one byte per
+// direction and gap between rings: 0 for none, else the highest top there in steps of 0.6
+// degrees from -30, rounded down, plus 128 when it stays green in winter.
+function nearby(tiles, map, spot, e, s, green){
+  const g = Buffer.alloc(RINGS.length * GN * 2), t = Buffer.alloc((RINGS.length - 2) * TN);
+  RINGS.forEach((d, k) => { for(let i = 0; i < GN; i++){ const q = go(spot.lat, spot.lon, i * 360 / GN, d); g.writeInt16LE(Math.round(Math.atan2(height(tiles, 13, q[0], q[1]) - spot.elev - EYE, d) / RAD * 100), (k * GN + i) * 2); } });
+  for(let k = 1; k < RINGS.length - 1; k++) for(let i = 0; i < TN; i++){
+    let top = -99, where = null;
+    for(const off of [-0.25, 0.25]) for(let a = (i + off) * 360 / TN, d = RINGS[k]; d < RINGS[k + 1]; d += 1.5){
+      const h = map.out[Math.round(map.r + (s - d * Math.cos(a * RAD)) / map.step) * map.w + Math.round(map.r + (e + d * Math.sin(a * RAD)) / map.step)];
+      if(h < 3) continue;
+      const q = go(spot.lat, spot.lon, a, d), v = Math.atan2(height(tiles, 13, q[0], q[1]) + h - spot.elev - EYE, d) / RAD;
+      if(v > top){ top = v; where = q; }
+    }
+    if(where && top > -30) t[(k - 1) * TN + i] = Math.min(127, 1 + Math.floor((top + 30) / 0.6)) + (green(where[0], where[1]) ? 128 : 0);
+  }
+  return {ground: g.toString('base64'), trees: t.toString('base64')};
+}
 const farTop = (s, i) => Math.max(s.layers[2][i], s.layers[3][i], s.layers[4][i], s.layers[5][i]);
 // Widest run of directions, in degrees, and which ones.
 function widest(ok){
@@ -255,10 +274,10 @@ async function build(lat, lon, said, force, tiles, map){
   // Draw from the pin itself unless a tree stands on it.
   const s = spots[0].arc >= 20 ? spots[0] : look(spots.slice().sort((a, b) => b.arc - a.arc)[2].at, N);
   const pines = treeTops(tiles, map, s, s.at[0], s.at[1], N, evergreen);
-  const sun = {};
+  const near = nearby(tiles, map, s, s.at[0], s.at[1], evergreen), sun = {};
   for(const k of Object.keys(SEASONS)){
-    const near = spots.map(t => sunDay(lat, lon, k, t.all)), wide = [main, ...ring].map(t => sunDay(lat, lon, k, t.hor)), raw = sunDay(lat, lon, k, s.all);
-    const time = f => agree(wide.map(d => d[f])) == null ? null : agree(near.map(d => d[f]));
+    const close = spots.map(t => sunDay(lat, lon, k, t.all)), wide = [main, ...ring].map(t => sunDay(lat, lon, k, t.hor)), raw = sunDay(lat, lon, k, s.all);
+    const time = f => agree(wide.map(d => d[f])) == null ? null : agree(close.map(d => d[f]));
     sun[k] = {up: time('up'), down: time('down'), raw};
   }
   // Face the middle of the widest clear stretch of far ridges, leaning to sunset.
@@ -269,7 +288,8 @@ async function build(lat, lon, said, force, tiles, map){
     if(v > top){ top = v; face = c; }
   }
   const named = peaks(s).filter(p => p.el > at(s.trees, p.az)).map(p => ({...p, az: +p.az.toFixed(2), el: +p.el.toFixed(2)}));
-  return {shown: true, said, face, sun, peaks: named, arc: Math.round(mid), angles: pack([...visible(s.layers), s.trees, pines])};
+  // Height of the land at the pin, to the nearest 10 feet: the map is not finer than that.
+  return {shown: true, said, ft: Math.round(main.elev * 0.328084) * 10, face, sun, peaks: named, arc: Math.round(mid), angles: pack([...visible(s.layers), s.trees, pines]), near};
 }
 
 // ---------- The nightly run ----------

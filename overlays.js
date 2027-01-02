@@ -116,6 +116,8 @@
     };
     var ICO = {
       back: SV('<path d="M15 5l-7 7 7 7"/>'),
+      grow: SV('<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>'),
+      close: SV('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>'),
       heart: SV('<path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>'),
       share: SV('<path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/>'),
       print: SV('<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>'),
@@ -216,9 +218,11 @@
             <p class="lv-sub">Skyline and sun</p>
             <div class="lv-sky-view">
               <div class="lv-sky-look" tabindex="0" role="group" aria-label="Skyline. Drag, or use the left and right arrow keys, to look around"><canvas role="img"></canvas></div>
+              <p class="lv-sky-elev" hidden></p>
               <p class="lv-sky-hint" aria-hidden="true">Drag to look around</p>
               <button type="button" class="icon-btn on-photo press lv-sky-turn" data-sky="-1" aria-label="Turn left">${ICO.back}</button>
               <button type="button" class="icon-btn on-photo press lv-sky-turn is-next" data-sky="1" aria-label="Turn right">${ICO.back}</button>
+              <button type="button" class="icon-btn on-photo press lv-sky-grip" data-sky-big aria-expanded="false" aria-label="Open the large view">${ICO.grow}${ICO.close}</button>
             </div>
             <div class="lv-sky-ctl">
               <div class="seg" role="group" aria-label="Season">

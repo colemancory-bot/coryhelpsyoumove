@@ -102,12 +102,17 @@ test("every named peak parses", () => {
   for (const p of B.PEAKS) assert.ok(p[0] && p[1] > 34 && p[1] < 37 && p[2] < -82 && p[2] > -85 && p[3] >= 1000 && p[3] < 2100, p.join());
 });
 
-test("no drawn tree rises above the tree map, and evergreens top the woods only where it has them", () => {
-  const trees = new Float32Array(S.N).map((_, i) => (i < 360 ? 6 + 4 * Math.sin(i / 20) : -20)), pines = new Float32Array(S.N).map((_, i) => (i < 120 ? trees[i] : -20));
-  const all = S.plant(trees, pines).flat();
-  assert.ok(all.length > 100);
-  for (const t of S.plant(trees, pines)[0]) if (t.green) assert.ok(t.a < 61);
-  for (const t of all) {
-    assert.ok(t.top <= S.at(trees, t.a) + 0.01, `${t.a}: ${t.top}`);
+test("trees are drawn only where the tree map has them, at its height or lower, standing on the real ground", async () => {
+  // A hill rising to the west with woods on it; open, falling ground to the east.
+  const t = land((e, n) => 900 - e * 200 + (e < -9 && e > -12 ? 900 : 0));
+  const s = await B.build(LAT, LNG, "", true, t, wood((e) => (e < -60 ? 20 : 0)));
+  const n = S.near(s.near), all = S.plant(n).flat();
+  assert.ok(S.at(n.ground[8], 270) > 5 && S.at(n.ground[8], 90) < -5, "the hill rises behind and falls in front");
+  assert.ok(all.length > 50 && s.ft > 2900 && s.ft < 3000);
+  for (const q of all) {
+    const a = ((q.a % 360) + 360) % 360;
+    assert.ok(a > 180 && a < 360, `tree at ${a}`);
+    const h = q.d * (Math.tan((q.top * Math.PI) / 180) - Math.tan((q.base * Math.PI) / 180));
+    assert.ok(h > 0 && h < 34, `height ${h}`);
   }
 });

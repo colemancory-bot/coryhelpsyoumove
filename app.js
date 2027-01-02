@@ -6290,6 +6290,8 @@ window.addEventListener('popstate', function(e) {
     closeCompare(true); // keeps the page locked when search is open under it
     return;
   }
+  // Back with the large skyline open closes only that (_lvSkyWatch).
+  if(_lv.sky && _lv.sky.big && _lv.sky.big()){ _lv.skyBack = true; _lv.sky.shrink(); _lv.skyBack = false; return; }
   // Back with the photo viewer open closes the viewer only.
   if (_lv.viewer && document.querySelector('.mv[data-state="open"]')) {
     var _v = _lv.viewer; _lv.viewer = null; _v.close();
@@ -6605,11 +6607,16 @@ function _lvSkyWatch(l, seq){
       if(!ok || seq !== _lv.seq || _lv.sky) return;
       var me = document.querySelector('script[src*="sunview.js"]').getAttribute('src');
       var sky = _lv.sky = SunView.mount(el, {base: me.replace(/sunview\.js.*$/, 'skyline/'), key: l.listingKey, lat: lat, lng: lng, reduced: _lvReduced,
+        // The large view gets its own history entry, like the photo viewer, so Back closes it.
+        big: function(on){
+          if(on){ try { history.pushState({page: 'lightbox'}, '', window.location.pathname + window.location.search + '#look'); } catch(e){} }
+          else if(!_lv.skyBack && history.state && history.state.page === 'lightbox'){ _lbJustClosed = true; history.back(); }
+        },
         indicator: function(seg, b, now){ if(window.Motion) Motion.indicator(seg, b, {instant: now}); }});
       sky.ready.then(function(on){
         if(!on || seq !== _lv.seq) return;
         _lvSet('lvSkyNote', (sky.said === 'winter' ? 'The listing says this is a winter view, so leaves may hide it the rest of the year. ' : sky.said ? 'The listing says there is a mountain or long range view. ' : '') +
-          'This drawing is worked out from maps of the land and of tree heights, at the map pin. In winter, trees that lose their leaves are drawn bare, going by winter satellite photos. The mix and shape of the trees and the open ground in front are drawn in, not mapped. Sun times count every tree. The tree map is a few years old, and it cannot show buildings or which way the windows face, so see the view in person. Elevation: USGS, Mapzen Terrain Tiles. Trees: Meta and World Resources Institute, CC BY 4.0, and Copernicus Sentinel.');
+          'This drawing is worked out from maps of the land and of tree heights, at the map pin. In winter, trees that lose their leaves are drawn bare, going by winter satellite photos. The shape and mix of the trees and the color of the ground are drawn in, not mapped. Sun times count every tree. The tree map is a few years old, and it cannot show buildings or which way the windows face, so see the view in person. Elevation: USGS, Mapzen Terrain Tiles. Trees: Meta and World Resources Institute, CC BY 4.0, and Copernicus Sentinel.');
         _lvFadeIn(el);
       });
     });
