@@ -10,6 +10,7 @@ exclude:
   - marketing/
   - stitch-designs/
   - workers/
+  - scripts/data/
   - package.json
   - package-lock.json
   - README.md

@@ -3,6 +3,7 @@
 //
 //   node scripts/skyline-build.js              new and changed listings only
 //   node scripts/skyline-build.js --all        everything again
+//   node scripts/skyline-build.js --shown      the ones on the site now, again
 //   node scripts/skyline-build.js --only 26049180,CAR4359738   these MLS numbers
 //
 // Runs every night from .github/workflows/skyline.yml. Writes skyline/index.json (listing
@@ -20,7 +21,8 @@
 //
 // Sources: elevation from Terrain Tiles on AWS Open Data. Tree heights from the Meta and
 // World Resources Institute 1 m canopy height map (CC BY 4.0), satellite photos mostly from
-// 2018 to 2020. Peak names from USGS GNIS (scripts/data/skyline-peaks.json).
+// 2018 to 2020. Which trees stay green in winter: scripts/data/evergreen.json, from Copernicus
+// Sentinel-2 photos taken in January and February. Peak names from USGS GNIS (scripts/data/skyline-peaks.json).
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 require('../sunview.js');
@@ -32,6 +34,12 @@ const LOD = [[13, 2500], [11, 13000], [9, 65000]];       // [tile zoom, out to m
 const BANDS = [1500, 4000, 9000, 18000, 36000, 65000];   // ridge layers, near to far
 const NEAR = 40, TREES = [12, 390];                      // metres; closer than 12 is the home itself
 const PEAKS = require('./data/skyline-peaks.json');
+const EG = require('./data/evergreen.json'), EGB = zlib.gunzipSync(fs.readFileSync(path.join(DATA, 'evergreen.bin.gz')));
+// Does the forest at this point stay green in winter? Off the map: yes, so nothing is drawn bare unproven.
+function evergreen(lat, lon){
+  const p = px(EG.zoom, lat, lon), x = Math.round(p[0]) - EG.x, y = Math.round(p[1]) - EG.y, i = y * EG.w + x;
+  return x < 0 || y < 0 || x >= EG.w || y >= EG.h || !!(EGB[i >> 3] >> (7 - (i & 7)) & 1);
+}
 
 // The middle of a set of times when they agree, else null (also when any is missing).
 function agree(list){
@@ -193,14 +201,16 @@ function scan(tiles, lat, lon, n){
   return {lat, lon, elev: e0, layers: L, hor: L[0].map((_, i) => Math.max(...L.map(a => a[i]))), whole};
 }
 // Angle of the highest tree top in each direction, seen from e metres east and s metres
-// south of the pin.
-function treeTops(tiles, map, spot, e, s, n){
+// south of the pin: every tree, then only those that stay green in winter.
+function treeTops(tiles, map, spot, e, s, n, green){
   return Float32Array.from({length: n}, (_, i) => {
     let top = -9; const a = i * 360 / n;
     for(let d = TREES[0]; d <= TREES[1]; d += 1.5){
       const x = Math.round(map.r + (e + d * Math.sin(a * RAD)) / map.step), y = Math.round(map.r + (s - d * Math.cos(a * RAD)) / map.step), t = map.out[y * map.w + x];
       if(t < 2) continue; // grass and shrubs
-      const q = go(spot.lat, spot.lon, a, d); top = Math.max(top, Math.atan2(height(tiles, 13, q[0], q[1]) + t - spot.elev - EYE, d) / RAD);
+      const q = go(spot.lat, spot.lon, a, d);
+      if(green && !green(q[0], q[1])) continue;
+      top = Math.max(top, Math.atan2(height(tiles, 13, q[0], q[1]) + t - spot.elev - EYE, d) / RAD);
     }
     return top;
   });
@@ -244,6 +254,7 @@ async function build(lat, lon, said, force, tiles, map){
   if(!force && mid < 20) return {shown: false, why: 'trees'};
   // Draw from the pin itself unless a tree stands on it.
   const s = spots[0].arc >= 20 ? spots[0] : look(spots.slice().sort((a, b) => b.arc - a.arc)[2].at, N);
+  const pines = treeTops(tiles, map, s, s.at[0], s.at[1], N, evergreen);
   const sun = {};
   for(const k of Object.keys(SEASONS)){
     const near = spots.map(t => sunDay(lat, lon, k, t.all)), wide = [main, ...ring].map(t => sunDay(lat, lon, k, t.hor)), raw = sunDay(lat, lon, k, s.all);
@@ -258,7 +269,7 @@ async function build(lat, lon, said, force, tiles, map){
     if(v > top){ top = v; face = c; }
   }
   const named = peaks(s).filter(p => p.el > at(s.trees, p.az)).map(p => ({...p, az: +p.az.toFixed(2), el: +p.el.toFixed(2)}));
-  return {shown: true, said, face, sun, peaks: named, arc: Math.round(mid), angles: pack([...visible(s.layers), s.trees])};
+  return {shown: true, said, face, sun, peaks: named, arc: Math.round(mid), angles: pack([...visible(s.layers), s.trees, pines])};
 }
 
 // ---------- The nightly run ----------
@@ -284,7 +295,7 @@ const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } 
 const lines = o => '{\n' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(o[k])).join(',\n') + '\n}\n';
 async function main(){
   const arg = n => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1]; };
-  const only = arg('--only') && arg('--only').split(','), redo = process.argv.includes('--all');
+  const only = arg('--only') && arg('--only').split(','), redo = process.argv.includes('--all'), again = process.argv.includes('--shown');
   const F = {index: path.join(OUT, 'index.json'), seen: path.join(DATA, 'skyline-seen.json')};
   const index = read(F.index, {}), seen = read(F.seen, {}), over = read(path.join(DATA, 'skyline-overrides.json'), {on: [], off: []});
   const rows = await listings(), had = Object.keys(seen).length;
@@ -300,7 +311,7 @@ async function main(){
   const drop = k => { delete index[k]; fs.rmSync(path.join(OUT, k + '.json'), {force: true}); };
   for(const k of new Set([...Object.keys(seen), ...Object.keys(index)])) if(!want.has(k)){ delete seen[k]; drop(k); }
   const part = (arg('--part') || '0/1').split('/').map(Number); // a slice of a long first run
-  const todo = [...want].filter((_, i) => i % part[1] === part[0]).filter(([k, w]) => only ? only.includes(w.id) : redo || !seen[k] || seen[k].split(' ').slice(0, -1).join(' ') !== w.mark);
+  const todo = [...want].filter((_, i) => i % part[1] === part[0]).filter(([k, w]) => only ? only.includes(w.id) : again ? k in index : redo || !seen[k] || seen[k].split(' ').slice(0, -1).join(' ') !== w.mark);
   console.log(rows.length + ' listings, ' + want.size + ' state a view, ' + todo.length + ' to work out');
   const why = {}; let failed = 0;
   const save = () => { fs.writeFileSync(F.index, lines(index)); fs.writeFileSync(F.seen, lines(seen)); };

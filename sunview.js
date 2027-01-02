@@ -68,7 +68,8 @@
     return w + ', sun times depend on the exact spot on the property, so none are given here.';
   }
 
-  // Angles are stored as 16 bit hundredths of a degree, base64: six ridge layers, then trees.
+  // Angles are stored as 16 bit hundredths of a degree, base64: six ridge layers,
+  // then all trees, then the trees that stay green in winter.
   function unpack(s){
     var b = atob(s), a = new Float32Array(b.length / 2), out = [];
     for(var i = 0; i < a.length; i++){ var v = b.charCodeAt(2 * i) | b.charCodeAt(2 * i + 1) << 8; a[i] = (v > 32767 ? v - 65536 : v) / 100; }
@@ -83,7 +84,7 @@
     return indexP.then(function(ix){
       if(!key || !Object.prototype.hasOwnProperty.call(ix, key) || ix[key] !== pin(lat, lon)) return null;
       return json(base + encodeURIComponent(key) + '.json?p=' + ix[key], sig).then(function(s){
-        var L = unpack(s.angles); s.lat = lat; s.lon = lon; s.trees = L.pop(); s.layers = L;
+        var L = unpack(s.angles); s.lat = lat; s.lon = lon; s.pines = L.pop(); s.trees = L.pop(); s.layers = L;
         s.hor = new Float32Array(N);
         for(var i = 0; i < N; i++) s.hor[i] = Math.max.apply(null, L.map(function(a){ return a[i]; }));
         return s;
@@ -124,6 +125,28 @@
         min = west ? (d.down || 1080) - 25 : (d.up || 480) + 25;
         min = Math.round(min / 5) * 5; rng.value = min; txt.textContent = say(s, season);
       }
+      // Leafless trees: trunks and branches up to the height the leaves reach in summer, with
+      // the view showing between them. The same trees every time (no Math.random).
+      function bare(c, Y){
+        var seed = 7; function rnd(){ seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+        function limb(px1, py1, ang, len, wd, deep){
+          var x2 = px1 + Math.sin(ang) * len, y2 = py1 - Math.cos(ang) * len;
+          x.lineWidth = wd; x.beginPath(); x.moveTo(px1, py1); x.lineTo(x2, y2); x.stroke();
+          if(!deep) return;
+          for(var j = 0; j < 3; j++){ var f = 0.45 + 0.27 * j; limb(px1 + (x2 - px1) * f, py1 + (y2 - py1) * f, ang + (j % 2 ? -1 : 1) * (0.45 + rnd() * 0.35), len * (0.5 - j * 0.08), wd * 0.6, deep - 1); }
+        }
+        x.strokeStyle = rgb(mix(c[3], [44, 38, 32], 0.6)); x.lineCap = 'round';
+        for(var q = 3; q < W; q += 7 + rnd() * 9){
+          var a = left + q / k, t = Y(at(s.trees, a)), g = Math.min(H, Y(at(s.pines, a)));
+          if(g - t < 3 || t > H) { rnd(); continue; } // green here, or no tree
+          var tall = Math.min(78, Math.max(16, (H - t) * 0.75)) * (0.8 + rnd() * 0.2), lean = (rnd() - 0.5) * 0.12, foot = Math.min(H, g);
+          x.globalAlpha = 0.85; x.lineWidth = Math.max(1, tall / 34);
+          x.beginPath(); x.moveTo(q, foot); x.lineTo(q, t + tall * 0.55); x.stroke();
+          limb(q, t + tall * 0.55, lean, tall * 0.55, Math.max(0.9, tall / 42), 2);
+          for(var b = 0; b < 4; b++) limb(q, t + tall * (0.5 + b * 0.13), (b % 2 ? -1 : 1) * (0.6 + rnd() * 0.35), tall * (0.28 + rnd() * 0.1), Math.max(0.7, tall / 60), 1);
+        }
+        x.globalAlpha = 1; x.lineCap = 'butt';
+      }
       function draw(){
         ask = 0;
         var p = sunAt(s.lat, s.lon, season, min), c = pal(p.el), hi = Math.max.apply(null, s.hor);
@@ -147,9 +170,12 @@
           for(i = 0; i <= W + 2; i += 2) x.lineTo(i, Y(at(s.layers[b], left + i / k)));
           x.lineTo(W, H); x.fillStyle = rgb(tone); x.fill();
         }
-        // Trees close to the home, in front of everything.
+        // Trees close to the home, in front of everything. In winter only the ones that
+        // stay green keep their leaves.
+        var full = season === 'winter' ? s.pines : s.trees;
+        if(full !== s.trees) bare(c, Y);
         x.beginPath(); x.moveTo(0, H);
-        for(i = 0; i <= W + 2; i += 2) x.lineTo(i, Math.min(H, Y(at(s.trees, left + i / k)) + (i % 6 ? 1.5 : -1.5)));
+        for(i = 0; i <= W + 2; i += 2) x.lineTo(i, Math.min(H, Y(at(full, left + i / k)) + (at(full, left + i / k) < -8 ? 0 : i % 6 ? 1.5 : -1.5)));
         x.lineTo(W, H); x.fillStyle = rgb(mix(c[3], [10, 16, 12], 0.45)); x.fill();
         // Named peaks in one row. The tallest on the skyline get a label first; a
         // name with no room is left out.
@@ -191,7 +217,10 @@
         if(b.hasAttribute('data-sky')){ box.scrollBy({left: +b.getAttribute('data-sky') * VW * 0.6, behavior: kbd || o.reduced() ? 'auto' : 'smooth'}); return; }
         season = b.getAttribute('data-season'); var was = min;
         el.querySelectorAll('[data-season]').forEach(function(q){ q.setAttribute('aria-pressed', q === b ? 'true' : 'false'); });
-        o.indicator(b.parentNode, b, kbd); txt.textContent = say(s, season); min = was; later();
+        o.indicator(b.parentNode, b, kbd); txt.textContent = say(s, season);
+        // Keep the time of day, unless it is dark by then in this season.
+        if(sunAt(s.lat, s.lon, season, was).el < 0) start(); else min = was;
+        later();
       };
       box.onscroll = ends;
       rng.oninput = function(){ min = +rng.value; later(); };

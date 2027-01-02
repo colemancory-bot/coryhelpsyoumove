@@ -66,7 +66,7 @@ test("open land and no trees: shown, facing the ridge, sunset brought forward", 
   assert.ok(s.shown && s.face > 225 && s.face < 315, `faces ${s.face}`);
   const flat = S.sunDay(LAT, LNG, "spring", new Float32Array(720));
   assert.ok(s.sun.spring.down < flat.down - 10);
-  assert.equal(S.unpack(s.angles).length, 7);
+  assert.equal(S.unpack(s.angles).length, 8);
 });
 
 test("tall trees all round hide it; trees on the far side do not", async () => {
