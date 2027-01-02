@@ -215,7 +215,8 @@
           <div class="lv-sky" id="lvSky" hidden>
             <p class="lv-sub">Skyline and sun</p>
             <div class="lv-sky-view">
-              <div class="lv-sky-scroll" tabindex="0" role="group" aria-label="Skyline, scroll sideways to turn"><canvas role="img"></canvas></div>
+              <div class="lv-sky-look" tabindex="0" role="group" aria-label="Skyline. Drag, or use the left and right arrow keys, to look around"><canvas role="img"></canvas></div>
+              <p class="lv-sky-hint" aria-hidden="true">Drag to look around</p>
               <button type="button" class="icon-btn on-photo press lv-sky-turn" data-sky="-1" aria-label="Turn left">${ICO.back}</button>
               <button type="button" class="icon-btn on-photo press lv-sky-turn is-next" data-sky="1" aria-label="Turn right">${ICO.back}</button>
             </div>
