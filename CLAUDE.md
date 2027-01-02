@@ -48,7 +48,7 @@ Motion: every animation goes through `motion.js` (`window.Motion`). Only transfo
 
 - `index.html`, `app.js`: homepage and all app logic (overlays, search, compare, chat, town page injection)
 - `overlays.js`: every popup and overlay's markup, one template function each, injected before `app.js` on the homepage, town and landing pages
-- `sunview.js`: the "Skyline and sun" block on a listing (ridgeline and sun times from elevation tiles). `app.js` loads it only when the MLS entry lists a mountain or long range view; it hides itself unless the land is open to far ridges. It must never claim a view on its own (rules in its header, held by `test/sunview.test.mjs`)
+- `sunview.js`: draws the "Skyline and sun" block on a listing from `skyline/<listing key>.json`. Those files are generated: `scripts/skyline-build.js` decides every night (`.github/workflows/skyline.yml`) which listings qualify (view stated in the MLS, land open, trees clear) and never claims a view on its own say. Do not edit them by hand. To force one on or off, put its MLS number in `scripts/data/skyline-overrides.json`. Tests: `test/sunview.test.mjs`
 - `lead-send.js`: saves a lead and forwards it to the CRM on the two pages that do not load `app.js` (seller quiz, home value page); has its own `?v=`
 - `css/*.css`: style partials. `styles.css` is generated from them by `node scripts/build-css.js`; never edit `styles.css` directly
 - `towns/*.html`: town landing pages, hand-edited

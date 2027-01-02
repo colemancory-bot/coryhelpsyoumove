@@ -6576,10 +6576,11 @@ function _lvMapWatch(l, seq){
   _lv.themeMo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 }
 
-// Skyline and sun (#lvSky, sunview.js). Only when the MLS entry itself lists a
-// mountain or long range view; sunview.js then also checks that the land is open.
-// No coordinates (or the seller hid the address): nothing. The module and its
-// elevation tiles load when the Location section comes near, never on open.
+// Skyline and sun (#lvSky, sunview.js). Shown only for listings in skyline/index.json,
+// which scripts/skyline-build.js writes every night: the MLS entry states a mountain or
+// long range view, the land is open to far ridges and trees leave it clear. No
+// coordinates (or the seller hid the address): nothing. Loads when the Location
+// section comes near, never on open.
 var _lvSkyP = null;
 function _lvSkyLoad(){
   if(window.SunView) return Promise.resolve(true);
@@ -6599,17 +6600,17 @@ function _lvSkyWatch(l, seq){
   var lat = Number(l.lat), lng = Number(l.lng);
   if(!el || !mc || !o || !lat || !lng || !('IntersectionObserver' in window)) return;
   var start = function(){
-    // The MLS view field arrives with the listing's other details.
-    Promise.resolve(l._rowWait).then(function(){
-      var view = l.mlsMore && l.mlsMore.feat && l.mlsMore.feat.view;
-      if(seq !== _lv.seq || !/mountain|long range/i.test(view || '')) return;
-      return _lvSkyLoad().then(function(ok){
-        var said = ok && seq === _lv.seq && SunView.states(view);
-        if(!said || _lv.sky) return;
-        _lvSet('lvSkyNote', (said === 'winter' ? 'The listing says this is a winter view, so leaves may hide it the rest of the year. ' : 'The listing says there is a mountain or long range view. ') +
-          'This drawing shows the shape of the land from elevation maps. It cannot show trees, buildings or which way the windows face, and it uses the map pin, so see the view in person. Elevation data: USGS, Mapzen Terrain Tiles.');
-        _lv.sky = SunView.mount(el, {lat: lat, lng: lng, reduced: _lvReduced, indicator: function(seg, b, now){ if(window.Motion) Motion.indicator(seg, b, {instant: now}); }});
-        _lv.sky.ready.then(function(on){ if(on && seq === _lv.seq) _lvFadeIn(el); });
+    if(seq !== _lv.seq || _lv.sky) return;
+    _lvSkyLoad().then(function(ok){
+      if(!ok || seq !== _lv.seq || _lv.sky) return;
+      var me = document.querySelector('script[src*="sunview.js"]').getAttribute('src');
+      var sky = _lv.sky = SunView.mount(el, {base: me.replace(/sunview\.js.*$/, 'skyline/'), key: l.listingKey, lat: lat, lng: lng, reduced: _lvReduced,
+        indicator: function(seg, b, now){ if(window.Motion) Motion.indicator(seg, b, {instant: now}); }});
+      sky.ready.then(function(on){
+        if(!on || seq !== _lv.seq) return;
+        _lvSet('lvSkyNote', (sky.said === 'winter' ? 'The listing says this is a winter view, so leaves may hide it the rest of the year. ' : sky.said ? 'The listing says there is a mountain or long range view. ' : '') +
+          'This drawing is worked out from maps of the land and of tree heights, at the map pin. The tree map is a few years old, and it cannot show buildings or which way the windows face, so see the view in person. Elevation: USGS, Mapzen Terrain Tiles. Trees: Meta and World Resources Institute, CC BY 4.0.');
+        _lvFadeIn(el);
       });
     });
   };
