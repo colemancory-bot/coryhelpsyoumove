@@ -6609,7 +6609,7 @@ function _lvSkyWatch(l, seq){
       sky.ready.then(function(on){
         if(!on || seq !== _lv.seq) return;
         _lvSet('lvSkyNote', (sky.said === 'winter' ? 'The listing says this is a winter view, so leaves may hide it the rest of the year. ' : sky.said ? 'The listing says there is a mountain or long range view. ' : '') +
-          'This drawing is worked out from maps of the land and of tree heights, at the map pin. In winter, trees that lose their leaves are drawn bare, going by winter satellite photos. Sun times count every tree. The tree map is a few years old, and it cannot show buildings or which way the windows face, so see the view in person. Elevation: USGS, Mapzen Terrain Tiles. Trees: Meta and World Resources Institute, CC BY 4.0, and Copernicus Sentinel.');
+          'This drawing is worked out from maps of the land and of tree heights, at the map pin. In winter, trees that lose their leaves are drawn bare, going by winter satellite photos. The shape of each tree and the open ground in front are drawn in, not mapped. Sun times count every tree. The tree map is a few years old, and it cannot show buildings or which way the windows face, so see the view in person. Elevation: USGS, Mapzen Terrain Tiles. Trees: Meta and World Resources Institute, CC BY 4.0, and Copernicus Sentinel.');
         _lvFadeIn(el);
       });
     });

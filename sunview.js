@@ -113,49 +113,108 @@
   // takes the leaves off. Positions and shapes are made up; how high they reach in each
   // direction is the tree map's. No Math.random: every visit draws the same picture.
   function dice(n){ return function(){ n = (n * 16807) % 2147483647; return n / 2147483647; }; }
-  // {a: direction, top: degrees up, tall: degrees, v: shape, green: keeps its needles}, back row first.
+  // Where the open ground around the home ends, in degrees (made up, gently uneven).
+  function edge(a){ return -4.7 + 0.45 * Math.sin(a * RAD * 5) + 0.25 * Math.sin(a * RAD * 13 + 1); }
+  // {a: direction, top: degrees up, tall: degrees, v: shape, green: keeps its needles,
+  // foot: stands at the edge of the open ground}, far row first.
   function plant(trees, pines){
-    var rnd = dice(11), rows = [[], [], [], [], []]; // far to near, each lower down the slope
+    var rnd = dice(11), rows = [[], [], [], [], []];
+    function put(r, a, top, tall, green){
+      var e = edge(a), foot = top - tall <= e; if(foot) tall = top - e;
+      if(tall > 2) rows[r].push({a: a, top: top, tall: tall, v: Math.floor(rnd() * 4), green: green, foot: foot});
+    }
     rows.forEach(function(row, r){
-      for(var a = 0; a < 360; a += 1.1 + rnd() * 0.9){
-        var t = at(trees, a), p = at(pines, a), green = p > -8 && p > t - 2.5;
-        var drop = r ? r * (2.2 + r * 0.5) + rnd() * 1.6 : 0, tall = Math.min(12, Math.max(4.5, (t + 11) * 0.62)) * (0.85 + rnd() * 0.15) * (1 + r * 0.12);
-        if(t > -8) row.push({a: a, top: t - drop, tall: tall, v: Math.floor(rnd() * 4), green: green});
+      for(var a = 0, green; a < 360; a += (green ? 0.75 : 1.25) * (1 + r * 0.1) + rnd() * 0.8){
+        var t = at(trees, a), p = at(pines, a); green = p > -8 && p > t - 2.5;
+        var drop = r ? r * (2.2 + r * 0.5) + rnd() * 1.8 : 0, tall = Math.min(13, Math.max(4.5, (t + 11) * 0.66)) * (0.8 + rnd() * 0.25) * (1 + r * 0.1), dip = green ? rnd() * rnd() * 3.2 : rnd() * 0.8;
+        if(t > -8) put(r, a, t - drop - dip, tall, green);
         // Evergreens lower down, among trees that lose their leaves.
-        if(!green && p > -7 && !r) rows[1].push({a: a, top: p, tall: Math.min(9, Math.max(4, (p + 11) * 0.6)), v: Math.floor(rnd() * 4), green: true});
+        if(!green && p > -7 && !r) put(1, a, p, Math.min(9, Math.max(4, (p + 11) * 0.6)), true);
       }
     });
     return rows;
   }
-  var SW = 120, SH = 160;
-  // One tree, standing on the bottom edge of a small canvas, its tip at the top edge.
-  function tree(kind, n, tone, lit){
-    var c = document.createElement('canvas'), x = c.getContext('2d'), rnd = dice(97 + n * 131), i; c.width = SW; c.height = SH;
-    x.fillStyle = x.strokeStyle = rgb(tone); x.lineCap = 'round';
-    if(kind === 'pine'){
-      x.fillRect(SW / 2 - 2.5, SH - 30, 5, 30);
-      for(i = 0; i < 8; i++){
-        var y0 = i * 17, w = 7 + i * 5.2 + rnd() * 3;
-        x.beginPath(); x.moveTo(SW / 2, y0); x.lineTo(SW / 2 + w, y0 + 29 + rnd() * 3); x.lineTo(SW / 2, y0 + 24); x.lineTo(SW / 2 - w, y0 + 29 + rnd() * 3); x.fill();
+  // A tree is modelled once: for each dot, which way its surface faces, how deep in the
+  // crown it sits and its material. Lighting it is then one pass over the dots.
+  var SW = 132, SH = 176, models = {};
+  function speck(x, y, k){ var v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); }
+  function model(kind, n){
+    var id = kind + n; if(models[id]) return models[id];
+    var size = SW * SH, m = {nx: new Float32Array(size), ny: new Float32Array(size), nz: new Float32Array(size), deep: new Float32Array(size), al: new Uint8ClampedArray(size), bark: new Uint8Array(size)};
+    var rnd = dice(211 + n * 977), far = new Float32Array(size).fill(-1e9), mid = SW / 2, i;
+    // A clump of leaves or needles: a small rough ball (flattened by sq) at depth z.
+    function clump(cx, cy, cz, r, sq, ox, oy, oz, deep){
+      for(var y = Math.max(0, Math.floor(cy - r * sq)); y <= Math.min(SH - 1, cy + r * sq); y++) for(var x = Math.max(0, Math.floor(cx - r)); x <= Math.min(SW - 1, cx + r); x++){
+        var u = (x - cx) / r, v = (y - cy) / (r * sq), q = u * u + v * v, g = speck(x, y, n); if(q > 0.55 + 0.5 * g) continue;
+        var h = Math.sqrt(Math.max(0, 1 - q)), z = cz + h * r * 0.8, j = y * SW + x; if(z < far[j]) continue;
+        far[j] = z; m.al[j] = 255; m.bark[j] = 0;
+        var a = 0.5 * ox + 0.5 * u + (g - 0.5) * 0.5, b = 0.5 * oy - 0.5 * v + (speck(y, x, n) - 0.5) * 0.5, c = 0.5 * oz + 0.5 * h, l = Math.sqrt(a * a + b * b + c * c) || 1;
+        m.nx[j] = a / l; m.ny[j] = b / l; m.nz[j] = c / l; m.deep[j] = deep * (1 - 0.35 * q) * (0.82 + 0.36 * g);
       }
-    } else if(kind === 'leafy'){
-      x.fillRect(SW / 2 - 3, SH * 0.6, 6, SH * 0.4);
-      var puffs = [[60, 24, 24], [40, 42, 25], [81, 44, 25], [28, 68, 24], [60, 62, 34], [92, 70, 24], [44, 90, 24], [77, 92, 24]];
-      puffs.forEach(function(q){ q[0] += (rnd() - 0.5) * 12; q[1] += rnd() * 6; x.beginPath(); x.arc(q[0], q[1], q[2], 0, 7); x.fill(); });
-      x.fillStyle = rgb(lit); x.globalAlpha = 0.5;
-      puffs.forEach(function(q){ x.beginPath(); x.arc(q[0] - 3, q[1] - 5, q[2] * 0.62, 0, 7); x.fill(); });
-    } else {
-      var limb = function(px, py, ang, len, wd, deep){
-        var x2 = px + Math.sin(ang) * len, y2 = py - Math.cos(ang) * len;
-        x.lineWidth = wd; x.beginPath(); x.moveTo(px, py); x.lineTo(x2, y2); x.stroke();
-        if(deep) for(var j = 0; j < 4; j++){ var f = 0.35 + 0.2 * j; limb(px + (x2 - px) * f, py + (y2 - py) * f, ang + (j % 2 ? -1 : 1) * (0.4 + rnd() * 0.35), len * (0.52 - j * 0.07), Math.max(0.9, wd * 0.55), deep - 1); }
-      };
-      limb(SW / 2, SH, (rnd() - 0.5) * 0.08, SH * 0.58, 5, 0);
-      limb(SW / 2, SH * 0.44, (rnd() - 0.5) * 0.12, SH * 0.42, 3, 2);
-      for(i = 0; i < 5; i++) limb(SW / 2, SH * (0.66 - i * 0.07), (i % 2 ? -1 : 1) * (0.55 + rnd() * 0.3), SH * (0.34 - i * 0.02), 2.4, 2);
     }
-    return c;
+    function wood(c){ // trunk and branches, from an ordinary drawing
+      var d = c.getImageData(0, 0, SW, SH).data;
+      for(var j = 0; j < size; j++) if(d[j * 4 + 3] > m.al[j]){ var u = (j % SW - mid) / mid; m.al[j] = d[j * 4 + 3]; m.bark[j] = 1; m.nx[j] = u * 0.75; m.ny[j] = 0.3; m.nz[j] = 0.65; m.deep[j] = 0.7 + 0.3 * (1 - Math.floor(j / SW) / SH); }
+    }
+    var cv = document.createElement('canvas'); cv.width = SW; cv.height = SH; var x = cv.getContext('2d', {willReadFrequently: true}); x.lineCap = 'round';
+    function limb(px, py, ang, len, wd, more){
+      var x2 = px + Math.sin(ang) * len, y2 = py - Math.cos(ang) * len; x.lineWidth = wd; x.beginPath(); x.moveTo(px, py); x.lineTo(x2, y2); x.stroke();
+      if(more) for(var j = 0; j < 4; j++){ var f = 0.3 + 0.23 * j; limb(px + (x2 - px) * f, py + (y2 - py) * f, ang + (j % 2 ? -1 : 1) * (0.35 + rnd() * 0.4), len * (0.54 - j * 0.07), Math.max(0.7, wd * 0.55), more - 1); }
+    }
+    if(kind === 'pine'){
+      x.lineWidth = 4; x.beginPath(); x.moveTo(mid, SH); x.lineTo(mid, 20); x.stroke();
+      // Boughs wind up the trunk, each drooping outward, longer toward the ground.
+      var wide = 33 + rnd() * 10, boughs = 210;
+      for(i = 0; i < boughs; i++){
+        var f = Math.pow((i + 0.5) / boughs, 0.62), th = i * 2.4 + rnd() * 0.6, ou = Math.sin(th), oz = Math.cos(th); if(oz < -0.45) continue;
+        var cy = 7 + f * (SH - 34) + (rnd() - 0.5) * 6, R = (2 + wide * Math.pow(f, 0.9)) * (0.72 + rnd() * 0.4);
+        for(var s = 0.3; s <= 1.01; s += 0.175) clump(mid + ou * R * s, cy + R * s * s * 0.34, oz * R * s, (2.6 + f * 4.6) * (1.25 - s * 0.6), 0.7, ou * 0.8, 0.45, oz * 0.8, 0.34 + 0.66 * s);
+      }
+      for(i = 0; i < 5; i++) clump(mid, 4 + i * 5, 0, 1.7 + i * 0.6, 1.9, 0, 0.6, 0.6, 0.85);
+    } else if(kind === 'leafy'){
+      limb(mid, SH, (rnd() - 0.5) * 0.06, SH * 0.5, 6, 0); limb(mid, SH * 0.68, -0.5, 34, 3, 0); limb(mid, SH * 0.66, 0.5, 34, 3, 0);
+      // Crown: a few big lobes covered in clumps, lower ones first.
+      var lobes = [[0, 74, 47], [-27, 92, 32], [27, 90, 32], [-19, 52, 32], [20, 50, 31], [rnd() * 16 - 8, 33, 30]].map(function(q){ return [mid + q[0] + (rnd() - 0.5) * 12, q[1] + (rnd() - 0.5) * 9, q[2] * (0.92 + rnd() * 0.14)]; });
+      lobes.forEach(function(q){
+        clump(q[0], q[1], -12, q[2] * 0.9, 0.9, 0, 0, 1, 0.4);
+        for(var k = 0; k < 46; k++){
+          var oz = rnd() * 1.15 - 0.15, th = rnd() * 6.283, w = Math.sqrt(Math.max(0, 1 - oz * oz)), ou = Math.cos(th) * w, ov = Math.sin(th) * w;
+          var gx = (q[0] + ou * q[2] - mid) / 62, gy = (78 - q[1] + ov * q[2]) / 70;
+          clump(q[0] + ou * q[2] * 0.86, q[1] - ov * q[2] * 0.82, oz * q[2], 5 + rnd() * 5.5, 0.85, ou * 0.6 + gx * 0.5, ov * 0.6 + gy * 0.5, oz * 0.7 + 0.15, Math.min(1, 0.62 + 0.26 * gy + 0.2 * oz));
+        }
+      });
+    } else {
+      limb(mid, SH, (rnd() - 0.5) * 0.06, SH * 0.6, 5, 0); limb(mid, SH * 0.46, (rnd() - 0.5) * 0.14, SH * 0.42, 2.8, 3);
+      for(i = 0; i < 6; i++) limb(mid, SH * (0.66 - i * 0.06), (i % 2 ? -1 : 1) * (0.5 + rnd() * 0.35), SH * (0.36 - i * 0.02), 2.4, 3);
+    }
+    wood(x);
+    // The same outline in one dark tone, for the shadow it casts.
+    var sh = document.createElement('canvas'), sx = sh.getContext('2d'), im = sx.createImageData(SW, SH); sh.width = SW; sh.height = SH;
+    for(i = 0; i < size; i++){ im.data[i * 4] = 8; im.data[i * 4 + 1] = 12; im.data[i * 4 + 2] = 18; im.data[i * 4 + 3] = m.al[i]; } sx.putImageData(im, 0, 0);
+    // Soft edges: shrunk, then drawn back larger.
+    var so = document.createElement('canvas'); so.width = SW / 4; so.height = SH / 4; so.getContext('2d').drawImage(sh, 0, 0, SW / 4, SH / 4); sx.clearRect(0, 0, SW, SH); sx.drawImage(so, 0, 0, SW, SH); m.shade = sh;
+    return (models[id] = m);
   }
+  // The tree lit by a sun turned `rel` degrees to its right (0: behind the tree, 180: behind
+  // the viewer). sky and sun are the light's colors, 1 = full.
+  // every: 1 for each dot, 2 for a quick look at a quarter of them.
+  function lit(m, rel, el, leaf, sky, sun, every){
+    var c = document.createElement('canvas'), cw = c.width = SW / every; c.height = SH / every;
+    var x = c.getContext('2d'), im = x.createImageData(cw, c.height), d = im.data, n = cw * c.height;
+    var lx = Math.sin(rel * RAD) * Math.cos(el * RAD), ly = Math.sin(el * RAD), lz = -Math.cos(rel * RAD) * Math.cos(el * RAD), thru = Math.max(0, -lz) * 0.3, BARK = [126, 108, 92];
+    for(var o = 0; o < n; o++){
+      var i = every === 1 ? o : Math.floor(o / cw) * every * SW + o % cw * every; if(!m.al[i]) continue;
+      var k = m.nx[i] * lx + m.ny[i] * ly + m.nz[i] * lz, t = m.bark[i] ? BARK : leaf, p = m.deep[i];
+      k = Math.max(0, (k + 0.18) / 1.18) * (0.35 + 0.65 * p);
+      // Light from behind glows through the thin outer leaves.
+      if(!m.bark[i]) k += thru * p * (1 - m.nz[i]);
+      var a = p * p * (0.62 + 0.38 * m.ny[i]), j = o * 4;
+      d[j] = t[0] * (sky[0] * a + sun[0] * k); d[j + 1] = t[1] * (sky[1] * a + sun[1] * k); d[j + 2] = t[2] * (sky[2] * a + sun[2] * k); d[j + 3] = m.al[i];
+    }
+    x.putImageData(im, 0, 0); return c;
+  }
+  var LEAF = {spring: [[118, 146, 72], [104, 136, 68], [132, 150, 78], [110, 140, 76]], summer: [[84, 122, 58], [74, 112, 54], [96, 128, 62], [78, 116, 62]], winter: [0, 0, 0, 0].map(function(){ return [126, 108, 92]; })};
+  var NEEDLE = [[58, 92, 70], [52, 86, 62], [64, 96, 70], [56, 88, 74]];
 
   // el: #lvSky, hidden, its markup in overlays.js. Resolves true once drawn, false
   // when this listing should show nothing. The picture is what a camera at the map pin
@@ -163,7 +222,7 @@
   function mount(el, o){
     var ctl = new AbortController(), gone = false, ro = null, glide = 0, ask = 0;
     var api = {destroy: function(){
-      gone = true; ctl.abort(); if(ro) ro.disconnect(); cancelAnimationFrame(glide); cancelAnimationFrame(ask);
+      gone = true; ctl.abort(); if(ro) ro.disconnect(); cancelAnimationFrame(glide); cancelAnimationFrame(ask); if(api.stop) api.stop();
       var c = el.querySelector('canvas'), b = el.querySelector('.lv-sky-look'); c.width = c.height = 0;
       b.onpointerdown = b.onpointermove = b.onpointerup = b.onpointercancel = b.onkeydown = null; el.hidden = true;
     }};
@@ -172,7 +231,8 @@
       api.said = s.said;
       var box = el.querySelector('.lv-sky-look'), cv = el.querySelector('canvas'), x = cv.getContext('2d'), hint = el.querySelector('.lv-sky-hint');
       var rng = el.querySelector('input'), out = el.querySelector('output'), txt = el.querySelector('.lv-sky-say');
-      var W = 0, H = 0, F = 1, V = 1, half = 40, face = s.face, season = 'spring', min = 720, cols = [], names = [];
+      var W = 0, H = 0, F = 1, V = 1, half = 40, face = s.face, season = 'spring', min = 720, names = [];
+      var HZ = 0.72, SLICE = 24, PAD = 1, tiles = {}, fine = 1, quick = false, sliding = false, relit = 0, cost = 0, catchUp = 0, idle = 0, hold = null;
       var rows = plant(s.trees, s.pines), art = {}, hi = Math.max.apply(null, s.hor);
       function start(){
         var d = s.sun[season].raw, west = s.face > 180;
@@ -181,55 +241,115 @@
       }
       function off(a){ return ((a - face) % 360 + 540) % 360 - 180; } // degrees right of center
       function X(d){ return W / 2 + Math.tan(d * RAD) * F; }
-      function Y(e, d){ return H * 0.76 - e * V / Math.cos(d * RAD); }
-      function shape(hor, drop, fill){
-        x.beginPath(); x.moveTo(0, H);
-        for(var i = 0; i < cols.length; i++) x.lineTo(i * 2, Math.min(H, Y(at(hor, face + cols[i]) - drop, cols[i])));
-        x.lineTo(W, H); x.fillStyle = fill; x.fill();
-      }
-      function paint(c){
-        // The tree pictures are kept until the light or the season changes.
-        var key = season + c[3].map(Math.round).join(); if(art.key === key) return art;
-        var l = (c[3][0] + c[3][1] + c[3][2]) / 3, winter = season === 'winter';
-        art = {key: key, wood: [l * 1.2, l * 1.04, l * 0.9], dark: mix(c[3], [10, 16, 12], 0.45), rows: []};
-        for(var r = 0; r < rows.length; r++){
-          var set = {pine: [], soft: []}, green = mix(mix(c[3], [10, 16, 12], 0.2), [8, 14, 11], r * 0.15), twig = mix(art.wood, [26, 21, 17], 0.34 + r * 0.1);
-          for(var n = 0; n < 4; n++){
-            set.pine.push(tree('pine', n, mix(green, [8, 20, 20], 0.35), green));
-            set.soft.push(winter ? tree('bare', n, twig) : tree('leafy', n, green, mix(green, [c[3][0] * 1.35, c[3][1] * 1.3, c[3][2] * 1.15], 0.85 - r * 0.08)));
-          }
-          art.rows.push(set);
-        }
+      function Y(e, d){ return H * HZ - e * V / Math.cos(d * RAD); }
+      // The same, on a flat panorama: even steps per degree, no lens.
+      function P(e){ return H * HZ - e * V; }
+      // Everything the light decides: colors, and the trees lit from that side, kept until
+      // the time or the season changes. Trees are lit when first seen.
+      function light(p, c){
+        var key = season + min; if(art.key === key) return art;
+        var day = Math.min(1, Math.max(0.24, (p.el + 8) / 20)), warm = Math.min(1, Math.max(0, p.el / 24));
+        var direct = Math.min(1, Math.max(0, (p.el - at(s.hor, p.az) + 0.4) / 0.8)); // behind a ridge: no direct light
+        var sky = mix([146, 156, 180], c[0], 0.25).map(function(v){ return v / 255 * (0.22 + 0.72 * day); }), sun = mix([255, 176, 104], [255, 244, 222], warm).map(function(v){ return v / 255 * 1.12 * direct; });
+        var grass = season === 'winter' ? [146, 132, 102] : season === 'summer' ? [102, 120, 68] : [116, 128, 78], floor = season === 'winter' ? [104, 86, 68] : [44, 62, 38];
+        var tone = function(t, k){ return t.map(function(v, i){ return v * (sky[i] + sun[i] * k); }); };
+        tiles = {};
+        art = {key: key, az: p.az, el: Math.max(1, p.el), direct: direct, sky: sky, sun: sun, tone: tone, floor: tone(floor, 0.12), grass: grass, trees: {}};
         return art;
       }
+      function picture(A, t, every){
+        var kind = t.green ? 'pine' : season === 'winter' ? 'bare' : 'leafy', bin = Math.round(((A.az - t.a) % 360 + 360) % 360 / 24) % 15, id = kind + t.v + '.' + bin + '.' + every;
+        return A.trees[id] || (A.trees[id] = lit(model(kind, t.v), bin * 24, A.el, t.green ? NEEDLE[t.v] : LEAF[season][t.v], A.sky, A.sun, every));
+      }
+      // The land and the woods are painted once per light, in 15 upright slices of a panorama.
+      // Turning only redraws finished slices through the lens, so it stays smooth.
+      function slice(n, A, c, q){
+        var cv2 = document.createElement('canvas'), w2 = cv2.getContext('2d'), K = F * RAD, a0 = n * SLICE - PAD, w = (SLICE + 2 * PAD) * K, winter = season === 'winter', lean = 1 / Math.tan(Math.max(7, A.el) * RAD), i;
+        cv2.width = Math.ceil(w * 1.2 * q); cv2.height = Math.ceil(H * 1.1 * q); w2.setTransform(cv2.width / w, 0, 0, cv2.height / H, 0, 0);
+        function PX(a){ return ((a - a0 - w / K / 2) % 360 + 540) % 360 * K - 180 * K + w / 2; }
+        function shape(f, fill){ w2.beginPath(); w2.moveTo(0, H); for(var j = 0; j <= w + 2; j += 2) w2.lineTo(j, Math.min(H, P(f(a0 + j / K)))); w2.lineTo(w, H); w2.fillStyle = fill; w2.fill(); }
+        function kind(t){ return t.green ? 'pine' : winter ? 'bare' : 'leafy'; }
+        // The woods go on first, on an empty slice, so a shadow falls only on trees and ground.
+        rows.forEach(function(row, r){
+          w2.globalAlpha = winter ? [0.5, 0.8, 1, 1, 1][r] : 1;
+          shape(function(a){ return at(s.trees, a) - 3.4 - r * (2.3 + r * 0.5); }, rgb(A.floor)); w2.globalAlpha = 1;
+          // From the side away from the sun toward it: each tree's shadow lands on the ones
+          // already drawn beyond it, never on itself.
+          row.filter(function(t){ var v = PX(t.a); return v > -9 * K && v < w + 9 * K && P(t.top) < H; }).map(function(t){ return {t: t, s: Math.abs((A.az - t.a + 900) % 360 - 180)}; })
+            .sort(function(a, b){ return b.s - a.s; }).forEach(function(o2){
+              var t = o2.t, y = P(t.top), h = t.tall * V, wd = Math.min(h, 13 * V) * SW / SH * (t.green ? 0.9 : 1.08), px = PX(t.a), rel = (A.az - t.a) * RAD;
+              if(A.direct > 0){
+                w2.globalCompositeOperation = 'source-atop'; w2.globalAlpha = (t.green || !winter ? 0.34 : 0.2) * A.direct;
+                w2.drawImage(model(kind(t), t.v).shade, px - wd / 2 - Math.sin(rel) * wd * Math.min(0.75, 0.3 + lean * 0.2), y + h * 0.16, wd, h);
+                w2.globalCompositeOperation = 'source-over'; w2.globalAlpha = 1;
+              }
+              w2.drawImage(picture(A, t, q < fine ? 2 : 1), px - wd / 2, y, wd, h);
+            });
+          // Air between the rows: farther trees are a little paler.
+          if(r < rows.length - 1){ w2.globalCompositeOperation = 'source-atop'; w2.globalAlpha = 0.035; w2.fillStyle = rgb(c[1]); w2.fillRect(0, 0, w, H); w2.globalCompositeOperation = 'source-over'; w2.globalAlpha = 1; }
+        });
+        // Open ground around the home, with the long shadows on it.
+        var g = w2.createLinearGradient(0, P(-4), 0, H), up = 0.3 * Math.sin(A.el * RAD); g.addColorStop(0, rgb(A.tone(A.grass, 0.42 + up))); g.addColorStop(1, rgb(A.tone(A.grass, 0.26 + up)));
+        shape(edge, g);
+        if(A.direct > 0) rows.forEach(function(row){ row.forEach(function(t){
+          var px = PX(t.a), rel = (A.az - t.a) * RAD, fall = Math.cos(rel); if(!t.foot || fall < 0.05 || px < -45 * K || px > w + 45 * K) return; // else it falls behind the trees
+          var h = t.tall * V, wd = h * SW / SH * (t.green ? 0.9 : 1.08), k = Math.min(5, lean);
+          w2.save(); w2.globalAlpha = (t.green || !winter ? 0.42 : 0.26) * A.direct; w2.translate(px, P(edge(t.a)) - 1);
+          w2.transform(wd / SW, 0, Math.sin(rel) * h * k / SH, -fall * h * k * 0.34 / SH, 0, 0); w2.drawImage(model(kind(t), t.v).shade, -SW / 2, -SH); w2.restore();
+        }); });
+        // Ridges, slipped in behind, nearest first: lit on the side facing the sun, in their
+        // own shade when it is behind them.
+        w2.globalCompositeOperation = 'destination-over';
+        var hill = winter ? [112, 100, 88] : season === 'summer' ? [70, 94, 64] : [84, 102, 70];
+        for(var b = 0; b < BANDS; b++){
+          g = w2.createLinearGradient(0, 0, w, 0);
+          for(i = 0; i <= 2; i++) g.addColorStop(i / 2, rgb(mix(A.tone(hill, 0.16 + 0.17 * (1 - Math.cos((A.az - a0 - i / 2 * w / K) * RAD)) + 0.25 * Math.max(0, Math.sin(A.el * RAD))), c[2], [0.06, 0.26, 0.45, 0.63, 0.8, 0.93][b])));
+          shape(function(a){ return at(s.layers[b], a); }, g);
+        }
+        cv2.q = q; return cv2;
+      }
+      // Finish the slices not yet seen, nearest first, while nothing else is going on.
+      function ahead(){
+        idle = 0; if(gone || !W) return;
+        if(hold || glide || ask || sliding){ rest(); return; }
+        var n0 = Math.round((face % 360 + 360) % 360 / SLICE - 0.5), best = -1, far = 99;
+        for(var n = 0; n < 15; n++){ var z = Math.abs(((n - n0) % 15 + 22) % 15 - 7); if((!tiles[n] || tiles[n].q < fine) && z < far){ far = z; best = n; } }
+        if(best < 0){ // then the trees of the other seasons, so switching is quick
+          ['leafy', 'bare', 'pine'].some(function(k){ for(var v = 0; v < 4; v++) if(!models[k + v]){ model(k, v); rest(); return true; } });
+          return;
+        }
+        var p = sunAt(s.lat, s.lon, season, min), c = pal(p.el), seen = far * SLICE < half + SLICE;
+        tiles[best] = slice(best, light(p, c), c, fine); if(seen) later(); rest();
+      }
+      api.stop = function(){ clearTimeout(idle); clearTimeout(catchUp); tiles = {}; art = {}; };
+      function rest(ms){ clearTimeout(idle); idle = setTimeout(ahead, ms || 30); }
       function draw(){
         ask = 0; if(gone || !W) return;
-        var p = sunAt(s.lat, s.lon, season, min), c = pal(p.el), A = paint(c), winter = season === 'winter', base = H * 0.76, d, b;
+        var p = sunAt(s.lat, s.lon, season, min), c = pal(p.el), base = H * HZ, d, q, t0 = performance.now();
+        // While the time slider moves, the sun and sky follow at once; on a slow device the
+        // trees catch up a few times a second.
+        var behind = sliding && art.key && art.key !== season + min && t0 - relit < cost * 3, A = behind ? art : light(p, c), fresh = !behind && !Object.keys(tiles).length;
         var g = x.createLinearGradient(0, 0, 0, base); g.addColorStop(0, rgb(c[0])); g.addColorStop(1, rgb(c[1]));
         x.fillStyle = g; x.fillRect(0, 0, W, H);
         d = off(p.az);
         if(p.el > -2 && Math.abs(d) < 75){
-          var q = X(d), py = Math.max(Y(p.el, d), 22), r = H * 0.6, s1 = x.createRadialGradient(q, py, 0, q, py, r);
+          q = X(d); var py = Math.max(Y(p.el, d), 22), r = H * 0.6, s1 = x.createRadialGradient(q, py, 0, q, py, r);
           s1.addColorStop(0, 'rgba(255,240,208,.9)'); s1.addColorStop(0.07, 'rgba(255,226,176,.5)'); s1.addColorStop(1, 'rgba(255,214,160,0)');
           x.fillStyle = s1; x.fillRect(q - r, 0, 2 * r, H);
           x.fillStyle = '#FFF9EC'; x.beginPath(); x.arc(q, py, 9, 0, 7); x.fill();
         }
-        for(b = BANDS - 1; b >= 0; b--){
-          var near = winter ? mix(c[3], A.wood, 0.75) : c[3];
-          shape(s.layers[b], 0, rgb(mix(near, c[2], [0, 0.2, 0.4, 0.6, 0.8, 1][b])));
+        // The panorama, seen through the lens in narrow upright strips.
+        x.save(); x.setTransform(1, 0, 0, 1, 0, 0);
+        var wide = cv.width, dp = wide / W, step = Math.max(3, Math.round(3 * dp)), turned = (face % 360 + 360) % 360;
+        for(var i = 0; i < wide; i += step){
+          var l = Math.atan((i / dp - W / 2) / F) / RAD, rr = Math.atan(((i + step) / dp - W / 2) / F) / RAD, a = (turned + l + 360) % 360, n = Math.floor(a / SLICE) % 15;
+          var t = tiles[n] || (tiles[n] = slice(n, A, c, quick || hold || glide ? fine / 2 : fine)), u = t.width / (SLICE + 2 * PAD), z = 1 / Math.cos((l + rr) / 2 * RAD);
+          x.drawImage(t, (a - n * SLICE + PAD) * u, 0, (rr - l) * u, t.height, i, base * dp * (1 - z), step, H * dp * z);
         }
-        // The wooded ground near the home, in front of everything. It stays put in winter:
-        // only the leaves go, and what is behind shows a little between the branches.
-        rows.forEach(function(row, r){
-          var body = winter ? mix(A.wood, [26, 21, 17], r * 0.09) : mix(A.dark, [8, 14, 11], r * 0.15);
-          x.globalAlpha = winter ? [0.45, 0.7, 1, 1, 1][r] : 1;
-          shape(s.trees, 2.4 + r * (2.4 + r * 0.5), rgb(body)); x.globalAlpha = 1;
-          row.forEach(function(t){
-            d = off(t.a); if(Math.abs(d) > half + 8) return;
-            var y = Y(t.top, d), h = t.tall * V / Math.cos(d * RAD), w = h * SW / SH * (t.green ? 0.72 : 1); if(y > H) return;
-            x.drawImage((t.green ? A.rows[r].pine : A.rows[r].soft)[t.v], X(d) - w / 2, y, w, h);
-          });
-        });
+        x.restore();
+        if(fresh){ relit = performance.now(); cost = relit - t0; }
+        clearTimeout(catchUp); if(behind) catchUp = setTimeout(later, cost * 3);
+        else { rest(quick ? 160 : 30); quick = sliding = false; }
         // Named peaks in one row.
         x.textAlign = 'left'; var by = Math.max(10, Math.min(Y(hi, 0) - 66, H * 0.3));
         names.forEach(function(n){
@@ -241,7 +361,8 @@
           x.font = '400 12px Jost, sans-serif'; x.fillText(n.sub, bx + 9, by + 31);
         });
         x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = '500 13px Jost, sans-serif';
-        WAYS.forEach(function(n, j){ d = off(j * 45); if(Math.abs(d) < half + 8) x.fillText(n, X(d), H - 12); });
+        x.shadowColor = 'rgba(0,0,0,.65)'; x.shadowBlur = 4;
+        WAYS.forEach(function(n, j){ d = off(j * 45); if(Math.abs(d) < half + 8) x.fillText(n, X(d), H - 12); }); x.shadowBlur = 0;
         out.textContent = clock(min); rng.setAttribute('aria-valuetext', clock(min));
       }
       function later(){ if(!ask) ask = requestAnimationFrame(draw); }
@@ -251,7 +372,6 @@
         if(!w || (w === W && h === H)) return;
         var first = !W; W = w; H = h; half = Math.min(82, Math.max(54, w / 10)) / 2; F = W / 2 / Math.tan(half * RAD);
         V = Math.min(F * RAD * 1.9, H * 0.42 / (hi + 1));
-        cols = []; for(var i = 0; i <= W + 2; i += 2) cols.push(Math.atan((i - W / 2) / F) / RAD);
         // First look: face the view, turned just enough to have the sun in the frame.
         if(first){ var aim = (sunAt(s.lat, s.lon, season, min).az - s.face + 540) % 360 - 180, lim = half * 0.6; if(Math.abs(aim) < lim + 40) face += Math.sign(aim) * Math.max(0, Math.abs(aim) - lim); }
         // Peak labels: the tallest on the skyline first; one that would touch another is left
@@ -263,6 +383,7 @@
           if(!names.some(function(u){ return Math.abs((u.az - q.az + 540) % 360 - 180) * RAD * F < (u.w + n) / 2 + 12; })) names.push({az: q.az, el: q.el, name: q.name, sub: sub, w: n});
         });
         var dpr = Math.min(2, root.devicePixelRatio || 1); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+        tiles = {}; fine = dpr; quick = true;
         told(); draw();
       }
       // Turning. A release keeps the finger's speed and dies away; a button or key turns a set step.
@@ -273,7 +394,6 @@
         if(now || o.reduced()){ face = from + by; told(); later(); return; }
         coast(function(t){ t0 = t0 || t; var q = Math.min(1, (t - t0) / 300); face = from + by * (1 - Math.pow(1 - q, 3)); return q < 1; });
       }
-      var hold = null;
       box.onpointerdown = function(e){
         if(e.button || !e.isPrimary) return;
         cancelAnimationFrame(glide); hold = {id: e.pointerId, x: e.clientX, face: face, v: 0, t: e.timeStamp, lx: e.clientX}; box.setPointerCapture(e.pointerId); box.classList.add('is-held');
@@ -300,9 +420,9 @@
         o.indicator(b.parentNode, b, kbd); txt.textContent = say(s, season);
         // Keep the time of day, unless it is dark by then in this season.
         if(sunAt(s.lat, s.lon, season, was).el < 0) start(); else min = was;
-        later();
+        quick = true; later();
       };
-      rng.oninput = function(){ min = +rng.value; later(); };
+      rng.oninput = function(){ min = +rng.value; quick = sliding = true; later(); };
       el.querySelectorAll('[data-season]').forEach(function(q){ q.setAttribute('aria-pressed', q.getAttribute('data-season') === season ? 'true' : 'false'); });
       if(hint) hint.classList.remove('is-done');
       start();
@@ -314,5 +434,5 @@
     return api;
   }
 
-  root.SunView = {mount: mount, states: states, pin: pin, _: {clock: clock, sunAt: sunAt, sunDay: sunDay, at: at, say: say, unpack: unpack, load: load, N: N, SEASONS: SEASONS}};
+  root.SunView = {mount: mount, states: states, pin: pin, _: {clock: clock, sunAt: sunAt, sunDay: sunDay, at: at, say: say, unpack: unpack, load: load, plant: plant, N: N, SEASONS: SEASONS}};
 })(typeof window !== 'undefined' ? window : globalThis);

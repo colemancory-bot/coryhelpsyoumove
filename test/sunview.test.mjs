@@ -101,3 +101,13 @@ test("every named peak parses", () => {
   assert.ok(B.PEAKS.length > 1000);
   for (const p of B.PEAKS) assert.ok(p[0] && p[1] > 34 && p[1] < 37 && p[2] < -82 && p[2] > -85 && p[3] >= 1000 && p[3] < 2100, p.join());
 });
+
+test("no drawn tree rises above the tree map, and evergreens stand only where it has them", () => {
+  const trees = new Float32Array(S.N).map((_, i) => (i < 360 ? 6 + 4 * Math.sin(i / 20) : -20)), pines = new Float32Array(S.N).map((_, i) => (i < 120 ? trees[i] : -20));
+  const all = S.plant(trees, pines).flat();
+  assert.ok(all.length > 100);
+  for (const t of all) {
+    assert.ok(t.top <= S.at(trees, t.a) + 0.01, `${t.a}: ${t.top}`);
+    if (t.green) assert.ok(t.a < 61);
+  }
+});
