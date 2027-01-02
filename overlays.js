@@ -209,6 +209,27 @@
         <section class="lv-sec" id="lvLocation" aria-labelledby="lvLocationT">
           ${sec('lvLocation', 'Location')}
           <div class="lv-map" id="propMapContainer"></div>
+          <!-- Skyline and sun (sunview.js, app.js _lvSkyWatch). Stays hidden
+               unless the MLS entry lists a mountain or long range view and the
+               land is open to far ridges. -->
+          <div class="lv-sky" id="lvSky" hidden>
+            <p class="lv-sub">Skyline and sun</p>
+            <div class="lv-sky-view">
+              <div class="lv-sky-scroll" tabindex="0" role="group" aria-label="Skyline, scroll sideways to turn"><canvas role="img"></canvas></div>
+              <button type="button" class="icon-btn on-photo press lv-sky-turn" data-sky="-1" aria-label="Turn left">${ICO.back}</button>
+              <button type="button" class="icon-btn on-photo press lv-sky-turn is-next" data-sky="1" aria-label="Turn right">${ICO.back}</button>
+            </div>
+            <div class="lv-sky-ctl">
+              <div class="seg" role="group" aria-label="Season">
+                <button type="button" class="seg-item" data-season="winter" aria-pressed="false">Winter</button>
+                <button type="button" class="seg-item" data-season="spring" aria-pressed="true">Spring, fall</button>
+                <button type="button" class="seg-item" data-season="summer" aria-pressed="false">Summer</button>
+              </div>
+              <label class="lv-sky-time"><span>Time <output></output></span><input type="range" min="300" max="1275" step="5" aria-label="Time of day"></label>
+            </div>
+            <p class="lv-desc lv-sky-say" aria-live="polite"></p>
+            <p class="lv-note" id="lvSkyNote"></p>
+          </div>
           <!-- The listing's MLS directions (app.js _lvDirections), only when
                the MLS gave them and the seller shows the address. -->
           <div class="lv-dir" id="lvDirections" hidden>

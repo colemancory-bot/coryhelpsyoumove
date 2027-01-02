@@ -4928,6 +4928,7 @@ function _lvBuildRest(l, town, seq, pending){
   _lvIdx(l);
   _lvAdminChips(l);
   _lvMapWatch(l, seq);
+  _lvSkyWatch(l, seq);
   if(pending){
     var after = function(all){
       l._photosLoaded = true;
@@ -6207,7 +6208,8 @@ function _lvTeardown(mapLater){
   // A map still waiting to go (a close a moment ago) goes now, before the next
   // home can build one in the same container.
   if(_lv.mapDrop) _lv.mapDrop();
-  ['io', 'stripIo', 'mapIo', 'themeMo'].forEach(function(k){ if(_lv[k]){ _lv[k].disconnect(); _lv[k] = null; } });
+  ['io', 'stripIo', 'mapIo', 'skyIo', 'themeMo'].forEach(function(k){ if(_lv[k]){ _lv[k].disconnect(); _lv[k] = null; } });
+  if(_lv.sky){ _lv.sky.destroy(); _lv.sky = null; }
   var map = _lv.map, mc = _lvEl('propMapContainer');
   _lv.map = null; _lv.marker = null;
   window._propMap = null;
@@ -6572,6 +6574,51 @@ function _lvMapWatch(l, seq){
     });
   });
   _lv.themeMo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+}
+
+// Skyline and sun (#lvSky, sunview.js). Only when the MLS entry itself lists a
+// mountain or long range view; sunview.js then also checks that the land is open.
+// No coordinates (or the seller hid the address): nothing. The module and its
+// elevation tiles load when the Location section comes near, never on open.
+var _lvSkyP = null;
+function _lvSkyLoad(){
+  if(window.SunView) return Promise.resolve(true);
+  if(_lvSkyP) return _lvSkyP;
+  _lvSkyP = new Promise(function(res){
+    var me = Array.prototype.filter.call(document.scripts, function(s){ return /(^|\/)app\.js(\?|$)/.test(s.getAttribute('src') || ''); })[0];
+    var s = document.createElement('script');
+    s.src = me ? me.src.replace(/app\.js(\?[^#]*)?$/, 'sunview.js$1') : '/sunview.js';
+    s.onload = function(){ res(!!window.SunView); };
+    s.onerror = function(){ s.remove(); _lvSkyP = null; res(false); };
+    document.head.appendChild(s);
+  });
+  return _lvSkyP;
+}
+function _lvSkyWatch(l, seq){
+  var el = _lvEl('lvSky'), mc = _lvEl('propMapContainer'), o = _lvEl('propOverlay');
+  var lat = Number(l.lat), lng = Number(l.lng);
+  if(!el || !mc || !o || !lat || !lng || !('IntersectionObserver' in window)) return;
+  var start = function(){
+    // The MLS view field arrives with the listing's other details.
+    Promise.resolve(l._rowWait).then(function(){
+      var view = l.mlsMore && l.mlsMore.feat && l.mlsMore.feat.view;
+      if(seq !== _lv.seq || !/mountain|long range/i.test(view || '')) return;
+      return _lvSkyLoad().then(function(ok){
+        var said = ok && seq === _lv.seq && SunView.states(view);
+        if(!said || _lv.sky) return;
+        _lvSet('lvSkyNote', (said === 'winter' ? 'The listing says this is a winter view, so leaves may hide it the rest of the year. ' : 'The listing says there is a mountain or long range view. ') +
+          'This drawing shows the shape of the land from elevation maps. It cannot show trees, buildings or which way the windows face, and it uses the map pin, so see the view in person. Elevation data: USGS, Mapzen Terrain Tiles.');
+        _lv.sky = SunView.mount(el, {lat: lat, lng: lng, reduced: _lvReduced, indicator: function(seg, b, now){ if(window.Motion) Motion.indicator(seg, b, {instant: now}); }});
+        _lv.sky.ready.then(function(on){ if(on && seq === _lv.seq) _lvFadeIn(el); });
+      });
+    });
+  };
+  _lv.skyIo = new IntersectionObserver(function(en){
+    if(!en.some(function(e){ return e.isIntersecting; })) return;
+    _lv.skyIo.disconnect(); _lv.skyIo = null;
+    _lvIdle(start);
+  }, {root: o, rootMargin: '600px 0px'});
+  _lv.skyIo.observe(mc);
 }
 
 // Ask Cory: opens the chat with the home named, nothing sent until they send it.

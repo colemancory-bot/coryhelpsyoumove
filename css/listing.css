@@ -211,6 +211,22 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
 #propOverlay .lv-map .maplibregl-ctrl-attrib a { color: var(--muted); }
 /* The compact "i" button is a dark glyph: flip it on the dark theme. */
 :root:not([data-theme="light"]) #propOverlay .lv-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+/* Skyline and sun (#lvSky, sunview.js): a wide drawing in a native sideways
+   scroller. Same height and corners as the map above it. */
+.lv-sky-view { position: relative; height: 240px; border-radius: var(--r-lg); overflow: hidden; background: var(--map-ground); isolation: isolate; }
+.lv-sky-scroll { height: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.lv-sky-scroll::-webkit-scrollbar { display: none; }
+.lv-sky-scroll:focus-visible { outline: 2px solid var(--gold-ring); outline-offset: -2px; border-radius: var(--r-lg); }
+.lv-sky canvas { display: block; height: 100%; max-width: none; }
+.lv-sky-turn { position: absolute; z-index: 1; left: 12px; top: 50%; margin-top: -22px; }
+.lv-sky-turn.is-next { left: auto; right: 12px; }
+.lv-sky-turn.is-next svg { rotate: 180deg; }
+.lv-sky-ctl { display: grid; gap: 12px 24px; margin: 14px 0; align-items: center; }
+.lv-sky-time { display: flex; align-items: center; gap: 14px; font-size: var(--fs-ui); color: var(--muted); }
+.lv-sky-time span { flex: 0 0 7rem; white-space: nowrap; }
+.lv-sky-time output { color: var(--text); font-variant-numeric: tabular-nums; }
+.lv-sky-time input { flex: 1; min-width: 0; height: 40px; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .lv-map-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 16px; text-align: center; font-size: var(--fs-label); color: var(--muted); }
 [data-theme="dark"] .lv-map canvas, :root:not([data-theme]) .lv-map canvas { filter: brightness(0.78) saturate(0.85) sepia(0.12); }
 .lv-sub { margin: 28px 0 12px; font-size: var(--fs-ui); font-weight: 500; color: var(--text); }
@@ -419,6 +435,8 @@ html:has(#propOverlay[data-state="open"]) .chat-trigger { visibility: hidden; }
   .lv-jump { padding-inline: calc(var(--lv-edge) - 14px); }
   .lv-grid { max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; }
   .lv-map { height: 320px; }
+  .lv-sky-view { height: 300px; }
+  .lv-sky-ctl { grid-template-columns: minmax(0, 330px) minmax(0, 1fr); }
   .prop-distances { grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .nd-grid { grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .lv-similar { max-width: calc(var(--maxw) + var(--gutter) * 2); margin-inline: auto; border-top: 0; }
