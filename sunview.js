@@ -115,18 +115,25 @@
   function dice(n){ return function(){ n = (n * 16807) % 2147483647; return n / 2147483647; }; }
   // Where the open ground around the home ends, in degrees (made up, gently uneven).
   function edge(a){ return -4.7 + 0.45 * Math.sin(a * RAD * 5) + 0.25 * Math.sin(a * RAD * 13 + 1); }
-  // {a: direction, top: degrees up, tall: degrees, v: shape, green: keeps its needles,
-  // foot: stands at the edge of the open ground}, far row first.
+  // {a: direction, top: degrees up, tall: degrees, v: shape, flip: mirrored, wide: girth,
+  // green: keeps its needles, foot: stands at the edge of the open ground}, far row first.
+  var SHAPES = 7;
   function plant(trees, pines){
-    var rnd = dice(11), rows = [[], [], [], [], []];
+    var rnd = dice(11), rows = [[], [], [], [], []], last = [-1, -1];
     function put(r, a, top, tall, green){
-      var e = edge(a), foot = top - tall <= e; if(foot) tall = top - e;
-      if(tall > 2) rows[r].push({a: a, top: top, tall: tall, v: Math.floor(rnd() * 4), green: green, foot: foot});
+      var e = edge(a), foot = top - tall <= e, v; if(foot) tall = top - e;
+      if(tall < 2) return;
+      do v = Math.floor(rnd() * SHAPES); while(v === last[0] || v === last[1]); // never like its neighbors
+      last = [v, last[0]];
+      rows[r].push({a: a, top: top, tall: tall, v: v, flip: rnd() < 0.5, wide: 0.82 + rnd() * 0.4, green: green, foot: foot});
     }
     rows.forEach(function(row, r){
-      for(var a = 0, green; a < 360; a += (green ? 0.75 : 1.25) * (1 + r * 0.1) + rnd() * 0.8){
+      for(var a = 0, green; a < 360; a += (green ? 0.7 : 1.1) * (1 + r * 0.1) + rnd() * 1.1){
         var t = at(trees, a), p = at(pines, a); green = p > -8 && p > t - 2.5;
-        var drop = r ? r * (2.2 + r * 0.5) + rnd() * 1.8 : 0, tall = Math.min(13, Math.max(4.5, (t + 11) * 0.66)) * (0.8 + rnd() * 0.25) * (1 + r * 0.1), dip = green ? rnd() * rnd() * 3.2 : rnd() * 0.8;
+        // The map knows patches, not single trees. Real woods are mixed, so about a third are
+        // the other kind, but never on the top row: what stands on the skyline is the map's.
+        if(r && rnd() < 0.34) green = !green;
+        var drop = r ? r * (2.2 + r * 0.5) + rnd() * 2.4 : 0, tall = Math.min(13, Math.max(4.5, (t + 11) * 0.66)) * (0.62 + rnd() * 0.5) * (1 + r * 0.1), dip = rnd() * rnd() * (green ? 3.4 : 2.2);
         if(t > -8) put(r, a, t - drop - dip, tall, green);
         // Evergreens lower down, among trees that lose their leaves.
         if(!green && p > -7 && !r) put(1, a, p, Math.min(9, Math.max(4, (p + 11) * 0.6)), true);
@@ -164,7 +171,7 @@
     if(kind === 'pine'){
       x.lineWidth = 4; x.beginPath(); x.moveTo(mid, SH); x.lineTo(mid, 20); x.stroke();
       // Boughs wind up the trunk, each drooping outward, longer toward the ground.
-      var wide = 33 + rnd() * 10, boughs = 210;
+      var wide = 25 + rnd() * 24, boughs = 210;
       for(i = 0; i < boughs; i++){
         var f = Math.pow((i + 0.5) / boughs, 0.62), th = i * 2.4 + rnd() * 0.6, ou = Math.sin(th), oz = Math.cos(th); if(oz < -0.45) continue;
         var cy = 7 + f * (SH - 34) + (rnd() - 0.5) * 6, R = (2 + wide * Math.pow(f, 0.9)) * (0.72 + rnd() * 0.4);
@@ -175,6 +182,8 @@
       limb(mid, SH, (rnd() - 0.5) * 0.06, SH * 0.5, 6, 0); limb(mid, SH * 0.68, -0.5, 34, 3, 0); limb(mid, SH * 0.66, 0.5, 34, 3, 0);
       // Crown: a few big lobes covered in clumps, lower ones first.
       var lobes = [[0, 74, 47], [-27, 92, 32], [27, 90, 32], [-19, 52, 32], [20, 50, 31], [rnd() * 16 - 8, 33, 30]].map(function(q){ return [mid + q[0] + (rnd() - 0.5) * 12, q[1] + (rnd() - 0.5) * 9, q[2] * (0.92 + rnd() * 0.14)]; });
+      var form = [[1, 1], [0.78, 1.04], [1.12, 0.84], [0.9, 1], [1.08, 0.95], [0.7, 1.05], [1, 0.9]][n % 7];
+      lobes.forEach(function(q){ q[0] = mid + (q[0] - mid) * form[0] + (rnd() - 0.5) * 10; q[1] = 76 + (q[1] - 76) * form[1]; q[2] *= 0.82 + rnd() * 0.3; });
       lobes.forEach(function(q){
         clump(q[0], q[1], -12, q[2] * 0.9, 0.9, 0, 0, 1, 0.4);
         for(var k = 0; k < 46; k++){
@@ -213,8 +222,10 @@
     }
     x.putImageData(im, 0, 0); return c;
   }
-  var LEAF = {spring: [[118, 146, 72], [104, 136, 68], [132, 150, 78], [110, 140, 76]], summer: [[84, 122, 58], [74, 112, 54], [96, 128, 62], [78, 116, 62]], winter: [0, 0, 0, 0].map(function(){ return [126, 108, 92]; })};
-  var NEEDLE = [[58, 92, 70], [52, 86, 62], [64, 96, 70], [56, 88, 74]];
+  var LEAF = {spring: [[118, 146, 72], [98, 128, 64], [142, 154, 82], [108, 142, 80], [126, 138, 66], [90, 122, 70], [134, 158, 92]],
+    summer: [[84, 122, 58], [66, 104, 52], [104, 134, 66], [76, 118, 66], [94, 120, 54], [60, 98, 56], [90, 132, 74]],
+    winter: [[126, 108, 92], [112, 98, 86], [140, 122, 104], [120, 108, 98], [132, 112, 90], [106, 94, 84], [136, 124, 112]]};
+  var NEEDLE = [[58, 92, 70], [46, 78, 56], [72, 102, 74], [54, 88, 76], [66, 92, 62], [42, 74, 60], [62, 98, 78]];
 
   // el: #lvSky, hidden, its markup in overlays.js. Resolves true once drawn, false
   // when this listing should show nothing. The picture is what a camera at the map pin
@@ -258,8 +269,8 @@
         return art;
       }
       function picture(A, t, every){
-        var kind = t.green ? 'pine' : season === 'winter' ? 'bare' : 'leafy', bin = Math.round(((A.az - t.a) % 360 + 360) % 360 / 24) % 15, id = kind + t.v + '.' + bin + '.' + every;
-        return A.trees[id] || (A.trees[id] = lit(model(kind, t.v), bin * 24, A.el, t.green ? NEEDLE[t.v] : LEAF[season][t.v], A.sky, A.sun, every));
+        var kind = t.green ? 'pine' : season === 'winter' ? 'bare' : 'leafy', bin = Math.round(((A.az - t.a) % 360 + 360) % 360 / 24) % 15, side = t.flip ? (15 - bin) % 15 : bin, id = kind + t.v + '.' + side + '.' + every;
+        return A.trees[id] || (A.trees[id] = lit(model(kind, t.v), side * 24, A.el, t.green ? NEEDLE[t.v] : LEAF[season][t.v], A.sky, A.sun, every));
       }
       // The land and the woods are painted once per light, in 15 upright slices of a panorama.
       // Turning only redraws finished slices through the lens, so it stays smooth.
@@ -277,13 +288,14 @@
           // already drawn beyond it, never on itself.
           row.filter(function(t){ var v = PX(t.a); return v > -9 * K && v < w + 9 * K && P(t.top) < H; }).map(function(t){ return {t: t, s: Math.abs((A.az - t.a + 900) % 360 - 180)}; })
             .sort(function(a, b){ return b.s - a.s; }).forEach(function(o2){
-              var t = o2.t, y = P(t.top), h = t.tall * V, wd = Math.min(h, 13 * V) * SW / SH * (t.green ? 0.9 : 1.08), px = PX(t.a), rel = (A.az - t.a) * RAD;
+              var t = o2.t, y = P(t.top), h = t.tall * V, wd = Math.min(h, 13 * V) * SW / SH * (t.green ? 0.9 : 1.08) * t.wide, px = PX(t.a), rel = (A.az - t.a) * RAD;
               if(A.direct > 0){
                 w2.globalCompositeOperation = 'source-atop'; w2.globalAlpha = (t.green || !winter ? 0.34 : 0.2) * A.direct;
                 w2.drawImage(model(kind(t), t.v).shade, px - wd / 2 - Math.sin(rel) * wd * Math.min(0.75, 0.3 + lean * 0.2), y + h * 0.16, wd, h);
                 w2.globalCompositeOperation = 'source-over'; w2.globalAlpha = 1;
               }
-              w2.drawImage(picture(A, t, q < fine ? 2 : 1), px - wd / 2, y, wd, h);
+              var pic = picture(A, t, q < fine ? 2 : 1);
+              if(t.flip){ w2.save(); w2.translate(px, 0); w2.scale(-1, 1); w2.drawImage(pic, -wd / 2, y, wd, h); w2.restore(); } else w2.drawImage(pic, px - wd / 2, y, wd, h);
             });
           // Air between the rows: farther trees are a little paler.
           if(r < rows.length - 1){ w2.globalCompositeOperation = 'source-atop'; w2.globalAlpha = 0.035; w2.fillStyle = rgb(c[1]); w2.fillRect(0, 0, w, H); w2.globalCompositeOperation = 'source-over'; w2.globalAlpha = 1; }
@@ -293,7 +305,7 @@
         shape(edge, g);
         if(A.direct > 0) rows.forEach(function(row){ row.forEach(function(t){
           var px = PX(t.a), rel = (A.az - t.a) * RAD, fall = Math.cos(rel); if(!t.foot || fall < 0.05 || px < -45 * K || px > w + 45 * K) return; // else it falls behind the trees
-          var h = t.tall * V, wd = h * SW / SH * (t.green ? 0.9 : 1.08), k = Math.min(5, lean);
+          var h = t.tall * V, wd = h * SW / SH * (t.green ? 0.9 : 1.08) * t.wide, k = Math.min(5, lean);
           w2.save(); w2.globalAlpha = (t.green || !winter ? 0.42 : 0.26) * A.direct; w2.translate(px, P(edge(t.a)) - 1);
           w2.transform(wd / SW, 0, Math.sin(rel) * h * k / SH, -fall * h * k * 0.34 / SH, 0, 0); w2.drawImage(model(kind(t), t.v).shade, -SW / 2, -SH); w2.restore();
         }); });
@@ -315,7 +327,7 @@
         var n0 = Math.round((face % 360 + 360) % 360 / SLICE - 0.5), best = -1, far = 99;
         for(var n = 0; n < 15; n++){ var z = Math.abs(((n - n0) % 15 + 22) % 15 - 7); if((!tiles[n] || tiles[n].q < fine) && z < far){ far = z; best = n; } }
         if(best < 0){ // then the trees of the other seasons, so switching is quick
-          ['leafy', 'bare', 'pine'].some(function(k){ for(var v = 0; v < 4; v++) if(!models[k + v]){ model(k, v); rest(); return true; } });
+          ['leafy', 'bare', 'pine'].some(function(k){ for(var v = 0; v < SHAPES; v++) if(!models[k + v]){ model(k, v); rest(); return true; } });
           return;
         }
         var p = sunAt(s.lat, s.lon, season, min), c = pal(p.el), seen = far * SLICE < half + SLICE;
